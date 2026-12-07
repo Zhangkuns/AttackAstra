@@ -386,7 +386,9 @@ impl LegendBattle {
             return 0;
         }
         u.health += healed;
-        self.upgrade_heal_log.push((i, healed));
+        if self.upgrades.wants(upgrades::EVT_HEAL_BATCH) {
+            self.upgrade_heal_log.push((i, healed));
+        }
         upgrades::dispatch(
             self,
             &upgrades::UpgradeEvent::Heal {
@@ -493,15 +495,15 @@ impl LegendBattle {
 
     fn mod_champs(
         &mut self,
-        mut f: impl FnMut(usize, &mut LegendUnit, &mut Vec<(usize, Modifier, i16)>),
+        mut f: impl FnMut(usize, &mut LegendUnit, &mut [(usize, Modifier, i16); 24], &mut usize),
     ) {
-        let mut changes = Vec::new();
+        let (mut changes, mut len) = ([(0, Modifier::Protect, 0); 24], 0);
         for i in 0..PARTY_SIZE {
             if self.units[i].health != 0 {
-                f(i, &mut self.units[i], &mut changes);
+                f(i, &mut self.units[i], &mut changes, &mut len);
             }
         }
-        self.upgrade_add_modifier_batch(&changes, 1);
+        self.upgrade_add_modifier_batch(&changes[..len], 1);
     }
 
     pub(super) fn execute_enemies(&mut self, targets: impl IntoIterator<Item = (usize, u16)>) {
@@ -578,7 +580,6 @@ impl LegendBattle {
                     )
                     .next()
                     .is_some(),
-                23 => self.living_champions() != 0 || self.astral_targets(id) != 0,
                 24 => self.astral_targets(id) != 0,
                 _ => false,
             }
@@ -786,7 +787,10 @@ impl LegendBattle {
             "SPELL_WHITE_WIND" => {
                 impact = self.dmg_where(1, true, |_, u| u.job.is_astral());
                 let g = self.upgrade_template_gain(1) as i16;
-                self.mod_champs(|i, _, ch| ch.push((i, Modifier::Haste, g)));
+                self.mod_champs(|i, _, ch, n| {
+                    ch[*n] = (i, Modifier::Haste, g);
+                    *n += 1;
+                });
             }
             "SPELL_RAZE" => {
                 let mask = self.neighbors_where(|_, u| !u.job.is_minion());
@@ -803,8 +807,12 @@ impl LegendBattle {
                     self.upgrade_add_modifier(t, Modifier::Fatigue, 1, 1);
                 }
             }
-            "SPELL_AEGIS" => self.mod_champs(|i, u, ch| {
-                ch.push((i, Modifier::Protect, 1));
+            "SPELL_AEGIS" => self.mod_champs(|i, u, ch, n| {
+                let mut push = |m, v| {
+                    ch[*n] = (i, m, v);
+                    *n += 1;
+                };
+                push(Modifier::Protect, 1);
                 for (f, m) in [
                     (u.fatigue, Modifier::Fatigue),
                     (u.curse, Modifier::Curse),
@@ -812,22 +820,24 @@ impl LegendBattle {
                     (u.confuse, Modifier::Confuse),
                 ] {
                     if f {
-                        ch.push((i, m, -1));
+                        push(m, -1);
                     }
                 }
                 if u.mark != 0 {
-                    ch.push((i, Modifier::Mark, -(u.mark as i16)));
+                    push(Modifier::Mark, -(u.mark as i16));
                 }
                 if u.damage_down != 0 {
-                    ch.push((i, Modifier::DamageDown, -(u.damage_down as i16)));
+                    push(Modifier::DamageDown, -(u.damage_down as i16));
                 }
             }),
             "SPELL_INSANITY" => {
                 let g = self.upgrade_template_gain(1) as i16;
-                self.mod_champs(|i, u, ch| {
-                    ch.push((i, Modifier::SpeedUp, g));
+                self.mod_champs(|i, u, ch, n| {
+                    ch[*n] = (i, Modifier::SpeedUp, g);
+                    *n += 1;
                     if !u.used {
-                        ch.push((i, Modifier::Confuse, 1));
+                        ch[*n] = (i, Modifier::Confuse, 1);
+                        *n += 1;
                     }
                 });
             }
@@ -1131,12 +1141,13 @@ impl LegendBattle {
             }
             "SPELL_INSPIRE" => {
                 let g = self.upgrade_template_gain(1) as i16;
-                self.mod_champs(|i, u, ch| {
-                    ch.push(if u.used {
+                self.mod_champs(|i, u, ch, n| {
+                    ch[*n] = if u.used {
                         (i, Modifier::Protect, 1)
                     } else {
                         (i, Modifier::Haste, g)
-                    });
+                    };
+                    *n += 1;
                 });
             }
             "SPELL_FISSURE" => {
@@ -1154,11 +1165,13 @@ impl LegendBattle {
                 let lunge = id == "SPELL_LUNGE";
                 let hg = self.upgrade_template_gain(if lunge { 2 } else { 1 }) as i16;
                 let sg = self.upgrade_template_gain(u16::from(id == "SPELL_WHIRLWIND")) as i16;
-                self.mod_champs(|i, u, ch| {
+                self.mod_champs(|i, u, ch, n| {
                     u.lunge |= lunge;
-                    ch.push((i, Modifier::Haste, hg));
+                    ch[*n] = (i, Modifier::Haste, hg);
+                    *n += 1;
                     if sg != 0 {
-                        ch.push((i, Modifier::SpeedUp, sg));
+                        ch[*n] = (i, Modifier::SpeedUp, sg);
+                        *n += 1;
                     }
                 });
             }

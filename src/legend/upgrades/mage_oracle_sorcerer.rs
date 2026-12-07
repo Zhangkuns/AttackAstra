@@ -667,47 +667,38 @@ mod tests {
         b.start_turn_for_fixture();
         assert!(b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", pw, 0, vec![])));
 
-        let run_basic = |b: &mut LegendBattle, job, init: u16| {
+        let run_basic = |b: &mut LegendBattle, init: u16| {
             let (s, mut dmg) = (b.basic_skill(1), [0u16; TILE_COUNT]);
             dmg[24] = init;
             let mut ctx = BasicDamageCtx {
                 battle: b,
                 actor: 1,
-                job,
                 upgrade: s.upgrade,
                 area: 0,
-                from_tile: 16,
                 destination: Some(12),
                 path_len: 0,
                 piercing: false,
-                moved: vec![],
+                moved: &[],
                 damage: &mut dmg,
             };
             adjust_basic_damage(&mut ctx);
             dmg[24]
         };
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "NIMBUS")), true);
-        assert_eq!(
-            run_basic(&mut b, Job::Sorcerer, 4),
-            u16v("NIMBUS", "base_damage")
-        );
+        assert_eq!(run_basic(&mut b, 4), u16v("NIMBUS", "base_damage"));
         for _ in 0..u16v("NIMBUS", "scrolls") {
             b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", 3, 0, vec![]));
         }
-        assert_eq!(
-            run_basic(&mut b, Job::Sorcerer, 4),
-            u16v("NIMBUS", "damage")
-        );
+        assert_eq!(run_basic(&mut b, 4), u16v("NIMBUS", "damage"));
         assert_eq!(
             run_basic(
                 &mut new_b(ORACLE, Some(("ORACLE_JOB", "PROPHECY")), true).0,
-                Job::Oracle,
                 6
             ),
             u16v("PROPHECY", "damage")
         );
         assert_eq!(
-            run_basic(&mut new_b(ORACLE, None, true).0, Job::Oracle, 6),
+            run_basic(&mut new_b(ORACLE, None, true).0, 6),
             u16v("PROPHECY", "control_damage")
         );
 

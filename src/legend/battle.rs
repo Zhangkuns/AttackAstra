@@ -23,7 +23,7 @@ use passives::{BattlePassives, P_SHIBBOLETH};
 use summon::{BattleSummons, ShiftSkill};
 
 const PARTY_SIZE: usize = 3;
-const INLINE_UNITS: usize = 24;
+const INLINE_UNITS: usize = 16;
 const EF_BASILISK: u8 = 1 << 0;
 const EF_SKILL_ENEMY: u8 = 1 << 1;
 const EF_GOLEM_TREANT: u8 = 1 << 2;
@@ -1034,7 +1034,7 @@ impl LegendBattle {
         for &(index, modifier, value) in units {
             self.upgrade_apply_modifier(index, modifier, value);
         }
-        if depth < 7 && !units.is_empty() {
+        if depth < 7 && !units.is_empty() && self.upgrades.wants(upgrades::EVT_MODIFIER_BATCH) {
             upgrades::dispatch(
                 self,
                 &UpgradeEvent::ModifierChangeBatch {

@@ -1,4 +1,4 @@
-use super::{RESULT, decode_action, ffi_destroy, guarded, outcome_row};
+use super::{RESULT, decode_action, ffi_handle_ops, guarded, outcome_row};
 use crate::legend::{
     LEGEND_CAST_SUMMON, LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LEGEND_OBS, LEGEND_V2_OBS,
     LEGEND_V3_OBS, LEGEND_V4_OBS, LEGEND_V5_OBS, LegendBatch, LegendPhase,
@@ -17,14 +17,69 @@ struct LegendHandle {
 }
 
 impl LegendHandle {
+    fn len(&self) -> usize {
+        self.seeds.len()
+    }
     #[inline]
     fn widths(&self) -> (usize, usize) {
-        let actions = match self.obs_width {
+        let ac = match self.obs_width {
             LEGEND_OBS => ACTIONS,
             LEGEND_FULL_OBS | LEGEND_V5_OBS | LEGEND_V4_OBS => LEGEND_FULL_ACTIONS,
             _ => usize::from(LEGEND_CAST_SUMMON),
         };
-        (self.obs_width, actions)
+        (self.obs_width, ac)
+    }
+    fn reset(&mut self, mask: &[u8], seeds: &[u64]) -> i32 {
+        for ((slot, &sel), &seed) in self.seeds.iter_mut().zip(mask).zip(seeds) {
+            *slot = (sel != 0).then_some(seed);
+        }
+        self.batch.reset_selected(&self.seeds).map_or(-1, |()| 0)
+    }
+    fn observe(&self, obs: &mut [i16], mask: &mut [u8]) {
+        let (ow, ac) = self.widths();
+        self.batch.observe_into(obs, mask, ow, ac);
+    }
+    fn step(
+        &mut self,
+        actions: &[i32],
+        result: &mut [i8],
+        obs: &mut [i16],
+        mask: &mut [u8],
+    ) -> i32 {
+        let (ow, ac) = self.widths();
+        for (slot, &a) in self.actions.iter_mut().zip(actions) {
+            *slot = decode_action(a).map(|id| if usize::from(id) < ac { id } else { u16::MAX });
+        }
+        if self
+            .batch
+            .step_and_observe(&self.actions, &mut self.results, obs, mask, ow, ac)
+            .is_err()
+        {
+            return -1;
+        }
+        for ((env, status), row) in self
+            .batch
+            .environments()
+            .iter()
+            .zip(&self.results)
+            .zip(result.chunks_exact_mut(RESULT))
+        {
+            row.copy_from_slice(&outcome_row(status.map(|o| {
+                o.map(|()| {
+                    let reward = match env.phase() {
+                        LegendPhase::Victory => 1,
+                        LegendPhase::Defeat => -1,
+                        _ => 0,
+                    };
+                    Step {
+                        reward,
+                        terminated: reward != 0,
+                        truncated: false,
+                    }
+                })
+            })));
+        }
+        0
     }
 }
 
@@ -99,117 +154,10 @@ unsafe fn create(
     .unwrap_or(ptr::null_mut())
 }
 
-ffi_destroy!(astrals_v1_legend_destroy, LegendHandle);
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_legend_reset(
-    handle: *mut LegendHandle,
-    count: usize,
-    mask: *const u8,
-    seeds: *const u64,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_mut() }) else {
-            return -1;
-        };
-        if count != h.seeds.len() || mask.is_null() || seeds.is_null() {
-            return -1;
-        }
-        let (mask, seeds) = unsafe {
-            (
-                slice::from_raw_parts(mask, count),
-                slice::from_raw_parts(seeds, count),
-            )
-        };
-        for ((slot, &sel), &seed) in h.seeds.iter_mut().zip(mask).zip(seeds) {
-            *slot = (sel != 0).then_some(seed);
-        }
-        h.batch.reset_selected(&h.seeds).map_or(-1, |()| 0)
-    })
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_legend_observe(
-    handle: *mut LegendHandle,
-    count: usize,
-    obs: *mut i16,
-    mask: *mut u8,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_ref() }) else {
-            return -1;
-        };
-        if count != h.seeds.len() || obs.is_null() || mask.is_null() {
-            return -1;
-        }
-        let (ow, ac) = h.widths();
-        h.batch.observe_into(
-            unsafe { slice::from_raw_parts_mut(obs, count * ow) },
-            unsafe { slice::from_raw_parts_mut(mask, count * ac) },
-            ow,
-            ac,
-        );
-        0
-    })
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_legend_step(
-    handle: *mut LegendHandle,
-    count: usize,
-    actions: *const i32,
-    result: *mut i8,
-    obs: *mut i16,
-    mask: *mut u8,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_mut() }) else {
-            return -1;
-        };
-        if count != h.seeds.len()
-            || actions.is_null()
-            || result.is_null()
-            || obs.is_null()
-            || mask.is_null()
-        {
-            return -1;
-        }
-        let (ow, ac) = h.widths();
-        let actions = unsafe { slice::from_raw_parts(actions, count) };
-        let result = unsafe { slice::from_raw_parts_mut(result, count * RESULT) };
-        let obs = unsafe { slice::from_raw_parts_mut(obs, count * ow) };
-        let mask = unsafe { slice::from_raw_parts_mut(mask, count * ac) };
-        for (slot, &a) in h.actions.iter_mut().zip(actions) {
-            *slot = decode_action(a).map(|id| if usize::from(id) < ac { id } else { u16::MAX });
-        }
-        if h.batch
-            .step_and_observe(&h.actions, &mut h.results, obs, mask, ow, ac)
-            .is_err()
-        {
-            return -1;
-        }
-        for ((env, status), row) in h
-            .batch
-            .environments()
-            .iter()
-            .zip(&h.results)
-            .zip(result.chunks_exact_mut(RESULT))
-        {
-            row.copy_from_slice(&outcome_row(status.map(|o| {
-                o.map(|()| {
-                    let reward = match env.phase() {
-                        LegendPhase::Victory => 1,
-                        LegendPhase::Defeat => -1,
-                        _ => 0,
-                    };
-                    Step {
-                        reward,
-                        terminated: reward != 0,
-                        truncated: false,
-                    }
-                })
-            })));
-        }
-        0
-    })
-}
+ffi_handle_ops!(
+    LegendHandle,
+    astrals_v1_legend_destroy,
+    astrals_v1_legend_reset,
+    astrals_v1_legend_observe,
+    astrals_v1_legend_step
+);

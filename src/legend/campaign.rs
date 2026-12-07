@@ -301,13 +301,13 @@ impl LegendCampaign {
                             .as_mut()
                             .ok_or(StepError::IllegalAction(action))?,
                     );
-                    let sp = p
-                        .scrolls()
+                    let idx = p
+                        .scroll_ids()
                         .get(slot)
                         .copied()
                         .flatten()
                         .ok_or(StepError::IllegalAction(action))?;
-                    if !b.can_cast_scroll(sp) {
+                    if !b.can_cast_scroll_idx(idx) {
                         return Err(StepError::IllegalAction(action));
                     }
                     p.cast_battle_scroll(b, slot);
@@ -349,7 +349,22 @@ impl LegendCampaign {
         Ok(())
     }
 
+    #[inline]
     fn drain_battle_upgrade_scrolls(&mut self) {
+        let Some(b) = self.battle.as_ref() else {
+            return;
+        };
+        if b.scroll_cast_requests.is_empty()
+            && b.upgrade_scroll_levels.is_empty()
+            && b.upgrade_scrolls.is_empty()
+        {
+            return;
+        }
+        self.drain_battle_upgrade_scrolls_slow();
+    }
+
+    #[cold]
+    fn drain_battle_upgrade_scrolls_slow(&mut self) {
         for _ in 0..8 {
             let Some(b) = self.battle.as_mut() else {
                 return;

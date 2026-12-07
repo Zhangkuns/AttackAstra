@@ -28,10 +28,10 @@ fn guarded(f: impl FnOnce() -> i32) -> i32 {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(-2)
 }
 
-macro_rules! ffi_destroy {
-    ($name:ident, $ty:ty) => {
+macro_rules! ffi_handle_ops {
+    ($ty:ty, $destroy:ident, $reset:ident, $observe:ident, $step:ident) => {
         #[unsafe(no_mangle)]
-        unsafe extern "C" fn $name(handle: *mut $ty) {
+        unsafe extern "C" fn $destroy(handle: *mut $ty) {
             if !handle.is_null() {
                 guarded(|| {
                     drop(unsafe { Box::from_raw(handle) });
@@ -39,9 +39,80 @@ macro_rules! ffi_destroy {
                 });
             }
         }
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn $reset(
+            handle: *mut $ty,
+            count: usize,
+            mask: *const u8,
+            seeds: *const u64,
+        ) -> i32 {
+            guarded(|| {
+                let Some(h) = (unsafe { handle.as_mut() }) else {
+                    return -1;
+                };
+                if count != h.len() || mask.is_null() || seeds.is_null() {
+                    return -1;
+                }
+                h.reset(unsafe { slice::from_raw_parts(mask, count) }, unsafe {
+                    slice::from_raw_parts(seeds, count)
+                })
+            })
+        }
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn $observe(
+            handle: *mut $ty,
+            count: usize,
+            obs: *mut i16,
+            mask: *mut u8,
+        ) -> i32 {
+            guarded(|| {
+                let Some(h) = (unsafe { handle.as_ref() }) else {
+                    return -1;
+                };
+                if count != h.len() || obs.is_null() || mask.is_null() {
+                    return -1;
+                }
+                let (ow, ac) = h.widths();
+                h.observe(
+                    unsafe { slice::from_raw_parts_mut(obs, count * ow) },
+                    unsafe { slice::from_raw_parts_mut(mask, count * ac) },
+                );
+                0
+            })
+        }
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn $step(
+            handle: *mut $ty,
+            count: usize,
+            actions: *const i32,
+            result: *mut i8,
+            obs: *mut i16,
+            mask: *mut u8,
+        ) -> i32 {
+            guarded(|| {
+                let Some(h) = (unsafe { handle.as_mut() }) else {
+                    return -1;
+                };
+                if count != h.len()
+                    || actions.is_null()
+                    || result.is_null()
+                    || obs.is_null()
+                    || mask.is_null()
+                {
+                    return -1;
+                }
+                let (ow, ac) = h.widths();
+                h.step(
+                    unsafe { slice::from_raw_parts(actions, count) },
+                    unsafe { slice::from_raw_parts_mut(result, count * RESULT) },
+                    unsafe { slice::from_raw_parts_mut(obs, count * ow) },
+                    unsafe { slice::from_raw_parts_mut(mask, count * ac) },
+                )
+            })
+        }
     };
 }
-pub(crate) use ffi_destroy;
+pub(crate) use ffi_handle_ops;
 
 struct Handle {
     batch: Batch,
@@ -49,6 +120,69 @@ struct Handle {
     actions: Vec<Option<u16>>,
     results: Vec<StepSlot>,
     seeds: Vec<Option<u64>>,
+}
+
+impl Handle {
+    fn len(&self) -> usize {
+        self.seeds.len()
+    }
+    fn widths(&self) -> (usize, usize) {
+        (self.obs_size, ACTION_COUNT)
+    }
+    fn reset(&mut self, mask: &[u8], seeds: &[u64]) -> i32 {
+        for ((slot, &r), &s) in self.seeds.iter_mut().zip(mask).zip(seeds) {
+            *slot = (r != 0).then_some(s);
+        }
+        self.batch.reset(&self.seeds).expect("owned buffer length");
+        0
+    }
+    fn observe(&self, obs: &mut [i16], mask: &mut [u8]) {
+        for ((env, row), allowed) in self
+            .batch
+            .envs()
+            .iter()
+            .zip(obs.chunks_exact_mut(self.obs_size))
+            .zip(mask.chunks_exact_mut(ACTION_COUNT))
+        {
+            let st = env.observation();
+            row[..4].copy_from_slice(&[st.0 as i16, st.1.into(), st.2 as i16, st.3 as i16]);
+            for (out, unit) in row[4..].chunks_exact_mut(4).zip(st.4) {
+                out.copy_from_slice(&unit);
+            }
+            if self.obs_size == FIRE_OBS {
+                let mut out = row[OBS..].chunks_exact_mut(2);
+                for ((t, hp), p) in env.wisps().zip(out.by_ref()) {
+                    p.copy_from_slice(&[i16::from(t), i16::from(hp)]);
+                }
+                for p in out {
+                    p.copy_from_slice(&[-1, 0]);
+                }
+            }
+            allowed.fill(0);
+            for id in env.legal_actions().iter() {
+                allowed[id as usize] = 1;
+            }
+        }
+    }
+    fn step(
+        &mut self,
+        actions: &[i32],
+        result: &mut [i8],
+        obs: &mut [i16],
+        mask: &mut [u8],
+    ) -> i32 {
+        for (dst, &id) in self.actions.iter_mut().zip(actions) {
+            *dst = decode_action(id);
+        }
+        self.batch
+            .step_into(&self.actions, &mut self.results)
+            .expect("owned buffer lengths");
+        for (row, &st) in result.chunks_exact_mut(RESULT).zip(&self.results) {
+            row.copy_from_slice(&outcome_row(st));
+        }
+        self.observe(obs, mask);
+        0
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -79,53 +213,6 @@ unsafe extern "C" fn astrals_v1_squire_tiles(map: usize, tiles: *mut i8) -> i32 
     })
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_create(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut Handle {
-    unsafe {
-        create_with(seeds, count, workers, false, |s| {
-            Batch::new(s, workers).ok()
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_create_fire(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut Handle {
-    unsafe {
-        create_with(seeds, count, workers, true, |s| {
-            Batch::fire_waves(s, workers).ok()
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_create_squire(
-    seeds: *const u64,
-    maps: *const u8,
-    count: usize,
-    workers: usize,
-) -> *mut Handle {
-    if maps.is_null() {
-        return ptr::null_mut();
-    }
-    unsafe {
-        create_with(seeds, count, workers, true, |s| {
-            let m: Vec<_> = slice::from_raw_parts(maps, count)
-                .iter()
-                .map(|&i| usize::from(i))
-                .collect();
-            Batch::squire_ruins(s, &m, workers).ok()
-        })
-    }
-}
-
 unsafe fn create_with(
     seeds: *const u64,
     count: usize,
@@ -151,140 +238,140 @@ unsafe fn create_with(
     .unwrap_or(ptr::null_mut())
 }
 
-ffi_destroy!(astrals_v1_destroy, Handle);
-
 #[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_reset(
-    handle: *mut Handle,
-    count: usize,
-    mask: *const u8,
+unsafe extern "C" fn astrals_v1_create(
     seeds: *const u64,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_mut() }) else {
-            return -1;
-        };
-        if count != h.seeds.len() || mask.is_null() || seeds.is_null() {
-            return -1;
-        }
-        let (mask, seeds) = unsafe {
-            (
-                slice::from_raw_parts(mask, count),
-                slice::from_raw_parts(seeds, count),
-            )
-        };
-        for ((slot, &r), &s) in h.seeds.iter_mut().zip(mask).zip(seeds) {
-            *slot = (r != 0).then_some(s);
-        }
-        h.batch.reset(&h.seeds).expect("owned buffer length");
-        0
-    })
+    count: usize,
+    workers: usize,
+) -> *mut Handle {
+    unsafe {
+        create_with(seeds, count, workers, false, |s| {
+            Batch::new(s, workers).ok()
+        })
+    }
 }
-
-fn observe(h: &Handle, obs: &mut [i16], mask: &mut [u8]) {
-    for ((env, row), allowed) in h
-        .batch
-        .envs()
-        .iter()
-        .zip(obs.chunks_exact_mut(h.obs_size))
-        .zip(mask.chunks_exact_mut(ACTION_COUNT))
-    {
-        let state = env.observation();
-        row[..4].copy_from_slice(&[
-            state.0 as i16,
-            state.1.into(),
-            state.2 as i16,
-            state.3 as i16,
-        ]);
-        for (out, unit) in row[4..].chunks_exact_mut(4).zip(state.4) {
-            out.copy_from_slice(&unit);
-        }
-        if h.obs_size == FIRE_OBS {
-            let mut out = row[OBS..].chunks_exact_mut(2);
-            for ((t, hp), p) in env.wisps().zip(out.by_ref()) {
-                p.copy_from_slice(&[i16::from(t), i16::from(hp)]);
-            }
-            for p in out {
-                p.copy_from_slice(&[-1, 0]);
-            }
-        }
-        allowed.fill(0);
-        for id in env.legal_actions().iter() {
-            allowed[id as usize] = 1;
-        }
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v1_create_fire(
+    seeds: *const u64,
+    count: usize,
+    workers: usize,
+) -> *mut Handle {
+    unsafe {
+        create_with(seeds, count, workers, true, |s| {
+            Batch::fire_waves(s, workers).ok()
+        })
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v1_create_squire(
+    seeds: *const u64,
+    maps: *const u8,
+    count: usize,
+    workers: usize,
+) -> *mut Handle {
+    if maps.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        create_with(seeds, count, workers, true, |s| {
+            let m: Vec<_> = slice::from_raw_parts(maps, count)
+                .iter()
+                .map(|&i| usize::from(i))
+                .collect();
+            Batch::squire_ruins(s, &m, workers).ok()
+        })
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_observe(
-    handle: *mut Handle,
-    count: usize,
-    obs: *mut i16,
-    mask: *mut u8,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_ref() }) else {
-            return -1;
-        };
-        if count != h.seeds.len() || obs.is_null() || mask.is_null() {
-            return -1;
-        }
-        observe(
-            h,
-            unsafe { slice::from_raw_parts_mut(obs, count * h.obs_size) },
-            unsafe { slice::from_raw_parts_mut(mask, count * ACTION_COUNT) },
-        );
-        0
-    })
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_step(
-    handle: *mut Handle,
-    count: usize,
-    actions: *const i32,
-    result: *mut i8,
-    obs: *mut i16,
-    mask: *mut u8,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_mut() }) else {
-            return -1;
-        };
-        if count != h.actions.len()
-            || actions.is_null()
-            || result.is_null()
-            || obs.is_null()
-            || mask.is_null()
-        {
-            return -1;
-        }
-        for (dst, &id) in h
-            .actions
-            .iter_mut()
-            .zip(unsafe { slice::from_raw_parts(actions, count) })
-        {
-            *dst = decode_action(id);
-        }
-        h.batch
-            .step_into(&h.actions, &mut h.results)
-            .expect("owned buffer lengths");
-        let out = unsafe { slice::from_raw_parts_mut(result, count * RESULT) };
-        for (row, &status) in out.chunks_exact_mut(RESULT).zip(&h.results) {
-            row.copy_from_slice(&outcome_row(status));
-        }
-        observe(
-            h,
-            unsafe { slice::from_raw_parts_mut(obs, count * h.obs_size) },
-            unsafe { slice::from_raw_parts_mut(mask, count * ACTION_COUNT) },
-        );
-        0
-    })
-}
+ffi_handle_ops!(
+    Handle,
+    astrals_v1_destroy,
+    astrals_v1_reset,
+    astrals_v1_observe,
+    astrals_v1_step
+);
 
 struct CampHandle {
     slots: Vec<Camp>,
     pool: Option<rayon::ThreadPool>,
+}
+
+fn camp_row(env: &Camp, obs: &mut [i16], mask: &mut [u8]) {
+    obs.copy_from_slice(&env.observation());
+    mask.fill(0);
+    let mut bits = env.legal_mask();
+    while bits != 0 {
+        mask[bits.trailing_zeros() as usize] = 1;
+        bits &= bits - 1;
+    }
+}
+
+impl CampHandle {
+    fn len(&self) -> usize {
+        self.slots.len()
+    }
+    fn widths(&self) -> (usize, usize) {
+        (camp::OBS, camp::ACTIONS)
+    }
+    fn reset(&mut self, mask: &[u8], seeds: &[u64]) -> i32 {
+        let run = |((slot, &take), &seed): ((&mut Camp, &u8), &u64)| {
+            if take != 0 {
+                *slot = Camp::curriculum(seed);
+            }
+        };
+        if let Some(pool) = &self.pool {
+            pool.install(|| self.slots.par_iter_mut().zip(mask).zip(seeds).for_each(run));
+        } else {
+            self.slots.iter_mut().zip(mask).zip(seeds).for_each(run);
+        }
+        0
+    }
+    fn observe(&self, obs: &mut [i16], mask: &mut [u8]) {
+        for ((s, row), legal) in self
+            .slots
+            .iter()
+            .zip(obs.chunks_exact_mut(camp::OBS))
+            .zip(mask.chunks_exact_mut(camp::ACTIONS))
+        {
+            camp_row(s, row, legal);
+        }
+    }
+    fn step(
+        &mut self,
+        actions: &[i32],
+        result: &mut [i8],
+        obs: &mut [i16],
+        mask: &mut [u8],
+    ) -> i32 {
+        let step = |s: &mut Camp, id, r: &mut [i8], o: &mut [i16], m: &mut [u8]| {
+            r.copy_from_slice(&outcome_row(decode_action(id).map(|a| s.step(a))));
+            camp_row(s, o, m);
+        };
+        if let Some(pool) = &self.pool {
+            pool.install(|| {
+                self.slots
+                    .par_iter_mut()
+                    .zip(actions)
+                    .zip(result.par_chunks_exact_mut(RESULT))
+                    .zip(obs.par_chunks_exact_mut(camp::OBS))
+                    .zip(mask.par_chunks_exact_mut(camp::ACTIONS))
+                    .with_min_len(16)
+                    .for_each(|((((s, &id), r), o), m)| step(s, id, r, o, m));
+            });
+        } else {
+            for ((((s, &id), r), o), m) in self
+                .slots
+                .iter_mut()
+                .zip(actions)
+                .zip(result.chunks_exact_mut(RESULT))
+                .zip(obs.chunks_exact_mut(camp::OBS))
+                .zip(mask.chunks_exact_mut(camp::ACTIONS))
+            {
+                step(s, id, r, o, m);
+            }
+        }
+        0
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -322,132 +409,10 @@ unsafe extern "C" fn astrals_v1_camp_create(
     .unwrap_or(ptr::null_mut())
 }
 
-ffi_destroy!(astrals_v1_camp_destroy, CampHandle);
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_camp_reset(
-    handle: *mut CampHandle,
-    count: usize,
-    mask: *const u8,
-    seeds: *const u64,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_mut() }) else {
-            return -1;
-        };
-        if count != h.slots.len() || mask.is_null() || seeds.is_null() {
-            return -1;
-        }
-        let (mask, seeds) = unsafe {
-            (
-                slice::from_raw_parts(mask, count),
-                slice::from_raw_parts(seeds, count),
-            )
-        };
-        let run = |((slot, &take), &seed): ((&mut Camp, &u8), &u64)| {
-            if take != 0 {
-                *slot = Camp::curriculum(seed);
-            }
-        };
-        if let Some(pool) = &h.pool {
-            pool.install(|| h.slots.par_iter_mut().zip(mask).zip(seeds).for_each(run));
-        } else {
-            h.slots.iter_mut().zip(mask).zip(seeds).for_each(run);
-        }
-        0
-    })
-}
-
-fn camp_row(env: &Camp, obs: &mut [i16], mask: &mut [u8]) {
-    obs.copy_from_slice(&env.observation());
-    mask.fill(0);
-    let mut bits = env.legal_mask();
-    while bits != 0 {
-        mask[bits.trailing_zeros() as usize] = 1;
-        bits &= bits - 1;
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_camp_observe(
-    handle: *mut CampHandle,
-    count: usize,
-    obs: *mut i16,
-    mask: *mut u8,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_ref() }) else {
-            return -1;
-        };
-        if count != h.slots.len() || obs.is_null() || mask.is_null() {
-            return -1;
-        }
-        let obs = unsafe { slice::from_raw_parts_mut(obs, count * camp::OBS) };
-        let mask = unsafe { slice::from_raw_parts_mut(mask, count * camp::ACTIONS) };
-        for ((slot, row), legal) in h
-            .slots
-            .iter()
-            .zip(obs.chunks_exact_mut(camp::OBS))
-            .zip(mask.chunks_exact_mut(camp::ACTIONS))
-        {
-            camp_row(slot, row, legal);
-        }
-        0
-    })
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v1_camp_step(
-    handle: *mut CampHandle,
-    count: usize,
-    actions: *const i32,
-    result: *mut i8,
-    obs: *mut i16,
-    mask: *mut u8,
-) -> i32 {
-    guarded(|| {
-        let Some(h) = (unsafe { handle.as_mut() }) else {
-            return -1;
-        };
-        if count != h.slots.len()
-            || actions.is_null()
-            || result.is_null()
-            || obs.is_null()
-            || mask.is_null()
-        {
-            return -1;
-        }
-        let actions = unsafe { slice::from_raw_parts(actions, count) };
-        let result = unsafe { slice::from_raw_parts_mut(result, count * RESULT) };
-        let obs = unsafe { slice::from_raw_parts_mut(obs, count * camp::OBS) };
-        let mask = unsafe { slice::from_raw_parts_mut(mask, count * camp::ACTIONS) };
-        let step = |slot: &mut Camp, id, res: &mut [i8], o: &mut [i16], m: &mut [u8]| {
-            res.copy_from_slice(&outcome_row(decode_action(id).map(|a| slot.step(a))));
-            camp_row(slot, o, m);
-        };
-        if let Some(pool) = &h.pool {
-            pool.install(|| {
-                h.slots
-                    .par_iter_mut()
-                    .zip(actions)
-                    .zip(result.par_chunks_exact_mut(RESULT))
-                    .zip(obs.par_chunks_exact_mut(camp::OBS))
-                    .zip(mask.par_chunks_exact_mut(camp::ACTIONS))
-                    .with_min_len(16)
-                    .for_each(|((((s, &id), r), o), m)| step(s, id, r, o, m));
-            });
-        } else {
-            for ((((s, &id), r), o), m) in h
-                .slots
-                .iter_mut()
-                .zip(actions)
-                .zip(result.chunks_exact_mut(RESULT))
-                .zip(obs.chunks_exact_mut(camp::OBS))
-                .zip(mask.chunks_exact_mut(camp::ACTIONS))
-            {
-                step(s, id, r, o, m);
-            }
-        }
-        0
-    })
-}
+ffi_handle_ops!(
+    CampHandle,
+    astrals_v1_camp_destroy,
+    astrals_v1_camp_reset,
+    astrals_v1_camp_observe,
+    astrals_v1_camp_step
+);

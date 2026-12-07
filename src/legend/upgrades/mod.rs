@@ -809,15 +809,11 @@ impl<'a> UpgradeCtx<'a> {
 pub(super) struct BasicDamageCtx<'a> {
     pub(super) battle: &'a mut LegendBattle,
     pub(super) actor: usize,
-    #[allow(dead_code)]
-    pub(super) job: Job,
     pub(super) upgrade: Option<&'static str>,
     pub(super) area: u32,
-    #[allow(dead_code)]
-    pub(super) from_tile: u8,
     pub(super) destination: Option<usize>,
     pub(super) path_len: u8,
-    pub(super) moved: Vec<usize>,
+    pub(super) moved: &'a [usize],
     pub(super) piercing: bool,
     pub(super) damage: &'a mut [u16; TILE_COUNT],
 }
