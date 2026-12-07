@@ -1,7 +1,6 @@
-use super::passives::PassiveDamage;
-use super::upgrades;
-use super::upgrades::Modifier;
-use super::{Job, LegendBattle, PARTY_SIZE};
+use super::passives::{P_FLOW, PassiveDamage};
+use super::upgrades::{self, Modifier};
+use super::{Job, LegendBattle, LegendUnit, PARTY_SIZE, add_cap};
 use crate::{BitIndexes, Outcome, TILE_COUNT};
 
 #[derive(Clone, Copy)]
@@ -36,31 +35,28 @@ pub(in crate::legend) struct ScrollRewards {
 
 impl LegendBattle {
     fn recent_living_mover(&self) -> Option<usize> {
-        self.living_move_order()
-            .next()
-            .map(|slot| slot as usize - 1)
+        self.living_move_order().next().map(|s| s as usize - 1)
     }
 
     pub(super) fn resolve_lunge(&mut self, actor: usize) {
-        for (index, unit) in self.units[..PARTY_SIZE].iter_mut().enumerate() {
-            if unit.health != 0 && std::mem::take(&mut unit.lunge) {
-                unit.haste = unit.haste.saturating_sub(2);
-                if index == actor {
-                    unit.fatigue = true;
+        for (i, u) in self.units[..PARTY_SIZE].iter_mut().enumerate() {
+            if u.health != 0 && std::mem::take(&mut u.lunge) {
+                u.haste = u.haste.saturating_sub(2);
+                if i == actor {
+                    u.fatigue = true;
                 }
             }
         }
     }
 
     fn guard_targets(&self) -> u32 {
-        let mut lowest = u16::MAX;
-        let mut ties = 0;
-        for (i, unit) in self.units[..PARTY_SIZE].iter().enumerate() {
-            if unit.health == 0 || unit.protect || unit.health > lowest {
+        let (mut lo, mut ties) = (u16::MAX, 0);
+        for (i, u) in self.units[..PARTY_SIZE].iter().enumerate() {
+            if u.health == 0 || u.protect || u.health > lo {
                 continue;
             }
-            if unit.health < lowest {
-                lowest = unit.health;
+            if u.health < lo {
+                lo = u.health;
                 ties = 0;
             }
             ties |= 1 << i;
@@ -68,125 +64,95 @@ impl LegendBattle {
         ties
     }
 
+    fn neighbors_where(&self, pred: impl Fn(usize, &LegendUnit) -> bool) -> u32 {
+        self.units
+            .iter()
+            .enumerate()
+            .filter(|&(i, u)| u.health != 0 && pred(i, u))
+            .fold(0, |m, (_, u)| m | self.board.neighbors[usize::from(u.tile)])
+    }
+
     fn champion_neighbors(&self) -> u32 {
-        self.units[..PARTY_SIZE]
-            .iter()
-            .filter(|unit| unit.health != 0)
-            .fold(0, |tiles, unit| {
-                tiles | self.board.neighbors[usize::from(unit.tile)]
-            })
+        self.neighbors_where(|i, _| i < PARTY_SIZE)
     }
 
-    fn adjacent_enemy_minions(&self) -> impl Iterator<Item = usize> + '_ {
-        let adjacent = self.champion_neighbors();
+    fn minions_adjacent_to(&self, mask: u32) -> impl Iterator<Item = usize> + '_ {
         (PARTY_SIZE..self.units.len()).filter(move |&i| {
-            let unit = self.units[i];
-            unit.health != 0 && unit.job.is_minion() && adjacent & (1 << unit.tile) != 0
-        })
-    }
-
-    fn quell_targets(&self) -> impl Iterator<Item = usize> + '_ {
-        let neighbors = self.units[PARTY_SIZE..]
-            .iter()
-            .filter(|u| u.health != 0 && u.job.is_astral())
-            .fold(0, |tiles, u| {
-                tiles | self.board.neighbors[usize::from(u.tile)]
-            });
-        (PARTY_SIZE..self.units.len()).filter(move |&i| {
-            let unit = self.units[i];
-            unit.health != 0 && unit.job.is_minion() && neighbors & (1 << unit.tile) != 0
-        })
-    }
-
-    fn raze_targets(&self) -> impl Iterator<Item = usize> + '_ {
-        let adjacent = self
-            .units
-            .iter()
-            .filter(|u| u.health != 0 && !u.job.is_minion())
-            .fold(0, |tiles, u| {
-                tiles | self.board.neighbors[usize::from(u.tile)]
-            });
-        (PARTY_SIZE..self.units.len()).filter(move |&i| {
-            let unit = self.units[i];
-            unit.health != 0 && unit.job.is_minion() && adjacent & (1 << unit.tile) != 0
+            let u = self.units[i];
+            u.health != 0 && u.job.is_minion() && mask & (1 << u.tile) != 0
         })
     }
 
     fn health_parity_targets(&self, id: &str) -> impl Iterator<Item = usize> + '_ {
-        let enemy_only = matches!(id, "SPELL_CUBE_2" | "SPELL_SQUARE_2");
+        let start = if matches!(id, "SPELL_CUBE_2" | "SPELL_SQUARE_2") {
+            PARTY_SIZE
+        } else {
+            0
+        };
         let parity = u16::from(matches!(id, "SPELL_CUBE" | "SPELL_CUBE_2"));
-        (if enemy_only { PARTY_SIZE } else { 0 }..self.units.len()).filter(move |&i| {
+        (start..self.units.len()).filter(move |&i| {
             let hp = self.units[i].health;
             hp != 0 && hp % 2 == parity
         })
     }
 
     fn astral_targets(&self, id: &str) -> u32 {
-        let adjacent_to_champions = match id {
-            "SPELL_REPULSE" | "SPELL_LIGHTNING_BOLT_2" => self.champion_neighbors(),
-            _ => 0,
+        let adj_ch = if matches!(id, "SPELL_REPULSE" | "SPELL_LIGHTNING_BOLT_2") {
+            self.champion_neighbors()
+        } else {
+            0
         };
-        let occupied = if id == "SPELL_LIGHTNING_BOLT" {
+        let occ = if id == "SPELL_LIGHTNING_BOLT" {
             self.occupancy()
         } else {
             0
         };
-        // GLOOM's `_alter_spell` edit is a party-side spell-template change, so
-        // the execute threshold is raised by the player champions' bonus, not
-        // by the target's own (zero) bonus.
-        let execute_bonus = self.units[..PARTY_SIZE]
+        let exec_bonus = self.units[..PARTY_SIZE]
             .iter()
-            .map(|unit| unit.execute_threshold_bonus.max(0) as u16)
+            .map(|u| u.execute_threshold_bonus.max(0) as u16)
             .max()
             .unwrap_or(0);
-        let mut targets = 0;
-        let mut best_health = u16::MAX;
-        for unit in &self.units[PARTY_SIZE..] {
-            if unit.health == 0 || !unit.job.is_astral() {
-                continue;
-            }
+        let (mut targets, mut best) = (0, u16::MAX);
+        for u in self.units[PARTY_SIZE..]
+            .iter()
+            .filter(|u| u.health != 0 && u.job.is_astral())
+        {
             match id {
-                "SPELL_REPULSE" if adjacent_to_champions & (1 << unit.tile) == 0 => continue,
-                "SPELL_LIGHTNING_BOLT"
-                    if self.board.neighbors[usize::from(unit.tile)] & occupied != 0 =>
-                {
+                "SPELL_REPULSE" if adj_ch & (1 << u.tile) == 0 => continue,
+                "SPELL_LIGHTNING_BOLT" if self.board.neighbors[usize::from(u.tile)] & occ != 0 => {
                     continue;
                 }
-                "SPELL_LIGHTNING_BOLT_2" if adjacent_to_champions & (1 << unit.tile) != 0 => {
-                    continue;
-                }
-                "SPELL_CHALLENGE_1" | "SPELL_CHALLENGE_2" if unit.protect => continue,
-                "SPELL_FISSURE" if unit.health == unit.max_health() => continue,
+                "SPELL_LIGHTNING_BOLT_2" if adj_ch & (1 << u.tile) != 0 => continue,
+                "SPELL_CHALLENGE_1" | "SPELL_CHALLENGE_2" if u.protect => continue,
+                "SPELL_FISSURE" if u.health == u.max_health() => continue,
                 "SPELL_CONSUME" | "SPELL_CONSUME_2"
-                    if unit.health > 3u16.saturating_add(execute_bonus) =>
+                    if u.health > 3u16.saturating_add(exec_bonus) =>
                 {
                     continue;
                 }
                 "SPELL_CHILL" | "SPELL_PENANCE" | "SPELL_TRAP" | "SPELL_SOUL_CLEAVE"
                 | "SPELL_HUNT" => {
-                    if unit.health > best_health {
+                    if u.health > best {
                         continue;
                     }
-                    if unit.health < best_health {
-                        best_health = unit.health;
+                    if u.health < best {
+                        best = u.health;
                         targets = 0;
                     }
                 }
-                "SPELL_INCINERATE" if unit.health > unit.max_health() / 2 => continue,
+                "SPELL_INCINERATE" if u.health > u.max_health() / 2 => continue,
                 "SPELL_DEADEYE" | "SPELL_DEMOLISH" => {
-                    if targets != 0 && unit.health < best_health {
+                    if targets != 0 && u.health < best {
                         continue;
                     }
-                    if targets == 0 || unit.health > best_health {
-                        best_health = unit.health;
+                    if targets == 0 || u.health > best {
+                        best = u.health;
                         targets = 0;
                     }
                 }
                 _ => {}
             }
-            // The battle has 31 tiles. Dead astrals can remain in the unit list,
-            // so use tile bits for live targets, independent of their indices.
-            targets |= 1 << unit.tile;
+            targets |= 1 << u.tile;
         }
         targets
     }
@@ -196,36 +162,32 @@ impl LegendBattle {
             return None;
         }
         let choice = self.rng.next() % tiles.count_ones();
-        // Original targeting walks the living astrals in creation order.
         (PARTY_SIZE..self.units.len())
             .filter(|&i| self.units[i].health != 0 && tiles & (1 << self.units[i].tile) != 0)
             .nth(choice as usize)
     }
 
     fn draw_lowest_champion(&mut self) -> usize {
-        let champions = &self.units[..PARTY_SIZE];
-        let lowest = champions
+        let ch = &self.units[..PARTY_SIZE];
+        let lo = ch
             .iter()
             .filter(|u| u.health != 0)
             .map(|u| u.health)
             .min()
             .unwrap();
-        let tied = champions
-            .iter()
-            .enumerate()
-            .filter(|(_, u)| u.health == lowest);
+        let tied = ch.iter().enumerate().filter(|(_, u)| u.health == lo);
         let choice = self.rng.next() as usize % tied.clone().count();
-        tied.map(|(index, _)| index).nth(choice).unwrap()
+        tied.map(|(i, _)| i).nth(choice).unwrap()
     }
 
     fn draw_enemies(&mut self, count: usize, amount: u16) -> Vec<(usize, u16)> {
-        let mut remaining: Vec<_> = (PARTY_SIZE..self.units.len())
+        let mut rem: Vec<_> = (PARTY_SIZE..self.units.len())
             .filter(|&i| self.units[i].health != 0)
             .collect();
-        (0..count.min(remaining.len()))
+        (0..count.min(rem.len()))
             .map(|_| {
-                let choice = self.rng.next() as usize % remaining.len();
-                (remaining.remove(choice), amount)
+                let c = self.rng.next() as usize % rem.len();
+                (rem.remove(c), amount)
             })
             .collect()
     }
@@ -235,9 +197,8 @@ impl LegendBattle {
         targets: impl IntoIterator<Item = (usize, u16)>,
         piercing: bool,
     ) -> (PassiveDamage, usize) {
-        let (damage, champion_deaths, _) =
-            self.apply_event_impact(targets, EventImpact::Damage { piercing });
-        (damage, champion_deaths)
+        let (d, cd, _) = self.apply_event_impact(targets, EventImpact::Damage { piercing });
+        (d, cd)
     }
 
     fn apply_event_impact(
@@ -245,10 +206,7 @@ impl LegendBattle {
         targets: impl IntoIterator<Item = (usize, u16)>,
         impact: EventImpact,
     ) -> (PassiveDamage, usize, ScrollImpact) {
-        self.apply_event_impacts(
-            targets.into_iter().map(|(i, amount)| (i, amount, impact)),
-            |_, _| {},
-        )
+        self.apply_event_impacts(targets.into_iter().map(|(i, a)| (i, a, impact)), |_, _| {})
     }
 
     fn apply_event_impacts(
@@ -256,129 +214,94 @@ impl LegendBattle {
         targets: impl IntoIterator<Item = (usize, u16, EventImpact)>,
         after_direct_events: impl FnOnce(&mut Self, &ScrollImpact),
     ) -> (PassiveDamage, usize, ScrollImpact) {
-        let mut summary = ScrollImpact::default();
-        let mut result = PassiveDamage::default();
-        let mut champion_deaths = 0;
-        let mut killed_ooze = 0;
-        let mut dead_air = 0;
-        let mut dead_bombs = 0;
-        let mut dead_earth = false;
-        let mut dead_soul_health = 0;
+        let (mut summary, mut result, mut champ_deaths) =
+            (ScrollImpact::default(), PassiveDamage::default(), 0);
+        let (mut ooze, mut air, mut bombs, mut earth, mut soul) = (0, 0, 0, false, 0);
         let mut stolen = [0u16; PARTY_SIZE];
-        for (index, amount, impact) in targets {
-            let unit = self.units[index];
+        for (i, amount, impact) in targets {
+            let u = self.units[i];
             match impact {
                 EventImpact::Damage { piercing } => {
-                    if self.apply_damage(index, amount, piercing) == 0 {
+                    if self.apply_damage(i, amount, piercing) == 0 {
                         continue;
                     }
                     summary.dealt_damage = true;
                 }
                 EventImpact::HealthSteal { stealer } => {
-                    let amount = amount.min(unit.health);
-                    if amount == 0 {
+                    let s = self.apply_steal(i, amount);
+                    if s == 0 {
                         continue;
                     }
-                    self.units[index].health -= amount;
-                    stolen[stealer] += amount;
-                    if self.units[index].health == 0 {
-                        self.units[index].clear_death_modifiers();
-                        if unit.job.is_minion() && !unit.rebirth {
-                            self.minions_killed = self.minions_killed.saturating_add(1);
-                        }
-                    }
+                    stolen[stealer] += s;
                 }
                 EventImpact::Execute => {
-                    if unit.health == 0 {
+                    if u.health == 0 {
                         continue;
                     }
-                    self.execute_unit(index);
+                    self.execute_unit(i);
                 }
             }
-            let killed = self.units[index].health == 0;
+            let killed = self.units[i].health == 0;
             summary.direct_deaths += usize::from(killed);
-            summary.minion_deaths += u16::from(killed && unit.job.is_minion());
-            summary.astral_deaths += u16::from(killed && unit.job.is_astral());
-            if index < PARTY_SIZE {
-                champion_deaths += usize::from(killed);
+            summary.minion_deaths += u16::from(killed && u.job.is_minion());
+            summary.astral_deaths += u16::from(killed && u.job.is_astral());
+            if i < PARTY_SIZE {
+                champ_deaths += usize::from(killed);
                 continue;
             }
             if matches!(impact, EventImpact::Damage { .. })
-                && matches!(unit.job, Job::Fairy | Job::Wurm)
-                && index < 128
+                && matches!(u.job, Job::Fairy | Job::Wurm)
+                && i < 128
             {
-                result.hits |= 1u128 << index;
+                result.hits |= 1u128 << i;
             }
             if killed {
-                result.astral_deaths += u16::from(unit.job.is_astral());
-                if unit.rebirth {
-                    self.revive(index);
+                result.astral_deaths += u16::from(u.job.is_astral());
+                if u.rebirth {
+                    self.revive(i);
                 } else {
-                    match unit.job {
-                        Job::Ooze => killed_ooze |= 1 << unit.tile,
-                        Job::AirMinion => dead_air |= 1 << unit.tile,
-                        Job::BombMinion => dead_bombs |= 1 << unit.tile,
-                        Job::EarthMinion => dead_earth = true,
-                        Job::SoulMinion => dead_soul_health = unit.max_health(),
+                    match u.job {
+                        Job::Ooze => ooze |= 1 << u.tile,
+                        Job::AirMinion => air |= 1 << u.tile,
+                        Job::BombMinion => bombs |= 1 << u.tile,
+                        Job::EarthMinion => earth = true,
+                        Job::SoulMinion => soul = u.max_health(),
                         _ => {}
                     }
                 }
             }
         }
-        for (i, amount) in stolen.into_iter().enumerate() {
-            self.heal_living(i, amount);
+        for (i, a) in stolen.into_iter().enumerate() {
+            self.heal_living(i, a);
         }
         self.resolve_champion_rebirth(true);
         after_direct_events(self, &summary);
-        for tile in BitIndexes(killed_ooze) {
+        for tile in BitIndexes(ooze) {
             self.spawn_slimes(tile);
         }
         self.check_outcome();
-        // `content/mechanics/minion_passives.tres` orders the minion
-        // responders bomb < soul < earth < air for one death aggregate. The
-        // bomb response may end the battle, in which case the later responders
-        // are skipped (the victory-race capture).
-        if self.outcome == Outcome::Ongoing {
-            result.merge(self.explode_bombs(dead_bombs));
-        }
-        if self.outcome == Outcome::Ongoing {
-            result.merge(self.soul_death_damage(dead_soul_health));
-        }
-        if self.outcome == Outcome::Ongoing && dead_earth {
-            result.astral_deaths += u16::from(self.update_earth_health());
-            self.check_outcome();
-        }
-        if self.outcome == Outcome::Ongoing && dead_air != 0 {
-            let before = self.living_champions();
-            self.explode_air_minions(dead_air);
-            champion_deaths += (before & !self.living_champions()).count_ones() as usize;
-            self.resolve_champion_rebirth(true);
-            self.check_outcome();
-        }
-        (result, champion_deaths, summary)
+        champ_deaths += self.drain_minion_deaths(true, bombs, soul, earth, air, &mut result);
+        (result, champ_deaths, summary)
     }
 
     pub(super) fn explode_bombs(&mut self, tiles: u32) -> PassiveDamage {
         if tiles == 0 {
             return PassiveDamage::default();
         }
-        let blast_area = BitIndexes(tiles).fold(0, |area, tile| area | self.board.neighbors[tile]);
-        let destroyed = self.blocked & blast_area;
-        self.destroy_obstacles(destroyed);
-        // MUNITIONS_CACHE / SHORT_FUSE add one to every Bomb's passive damage.
-        let per_bomb = 2u16.saturating_add(self.bomb_damage_bonus);
+        let area = BitIndexes(tiles).fold(0, |a, t| a | self.board.neighbors[t]);
+        self.destroy_obstacles(self.blocked & area);
+        let per = 2u16.saturating_add(self.bomb_damage_bonus);
         let targets: Vec<_> = (PARTY_SIZE..self.units.len())
             .filter_map(|i| {
-                let unit = self.units[i];
-                let hits = (self.board.neighbors[usize::from(unit.tile)] & tiles).count_ones();
-                (unit.health != 0 && hits != 0).then_some((i, per_bomb * hits as u16))
+                let u = self.units[i];
+                let hits = (self.board.neighbors[usize::from(u.tile)] & tiles).count_ones();
+                (u.health != 0 && hits != 0).then_some((i, per * hits as u16))
             })
             .collect();
-        let previous_cause = self.damage_cause;
-        self.damage_cause = upgrades::DamageSource::Bomb;
-        let result = self.apply_event_damage(targets, false).0;
-        self.damage_cause = previous_cause;
-        result
+        let prev = std::mem::replace(&mut self.damage_cause, upgrades::DamageSource::Bomb);
+        let res = self.apply_event_damage(targets, false).0;
+        self.damage_cause = prev;
+        res
     }
 
     pub(in crate::legend) fn destroy_obstacles(&mut self, mask: u32) {
@@ -386,7 +309,6 @@ impl LegendBattle {
             return;
         }
         self.blocked &= !mask;
-        // The original selects a destruction effect from the global RNG.
         for _ in BitIndexes(mask) {
             self.global_rng.next();
         }
@@ -403,35 +325,32 @@ impl LegendBattle {
             .iter()
             .position(|xy| *xy == [3, 0])
             .unwrap();
-        let occupied = self.occupancy();
+        let occ = self.occupancy();
         let leaders = if keep_paths {
             self.units
                 .iter()
                 .filter(|u| u.health != 0 && !u.job.is_minion())
-                .fold(0, |mask, unit| mask | (1 << unit.tile))
+                .fold(0, |m, u| m | (1 << u.tile))
         } else {
             0
         };
-        let free = !(occupied | self.blocked);
-        let mut selected = 0;
-        let mut tiles = Vec::new();
+        let (free, mut selected, mut tiles) = (!(occ | self.blocked), 0, Vec::new());
         for radius in start..5 {
             let mut choices: Vec<_> = (0..TILE_COUNT)
-                .filter(|&tile| tile != center && self.board.distance[center][tile] <= radius)
+                .filter(|&t| t != center && self.board.distance[center][t] <= radius)
                 .chain([center])
-                .filter(|&tile| (free & !selected) & (1 << tile) != 0)
+                .filter(|&t| (free & !selected) & (1 << t) != 0)
                 .collect();
             while tiles.len() < count && !choices.is_empty() {
-                let choice = self.rng.next() as usize % choices.len();
-                let tile = choices.remove(choice);
-                let proposed = selected | 1 << tile;
+                let t = choices.remove(self.rng.next() as usize % choices.len());
+                let prop = selected | 1 << t;
                 if keep_paths
-                    && !super::pathing::connected(self.board, self.blocked | proposed, leaders)
+                    && !super::pathing::connected(self.board, self.blocked | prop, leaders)
                 {
                     continue;
                 }
-                selected = proposed;
-                tiles.push(tile);
+                selected = prop;
+                tiles.push(t);
             }
             if tiles.len() == count {
                 break;
@@ -450,31 +369,28 @@ impl LegendBattle {
         }
     }
 
-    pub(in crate::legend) fn heal_living(&mut self, index: usize, mut amount: u16) -> u16 {
-        if amount == 0 || self.units[index].health == 0 {
+    pub(in crate::legend) fn heal_living(&mut self, i: usize, mut amount: u16) -> u16 {
+        if amount == 0 || self.units[i].health == 0 {
             return 0;
         }
         if upgrades::intercept(
             self,
-            &upgrades::UpgradeEvent::Heal {
-                target: index,
-                amount,
-            },
+            &upgrades::UpgradeEvent::Heal { target: i, amount },
             &mut amount,
         ) {
             return 0;
         }
-        let unit = &mut self.units[index];
-        let healed = amount.min(unit.max_health() - unit.health);
+        let u = &mut self.units[i];
+        let healed = amount.min(u.max_health() - u.health);
         if healed == 0 {
             return 0;
         }
-        unit.health += healed;
-        self.upgrade_heal_log.push((index, healed));
+        u.health += healed;
+        self.upgrade_heal_log.push((i, healed));
         upgrades::dispatch(
             self,
             &upgrades::UpgradeEvent::Heal {
-                target: index,
+                target: i,
                 amount: healed,
             },
         );
@@ -488,22 +404,21 @@ impl LegendBattle {
     fn adjacent_units(&self, index: usize, enemies_only: bool) -> impl Iterator<Item = usize> + '_ {
         let tile = usize::from(self.units[index].tile);
         let [x, y] = self.board.coords[tile];
-        // Godot's staggered square grid orders neighbors right, bottom, left, top.
-        let right = y.rem_euclid(2);
-        let left = right - 1;
+        let r = y.rem_euclid(2);
+        let l = r - 1;
         [
-            [x + right, y + 1],
-            [x + left, y + 1],
-            [x + left, y - 1],
-            [x + right, y - 1],
+            [x + r, y + 1],
+            [x + l, y + 1],
+            [x + l, y - 1],
+            [x + r, y - 1],
         ]
         .into_iter()
         .filter_map(move |coords| {
             (if enemies_only { PARTY_SIZE } else { 0 }..self.units.len()).find(|&i| {
-                let unit = self.units[i];
-                unit.health != 0
-                    && self.board.neighbors[tile] & (1 << unit.tile) != 0
-                    && self.board.coords[usize::from(unit.tile)] == coords
+                let u = self.units[i];
+                u.health != 0
+                    && self.board.neighbors[tile] & (1 << u.tile) != 0
+                    && self.board.coords[usize::from(u.tile)] == coords
             })
         })
     }
@@ -513,10 +428,8 @@ impl LegendBattle {
     }
 
     fn bombs(&self) -> impl Iterator<Item = usize> + '_ {
-        (PARTY_SIZE..self.units.len()).filter(|&i| {
-            let unit = self.units[i];
-            unit.health != 0 && unit.job == Job::BombMinion
-        })
+        (PARTY_SIZE..self.units.len())
+            .filter(|&i| self.units[i].health != 0 && self.units[i].job == Job::BombMinion)
     }
 
     fn apply_scroll_damage(
@@ -532,7 +445,7 @@ impl LegendBattle {
         targets: impl IntoIterator<Item = (usize, u16)>,
         impact: EventImpact,
     ) -> ScrollImpact {
-        self.apply_scroll_impacts(targets.into_iter().map(|(i, amount)| (i, amount, impact)))
+        self.apply_scroll_impacts(targets.into_iter().map(|(i, a)| (i, a, impact)))
     }
 
     fn apply_scroll_impacts(
@@ -547,15 +460,48 @@ impl LegendBattle {
         targets: impl IntoIterator<Item = (usize, u16, EventImpact)>,
         after_direct_events: impl FnOnce(&mut Self, &ScrollImpact),
     ) -> ScrollImpact {
-        let rebirth_before = self.champion_rebirth_count();
-        let (mut damage, champion_deaths, summary) =
-            self.apply_event_impacts(targets, after_direct_events);
-        if champion_deaths != 0 {
-            damage.merge(self.last_rites(champion_deaths));
+        let rb = self.champion_rebirth_count();
+        let (mut damage, cd, summary) = self.apply_event_impacts(targets, after_direct_events);
+        if cd != 0 {
+            damage.merge(self.last_rites(cd));
         }
-        self.settle_shibboleth(rebirth_before.saturating_sub(self.champion_rebirth_count()));
+        self.settle_shibboleth(rb.saturating_sub(self.champion_rebirth_count()));
         self.respond_to_astral_damage(damage);
         summary
+    }
+
+    fn dmg_where(
+        &mut self,
+        amt: u16,
+        piercing: bool,
+        pred: impl Fn(usize, &LegendUnit) -> bool,
+    ) -> ScrollImpact {
+        let ts: Vec<_> = self
+            .units
+            .iter()
+            .enumerate()
+            .filter(|&(i, u)| u.health != 0 && pred(i, u))
+            .map(|(i, _)| (i, amt))
+            .collect();
+        self.apply_scroll_damage(ts, piercing)
+    }
+
+    fn exec_iter(&mut self, iter: impl Iterator<Item = usize>) -> ScrollImpact {
+        let ts: Vec<_> = iter.map(|i| (i, 0)).collect();
+        self.apply_scroll_impact(ts, EventImpact::Execute)
+    }
+
+    fn mod_champs(
+        &mut self,
+        mut f: impl FnMut(usize, &mut LegendUnit, &mut Vec<(usize, Modifier, i16)>),
+    ) {
+        let mut changes = Vec::new();
+        for i in 0..PARTY_SIZE {
+            if self.units[i].health != 0 {
+                f(i, &mut self.units[i], &mut changes);
+            }
+        }
+        self.upgrade_add_modifier_batch(&changes, 1);
     }
 
     pub(super) fn execute_enemies(&mut self, targets: impl IntoIterator<Item = (usize, u16)>) {
@@ -565,7 +511,6 @@ impl LegendBattle {
         }
     }
 
-    // The original decrements the score even if the previous move was a free summon.
     fn refresh_skill(&mut self, actor: usize) {
         self.units[actor].used = false;
         self.actions -= 1;
@@ -619,9 +564,20 @@ impl LegendBattle {
                 17 => self.occupancy() & self.champion_neighbors() != 0,
                 18 => self.bombs().take(2).count() == 2 || self.open_tiles(),
                 19 => self.health_parity_targets(id).next().is_some(),
-                20 => self.raze_targets().next().is_some(),
-                21 => self.adjacent_enemy_minions().next().is_some(),
-                22 => self.quell_targets().next().is_some(),
+                20 => self
+                    .minions_adjacent_to(self.neighbors_where(|_, u| !u.job.is_minion()))
+                    .next()
+                    .is_some(),
+                21 => self
+                    .minions_adjacent_to(self.champion_neighbors())
+                    .next()
+                    .is_some(),
+                22 => self
+                    .minions_adjacent_to(
+                        self.neighbors_where(|i, u| i >= PARTY_SIZE && u.job.is_astral()),
+                    )
+                    .next()
+                    .is_some(),
                 23 => self.living_champions() != 0 || self.astral_targets(id) != 0,
                 24 => self.astral_targets(id) != 0,
                 _ => false,
@@ -630,7 +586,7 @@ impl LegendBattle {
 
     pub(in crate::legend) fn can_cast_scroll(&self, id: &str) -> bool {
         super::super::camp::scroll_cast_rule_by_id(id)
-            .is_some_and(|rule| self.can_cast_scroll_rule(rule, id))
+            .is_some_and(|r| self.can_cast_scroll_rule(r, id))
     }
 
     pub(in crate::legend) fn cast_scroll(&mut self, id: &'static str) -> ScrollRewards {
@@ -638,22 +594,12 @@ impl LegendBattle {
         self.last_scroll_code = super::super::camp::scroll_code(id);
         let want_spell_cast = self.upgrades.wants(upgrades::EVT_SPELL_CAST);
         let mut health_before_buf = [0u16; 64];
-        let health_before_len = if want_spell_cast {
-            let n = self.units.len().min(health_before_buf.len());
-            for (dst, u) in health_before_buf[..n].iter_mut().zip(&self.units[..n]) {
-                *dst = u.health;
-            }
-            n
-        } else {
-            0
-        };
-        self.damage_cause = super::upgrades::DamageSource::Scroll(id);
+        let health_before_len = self.snapshot_health(want_spell_cast, &mut health_before_buf);
+        self.damage_cause = upgrades::DamageSource::Scroll(id);
         self.upgrade_heal_log.clear();
-        let protect_before = self.upgrade_protect_mask();
-        let debuffs_before = self.engine_debuff_mask();
-        let mut reward_power = None;
-        let mut fixed_scroll = None;
-        let mut impact = ScrollImpact::default();
+        let mods_before = self.engine_modifier_mask();
+        let (mut reward_power, mut fixed_scroll, mut impact) =
+            (None, None, ScrollImpact::default());
         match id {
             "SPELL_SACRIFICE_1" => {
                 let living = self.living_champions();
@@ -662,22 +608,23 @@ impl LegendBattle {
             }
             "SPELL_RECKONING" => {
                 self.channel_soul(3);
-                if let Some(index) = self.living_soul() {
-                    self.units[index].rebirth = true;
-                    self.units[index].mark = (self.units[index].mark + 1).min(999);
+                if let Some(i) = self.living_soul() {
+                    self.units[i].rebirth = true;
+                    add_cap(&mut self.units[i].mark, 1);
                 }
             }
             "SPELL_SMOKESCREEN" => {
-                let adjacent = self.champion_neighbors() & self.blocked;
-                self.destroy_obstacles(adjacent);
+                let adj = self.champion_neighbors() & self.blocked;
+                self.destroy_obstacles(adj);
+                let amt = if adj.count_ones() >= 3 { 2 } else { 1 };
                 for i in 0..PARTY_SIZE {
-                    self.heal_living(i, if adjacent.count_ones() >= 3 { 2 } else { 1 });
+                    self.heal_living(i, amt);
                 }
             }
             "SPELL_BARRAGE" => {
                 for _ in 0..2 {
-                    let targets = self.draw_enemies(3, 1);
-                    impact.merge(self.apply_scroll_damage(targets, false));
+                    let ts = self.draw_enemies(3, 1);
+                    impact.merge(self.apply_scroll_damage(ts, false));
                 }
             }
             "SPELL_REFLECTION" => {
@@ -697,29 +644,24 @@ impl LegendBattle {
                         if templates > 1 {
                             self.rng.bounded(templates);
                         }
-                        // Obstacle drop animation draws a global random delay.
                         self.global_rng.randf_gt_half();
                     }
                 }
                 self.spawn_central_bombs_from(4, 2);
             }
             "SPELL_EARTH_SPIKE" => {
-                let targets: Vec<_> = (PARTY_SIZE..self.units.len())
-                    .filter(|&i| self.units[i].health != 0 && self.units[i].job != Job::BombMinion)
-                    .map(|i| (i, 1))
-                    .collect();
-                impact = self.apply_scroll_damage(targets, false);
+                impact =
+                    self.dmg_where(1, false, |i, u| i >= PARTY_SIZE && u.job != Job::BombMinion);
                 self.spawn_central_bombs(2);
             }
             "SPELL_DEMOLISH" => {
-                let target = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact = self.apply_scroll_damage([(target, 4)], false);
-                let targets = self
-                    .adjacent_units(target, true)
+                let t = self.draw_astral(self.astral_targets(id)).unwrap();
+                impact = self.apply_scroll_damage([(t, 4)], false);
+                let ts: Vec<_> = self
+                    .adjacent_units(t, true)
                     .filter(|&i| self.units[i].job.is_minion())
-                    .map(|i| (i, 0))
-                    .collect::<Vec<_>>();
-                impact.merge(self.apply_scroll_impact(targets, EventImpact::Execute));
+                    .collect();
+                impact.merge(self.exec_iter(ts.into_iter()));
             }
             "SPELL_INFERNO" => {
                 let hits = 1 + self.units[..PARTY_SIZE]
@@ -727,39 +669,38 @@ impl LegendBattle {
                     .filter(|u| u.health <= 4)
                     .count();
                 for _ in 0..hits {
-                    let Some(target) = self.draw_astral(self.astral_targets(id)) else {
+                    let Some(t) = self.draw_astral(self.astral_targets(id)) else {
                         break;
                     };
-                    impact.merge(self.apply_scroll_damage([(target, 3)], false));
+                    impact.merge(self.apply_scroll_damage([(t, 3)], false));
                 }
             }
             "SPELL_HUNT" => {
-                let target = self.draw_astral(self.astral_targets(id)).unwrap();
-                self.units[target].mark = (self.units[target].mark + 1).min(999);
+                let t = self.draw_astral(self.astral_targets(id)).unwrap();
+                add_cap(&mut self.units[t].mark, 1);
             }
             "SPELL_INNER_FIRE" => {
                 let i = self.recent_living_mover().unwrap();
-                self.units[i].revenge = (self.units[i].revenge + 2).min(999);
-                self.units[i].speed_up =
-                    (self.units[i].speed_up + self.upgrade_template_gain(1)).min(999);
+                let g = self.upgrade_template_gain(1);
+                add_cap(&mut self.units[i].revenge, 2);
+                add_cap(&mut self.units[i].speed_up, g);
             }
             "SPELL_COMMUNION" => {
                 let i = self.draw_lowest_champion();
                 self.units[i].poison = true;
-                let targets = self.adjacent_units(i, false).map(|i| (i, 2)).collect();
-                impact = self.steal_from(i, targets);
+                let ts = self.adjacent_units(i, false).map(|j| (j, 2)).collect();
+                impact = self.steal_from(i, ts);
             }
             "SPELL_EQUINOX" => {
-                let i = self.recent_living_mover().unwrap();
-                let targets = self.astral_targets(id);
-                let amount = if targets.count_ones() == 1 { 4 } else { 1 };
-                let targets = (PARTY_SIZE..self.units.len())
-                    .filter(|&i| {
-                        self.units[i].health != 0 && targets & (1 << self.units[i].tile) != 0
+                let (i, tiles) = (self.recent_living_mover().unwrap(), self.astral_targets(id));
+                let amt = if tiles.count_ones() == 1 { 4 } else { 1 };
+                let ts = (PARTY_SIZE..self.units.len())
+                    .filter(|&j| {
+                        self.units[j].health != 0 && tiles & (1 << self.units[j].tile) != 0
                     })
-                    .map(|i| (i, amount))
+                    .map(|j| (j, amt))
                     .collect();
-                impact = self.steal_from(i, targets);
+                impact = self.steal_from(i, ts);
             }
             "SPELL_CALL_TO_ARMS" => {
                 let mut actors: Vec<_> = BitIndexes(self.living_champions().into())
@@ -775,53 +716,46 @@ impl LegendBattle {
                     order.push(actors.remove(self.rng.next() as usize % count));
                 }
                 for i in order {
-                    let targets = self.adjacent_units(i, true).map(|i| (i, 1)).collect();
-                    impact.merge(self.steal_from(i, targets));
+                    let ts = self.adjacent_units(i, true).map(|j| (j, 1)).collect();
+                    impact.merge(self.steal_from(i, ts));
                 }
             }
             "SPELL_SOUL_CLEAVE" => {
-                let target = self.draw_astral(self.astral_targets(id));
-                let living = self.living_champions();
-                let primary = target
+                let t = self.draw_astral(self.astral_targets(id));
+                let primary = t
                     .into_iter()
                     .map(|i| (i, 7, EventImpact::Damage { piercing: true }));
-                let friendly = BitIndexes(living.into())
+                let friendly = BitIndexes(self.living_champions().into())
                     .map(|i| (i, 2, EventImpact::Damage { piercing: false }));
                 impact = self.apply_scroll_impacts(primary.chain(friendly));
             }
             "SPELL_TERRIFY" => {
-                let targets: Vec<_> = self
+                let ts: Vec<_> = self
                     .units
                     .iter()
                     .enumerate()
                     .filter(|(_, u)| u.health == 1)
-                    .map(|(i, _)| (i, 0))
+                    .map(|(i, _)| i)
                     .collect();
-                let amount = targets.len() as u16;
-                impact = self.apply_scroll_impact(targets, EventImpact::Execute);
-                let targets: Vec<_> = (PARTY_SIZE..self.units.len())
-                    .filter(|&i| self.units[i].job.is_astral() && self.units[i].health != 0)
-                    .map(|i| (i, amount))
-                    .collect();
-                impact.merge(self.apply_scroll_damage(targets, true));
+                let amt = ts.len() as u16;
+                impact = self.exec_iter(ts.into_iter());
+                impact
+                    .merge(self.dmg_where(amt, true, |i, u| i >= PARTY_SIZE && u.job.is_astral()));
             }
             "SPELL_PROLIFERATE" => {
-                let mut minions: Vec<_> = (PARTY_SIZE..self.units.len())
+                let mut mins: Vec<_> = (PARTY_SIZE..self.units.len())
                     .filter(|&i| self.units[i].job.is_minion() && self.units[i].health != 0)
                     .collect();
-                let count = minions.len().min((self.turn + 1) as usize);
-                let targets: Vec<_> = (0..count)
-                    .map(|_| {
-                        let i = self.rng.next() as usize % minions.len();
-                        (minions.remove(i), 0)
-                    })
+                let n = mins.len().min((self.turn + 1) as usize);
+                let ts: Vec<_> = (0..n)
+                    .map(|_| mins.remove(self.rng.next() as usize % mins.len()))
                     .collect();
-                impact = self.apply_scroll_impact(targets, EventImpact::Execute);
+                impact = self.exec_iter(ts.into_iter());
             }
             "SPELL_SMITE" => {
                 for _ in 0..2 {
-                    let targets = (PARTY_SIZE..self.units.len()).map(|i| (i, 1));
-                    let hit = self.apply_scroll_damage(targets, false);
+                    let hit = self
+                        .apply_scroll_damage((PARTY_SIZE..self.units.len()).map(|i| (i, 1)), false);
                     let killed = hit.direct_deaths != 0;
                     impact.merge(hit);
                     for i in 0..PARTY_SIZE {
@@ -832,117 +766,83 @@ impl LegendBattle {
                     }
                 }
             }
-            "SPELL_EUREKA" => {} // Inventory dispatch handles draws and child casts.
+            "SPELL_EUREKA" => {}
             "SPELL_CUBE" | "SPELL_CUBE_2" | "SPELL_SQUARE" | "SPELL_SQUARE_2" => {
-                let amount = if matches!(id, "SPELL_CUBE" | "SPELL_CUBE_2") {
+                let amt = if matches!(id, "SPELL_CUBE" | "SPELL_CUBE_2") {
                     3
                 } else {
                     2
                 };
-                let targets: Vec<_> = self
-                    .health_parity_targets(id)
-                    .map(|i| (i, amount))
-                    .collect();
-                impact = self.apply_scroll_damage(targets, false);
+                let ts: Vec<_> = self.health_parity_targets(id).map(|i| (i, amt)).collect();
+                impact = self.apply_scroll_damage(ts, false);
                 if id == "SPELL_SQUARE_2" {
                     fixed_scroll = Some("SPELL_CUBE_2");
                 }
             }
-            "SPELL_MIASMA" | "SPELL_SHADOW_WAVE" | "SPELL_WHITE_WIND" => {
-                let targets: Vec<_> = self
-                    .units
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, unit)| {
-                        unit.health != 0
-                            && match id {
-                                "SPELL_MIASMA" => true,
-                                "SPELL_SHADOW_WAVE" => *i >= PARTY_SIZE && unit.job.is_minion(),
-                                _ => unit.job.is_astral(),
-                            }
-                    })
-                    .map(|(i, _)| (i, if id == "SPELL_MIASMA" { 2 } else { 1 }))
-                    .collect();
-                let white_wind = id == "SPELL_WHITE_WIND";
-                impact = self.apply_scroll_damage(targets, white_wind);
-                if white_wind {
-                    let gain = self.upgrade_template_gain(1);
-                    let changes: Vec<_> = self.units[..PARTY_SIZE]
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, unit)| unit.health != 0)
-                        .map(|(index, _)| (index, Modifier::Haste, gain as i16))
-                        .collect();
-                    self.upgrade_add_modifier_batch(&changes, 1);
-                }
+            "SPELL_MIASMA" => impact = self.dmg_where(2, false, |_, _| true),
+            "SPELL_SHADOW_WAVE" => {
+                impact = self.dmg_where(1, false, |i, u| i >= PARTY_SIZE && u.job.is_minion())
+            }
+            "SPELL_WHITE_WIND" => {
+                impact = self.dmg_where(1, true, |_, u| u.job.is_astral());
+                let g = self.upgrade_template_gain(1) as i16;
+                self.mod_champs(|i, _, ch| ch.push((i, Modifier::Haste, g)));
             }
             "SPELL_RAZE" => {
-                let targets: Vec<_> = self.raze_targets().map(|i| (i, 0)).collect();
-                impact = self.apply_scroll_impact(targets, EventImpact::Execute);
+                let mask = self.neighbors_where(|_, u| !u.job.is_minion());
+                let ts: Vec<_> = self.minions_adjacent_to(mask).collect();
+                impact = self.exec_iter(ts.into_iter());
             }
             "SPELL_SNEAK" | "SPELL_PANACEA" => {
-                let target = self.draw_lowest_champion();
-                let gain = self.upgrade_template_gain(1);
+                let t = self.draw_lowest_champion();
                 if id == "SPELL_SNEAK" {
-                    self.upgrade_add_modifier(target, Modifier::SpeedUp, gain as i16, 1);
+                    let g = self.upgrade_template_gain(1) as i16;
+                    self.upgrade_add_modifier(t, Modifier::SpeedUp, g, 1);
                 } else {
-                    self.units[target].health = self.units[target].max_health();
-                    self.upgrade_add_modifier(target, Modifier::Fatigue, 1, 1);
+                    self.units[t].health = self.units[t].max_health();
+                    self.upgrade_add_modifier(t, Modifier::Fatigue, 1, 1);
                 }
             }
-            "SPELL_AEGIS" => {
-                let mut changes = Vec::new();
-                for index in 0..PARTY_SIZE {
-                    let unit = self.units[index];
-                    if unit.health == 0 {
-                        continue;
-                    }
-                    changes.push((index, Modifier::Protect, 1));
-                    for (flag, modifier) in [
-                        (unit.fatigue, Modifier::Fatigue),
-                        (unit.curse, Modifier::Curse),
-                        (unit.poison, Modifier::Poison),
-                        (unit.confuse, Modifier::Confuse),
-                    ] {
-                        if flag {
-                            changes.push((index, modifier, -1));
-                        }
-                    }
-                    if unit.mark != 0 {
-                        changes.push((index, Modifier::Mark, -(unit.mark as i16)));
-                    }
-                    if unit.damage_down != 0 {
-                        changes.push((index, Modifier::DamageDown, -(unit.damage_down as i16)));
+            "SPELL_AEGIS" => self.mod_champs(|i, u, ch| {
+                ch.push((i, Modifier::Protect, 1));
+                for (f, m) in [
+                    (u.fatigue, Modifier::Fatigue),
+                    (u.curse, Modifier::Curse),
+                    (u.poison, Modifier::Poison),
+                    (u.confuse, Modifier::Confuse),
+                ] {
+                    if f {
+                        ch.push((i, m, -1));
                     }
                 }
-                self.upgrade_add_modifier_batch(&changes, 1);
-            }
+                if u.mark != 0 {
+                    ch.push((i, Modifier::Mark, -(u.mark as i16)));
+                }
+                if u.damage_down != 0 {
+                    ch.push((i, Modifier::DamageDown, -(u.damage_down as i16)));
+                }
+            }),
             "SPELL_INSANITY" => {
-                let gain = self.upgrade_template_gain(1);
-                let mut changes = Vec::new();
-                for index in 0..PARTY_SIZE {
-                    let unit = self.units[index];
-                    if unit.health == 0 {
-                        continue;
+                let g = self.upgrade_template_gain(1) as i16;
+                self.mod_champs(|i, u, ch| {
+                    ch.push((i, Modifier::SpeedUp, g));
+                    if !u.used {
+                        ch.push((i, Modifier::Confuse, 1));
                     }
-                    changes.push((index, Modifier::SpeedUp, gain as i16));
-                    if !unit.used {
-                        changes.push((index, Modifier::Confuse, 1));
-                    }
-                }
-                self.upgrade_add_modifier_batch(&changes, 1);
+                });
             }
             "SPELL_FINAL_DRAFT" | "SPELL_SECOND_DRAFT" => {
                 let second = id == "SPELL_SECOND_DRAFT";
-                let limit = if second { self.units.len() } else { PARTY_SIZE };
-                let amount = if second { 4 } else { 2 };
-                for unit in &mut self.units[..limit] {
-                    if unit.health != 0 {
-                        let restored = amount.min(unit.max_health().saturating_sub(unit.health));
-                        unit.health += restored;
-                        if second {
-                            self.extra_xp += u32::from(restored);
-                        }
+                let (lim, amt) = if second {
+                    (self.units.len(), 4)
+                } else {
+                    (PARTY_SIZE, 2)
+                };
+                for u in self.units[..lim].iter_mut().filter(|u| u.health != 0) {
+                    let restored = amt.min(u.max_health().saturating_sub(u.health));
+                    u.health += restored;
+                    if second {
+                        self.extra_xp += u32::from(restored);
                     }
                 }
                 if !second {
@@ -950,148 +850,141 @@ impl LegendBattle {
                 }
             }
             "SPELL_FREEZE" => {
-                let amount = self.units[..PARTY_SIZE]
+                let amt = self.units[..PARTY_SIZE]
                     .iter()
                     .filter(|u| u.health != 0 && !u.used)
                     .count() as u16;
-                let targets: Vec<_> = self
-                    .units
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, u)| u.health != 0 && u.job.is_astral())
-                    .map(|(i, _)| (i, amount))
-                    .collect();
-                impact = self.apply_scroll_damage(targets, true);
+                impact = self.dmg_where(amt, true, |_, u| u.job.is_astral());
                 self.extra_xp += 15 * impact.direct_deaths as u32;
             }
             "SPELL_DISTORTION" => {
-                let targets: Vec<_> = self
+                let ts: Vec<_> = self
                     .units
                     .iter()
                     .enumerate()
                     .filter(|(_, u)| u.health != 0)
                     .map(|(i, _)| (i, 2, EventImpact::Damage { piercing: false }))
                     .collect();
-                // The cast heals for its own deaths before the minion aggregate responds.
-                impact = self.apply_scroll_impacts_with(targets, |battle, direct| {
+                impact = self.apply_scroll_impacts_with(ts, |b, d| {
                     for i in 0..PARTY_SIZE {
-                        battle.heal_living(i, direct.direct_deaths as u16);
+                        b.heal_living(i, d.direct_deaths as u16);
                     }
                 });
             }
             "SPELL_CHAOS_BOLT" | "SPELL_DOUBLE_SHOCK" => {
-                let (count, amount) = if id == "SPELL_CHAOS_BOLT" {
+                let (n, amt) = if id == "SPELL_CHAOS_BOLT" {
                     (3, 1)
                 } else {
                     (2, 2)
                 };
-                let targets = self.draw_enemies(count, amount);
-                impact = self.apply_scroll_damage(targets, false);
+                let ts = self.draw_enemies(n, amt);
+                impact = self.apply_scroll_damage(ts, false);
             }
             "SPELL_TRAP" | "SPELL_INCINERATE" => {
-                let target = self.draw_astral(self.astral_targets(id)).unwrap();
-                let amount = if id == "SPELL_TRAP" { 4 } else { 7 };
-                impact = self.apply_scroll_damage([(target, amount)], false);
+                let t = self.draw_astral(self.astral_targets(id)).unwrap();
+                impact =
+                    self.apply_scroll_damage([(t, if id == "SPELL_TRAP" { 4 } else { 7 })], false);
             }
             "SPELL_DEADEYE" => {
-                let target = self.draw_astral(self.astral_targets(id)).unwrap();
-                let amount = (self.turn + 1).min(999) as u16;
-                self.units[target].mark = (self.units[target].mark + amount).min(999);
+                let t = self.draw_astral(self.astral_targets(id)).unwrap();
+                add_cap(&mut self.units[t].mark, (self.turn + 1).min(999) as u16);
             }
             "SPELL_LIGHTNING_BLAST" | "SPELL_LIGHTNING_BLAST_2" => {
-                let neighbors = if id == "SPELL_LIGHTNING_BLAST_2" {
+                let v2 = id == "SPELL_LIGHTNING_BLAST_2";
+                let mask = if v2 {
                     self.champion_neighbors()
                 } else {
                     self.occupancy()
                 };
-                let targets: Vec<_> = self
+                let ts: Vec<_> = self
                     .units
                     .iter()
                     .enumerate()
-                    .filter_map(|(index, unit)| {
-                        if unit.health == 0 || !unit.job.is_astral() {
-                            return None;
-                        }
-                        let tile = usize::from(unit.tile);
-                        let adjacent = if id == "SPELL_LIGHTNING_BLAST_2" {
-                            neighbors & (1 << tile) != 0
+                    .filter(|(_, u)| u.health != 0 && u.job.is_astral())
+                    .map(|(i, u)| {
+                        let t = usize::from(u.tile);
+                        let adj = if v2 {
+                            mask & (1 << t) != 0
                         } else {
-                            neighbors & self.board.neighbors[tile] != 0
+                            mask & self.board.neighbors[t] != 0
                         };
-                        Some((index, if adjacent { 2 } else { 4 }))
+                        (i, if adj { 2 } else { 4 })
                     })
                     .collect();
-                impact = self.apply_scroll_damage(targets, false);
+                impact = self.apply_scroll_damage(ts, false);
             }
             "SPELL_SHELTER" => {
                 let enemies = self.units[PARTY_SIZE..]
                     .iter()
                     .filter(|u| u.health != 0)
-                    .fold(0, |tiles, u| tiles | (1 << u.tile));
-                for unit in &mut self.units[..PARTY_SIZE] {
-                    if unit.health != 0 {
-                        unit.health = unit.health.saturating_add(2).min(unit.max_health());
-                        if enemies & self.board.neighbors[usize::from(unit.tile)] == 0 {
-                            self.extra_xp += 15;
-                        }
+                    .fold(0, |m, u| m | (1 << u.tile));
+                for u in self.units[..PARTY_SIZE]
+                    .iter_mut()
+                    .filter(|u| u.health != 0)
+                {
+                    u.health = u.health.saturating_add(2).min(u.max_health());
+                    if enemies & self.board.neighbors[usize::from(u.tile)] == 0 {
+                        self.extra_xp += 15;
                     }
                 }
             }
             "SPELL_CALM" => {
-                for unit in &mut self.units[..PARTY_SIZE] {
-                    if unit.health == 0 {
-                        continue;
-                    }
-                    let had_debuff = unit.fatigue
-                        || unit.curse
-                        || unit.poison
-                        || unit.confuse
-                        || unit.mark != 0
-                        || unit.damage_down != 0;
-                    if had_debuff {
-                        unit.fatigue = false;
-                        unit.curse = false;
-                        unit.poison = false;
-                        unit.confuse = false;
-                        unit.mark = 0;
-                        unit.damage_down = 0;
+                for u in self.units[..PARTY_SIZE]
+                    .iter_mut()
+                    .filter(|u| u.health != 0)
+                {
+                    if u.fatigue
+                        || u.curse
+                        || u.poison
+                        || u.confuse
+                        || u.mark != 0
+                        || u.damage_down != 0
+                    {
+                        (
+                            u.fatigue,
+                            u.curse,
+                            u.poison,
+                            u.confuse,
+                            u.mark,
+                            u.damage_down,
+                        ) = (false, false, false, false, 0, 0);
                     } else {
                         self.extra_xp += 8;
                     }
                 }
             }
             "SPELL_CHALLENGE_1" => {
-                let index = self.draw_astral(self.astral_targets(id)).unwrap();
-                self.units[index].protect = true;
+                let i = self.draw_astral(self.astral_targets(id)).unwrap();
+                self.units[i].protect = true;
                 self.extra_xp += 25;
             }
             "SPELL_CHALLENGE_2" => {
-                for unit in &mut self.units[PARTY_SIZE..] {
-                    if unit.health != 0 && unit.job.is_astral() && !unit.protect {
-                        unit.protect = true;
-                        self.extra_xp += 40;
-                    }
+                for u in self.units[PARTY_SIZE..]
+                    .iter_mut()
+                    .filter(|u| u.health != 0 && u.job.is_astral() && !u.protect)
+                {
+                    u.protect = true;
+                    self.extra_xp += 40;
                 }
             }
             "SPELL_QUELL" => {
-                let targets: Vec<_> = self.quell_targets().map(|i| (i, 0)).collect();
-                impact = self.apply_scroll_impact(targets, EventImpact::Execute);
+                let mask = self.neighbors_where(|i, u| i >= PARTY_SIZE && u.job.is_astral());
+                let ts: Vec<_> = self.minions_adjacent_to(mask).collect();
+                impact = self.exec_iter(ts.into_iter());
             }
             "SPELL_COUNT_FATES" => {
-                self.extra_xp +=
-                    3 * self.units.iter().filter(|unit| unit.health != 0).count() as u32;
+                self.extra_xp += 3 * self.units.iter().filter(|u| u.health != 0).count() as u32
             }
             "SPELL_DETONATE" | "SPELL_DETONATE_2" => {
-                let bombs: Vec<_> = self.bombs().map(|i| (i, 0)).collect();
+                let bombs: Vec<_> = self.bombs().collect();
                 if bombs.len() >= 2 {
-                    impact = self.apply_scroll_impact(bombs, EventImpact::Execute);
+                    impact = self.exec_iter(bombs.into_iter());
                 } else {
                     self.spawn_central_bombs(if id == "SPELL_DETONATE_2" { 2 } else { 1 });
                 }
             }
             "SPELL_AGGREGATE" | "SPELL_AGGREGATE_2" => {
-                let targets = (0..self.units.len()).map(|i| (i, 1));
-                impact = self.apply_scroll_impact(targets, EventImpact::Damage { piercing: false });
+                impact = self.apply_scroll_damage((0..self.units.len()).map(|i| (i, 1)), false);
                 reward_power = Some(if id == "SPELL_AGGREGATE_2" && impact.direct_deaths >= 2 {
                     3
                 } else {
@@ -1099,271 +992,218 @@ impl LegendBattle {
                 });
             }
             "SPELL_AIM" => {
-                for unit in &mut self.units[PARTY_SIZE..] {
-                    if unit.health != 0 && unit.job.is_astral() {
-                        unit.mark = (unit.mark + 1).min(999);
-                    }
+                for u in self.units[PARTY_SIZE..]
+                    .iter_mut()
+                    .filter(|u| u.health != 0 && u.job.is_astral())
+                {
+                    add_cap(&mut u.mark, 1);
                 }
             }
             "SPELL_CONSUME" => {
-                let target = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact = self.apply_scroll_impact([(target, 0)], EventImpact::Execute);
+                let t = self.draw_astral(self.astral_targets(id)).unwrap();
+                impact = self.exec_iter([t].into_iter());
             }
             "SPELL_CONSUME_2" => {
                 let tiles = self.astral_targets(id);
-                let targets: Vec<_> = (PARTY_SIZE..self.units.len())
+                let ts: Vec<_> = (PARTY_SIZE..self.units.len())
                     .filter(|&i| {
                         self.units[i].health != 0 && tiles & (1 << self.units[i].tile) != 0
                     })
-                    .map(|i| (i, 0))
                     .collect();
-                let amount = targets.len() as u16;
-                impact = self.apply_scroll_impact(targets, EventImpact::Execute);
-                for unit in &mut self.units[..PARTY_SIZE] {
-                    if unit.health != 0 {
-                        unit.health = (unit.health + amount).min(unit.max_health());
-                    }
+                let amt = ts.len() as u16;
+                impact = self.exec_iter(ts.into_iter());
+                for u in self.units[..PARTY_SIZE]
+                    .iter_mut()
+                    .filter(|u| u.health != 0)
+                {
+                    u.health = (u.health + amt).min(u.max_health());
                 }
             }
             "SPELL_PURIFY" => {
-                let targets: Vec<_> = self.adjacent_enemy_minions().map(|i| (i, 0)).collect();
-                impact = self.apply_scroll_impact(targets, EventImpact::Execute);
+                let mask = self.champion_neighbors();
+                let ts: Vec<_> = self.minions_adjacent_to(mask).collect();
+                impact = self.exec_iter(ts.into_iter());
             }
             "SPELL_GUARD" => {
                 let ties = self.guard_targets();
-                // The original uses a raw draw even when there is just one candidate.
-                let choice = self.rng.next() % ties.count_ones();
-                let target = BitIndexes(ties).nth(choice as usize).unwrap();
-                self.units[target].protect = true;
+                let t = BitIndexes(ties)
+                    .nth((self.rng.next() % ties.count_ones()) as usize)
+                    .unwrap();
+                self.units[t].protect = true;
             }
             "SPELL_INTIMIDATE" | "SPELL_INTIMIDATE_2" => {
                 let actor = self.recent_living_mover().unwrap();
-                self.rng.next(); // Original random targeting draws for the single candidate too.
+                self.rng.next();
                 let bonus = id == "SPELL_INTIMIDATE_2"
                     && self.units[PARTY_SIZE..]
                         .iter()
-                        .any(|unit| unit.job.is_astral() && unit.health == 0);
-                self.units[actor].revenge =
-                    (self.units[actor].revenge + 3 + 2 * u16::from(bonus)).min(999);
+                        .any(|u| u.job.is_astral() && u.health == 0);
+                add_cap(&mut self.units[actor].revenge, 3 + 2 * u16::from(bonus));
             }
             "SPELL_ENFLAME" => {
-                for unit in &mut self.units[..PARTY_SIZE] {
-                    if unit.health != 0 {
-                        unit.revenge = (unit.revenge + 2).min(999);
-                    }
+                for u in self.units[..PARTY_SIZE]
+                    .iter_mut()
+                    .filter(|u| u.health != 0)
+                {
+                    add_cap(&mut u.revenge, 2);
                 }
             }
             "SPELL_EVOKE" | "SPELL_EVOKE_2" => {
-                let upgraded = id == "SPELL_EVOKE_2";
-                self.channel_soul(if upgraded { 3 } else { 2 });
-                if upgraded && let Some(target) = self.living_soul() {
-                    impact = self.apply_scroll_damage([(target, 1)], false);
+                let up = id == "SPELL_EVOKE_2";
+                self.channel_soul(if up { 3 } else { 2 });
+                if up && let Some(t) = self.living_soul() {
+                    impact = self.apply_scroll_damage([(t, 1)], false);
                 }
             }
             "SPELL_ECLIPSE" => {
-                let mut astrals = 0;
-                for unit in &self.units[PARTY_SIZE..] {
-                    if unit.health != 0 && unit.job.is_astral() {
-                        astrals |= 1 << unit.tile;
-                    }
-                }
-                let targets: Vec<_> = self
+                let asts = self.units[PARTY_SIZE..]
+                    .iter()
+                    .filter(|u| u.health != 0 && u.job.is_astral())
+                    .fold(0, |m, u| m | (1 << u.tile));
+                let ts: Vec<_> = self
                     .units
                     .iter()
                     .enumerate()
                     .skip(PARTY_SIZE)
-                    .filter(|(_, unit)| unit.health != 0)
-                    .map(|(index, unit)| {
-                        let nearby = astrals & self.board.neighbors[usize::from(unit.tile)];
-                        let hits = nearby.count_ones() as u16 + u16::from(unit.job.is_astral());
-                        (index, hits * 2)
+                    .filter_map(|(i, u)| {
+                        let hits = (asts & self.board.neighbors[usize::from(u.tile)]).count_ones()
+                            as u16
+                            + u16::from(u.job.is_astral());
+                        (u.health != 0 && hits != 0).then_some((i, hits * 2))
                     })
-                    .filter(|&(_, amount)| amount != 0)
                     .collect();
-                impact = self.apply_scroll_damage(targets, false);
+                impact = self.apply_scroll_damage(ts, false);
             }
-            "SPELL_EARTHQUAKE" => {
-                let targets: Vec<_> = (PARTY_SIZE..self.units.len())
-                    .filter(|&i| self.units[i].health != 0)
-                    .map(|i| (i, 1))
-                    .collect();
-                impact = self.apply_scroll_damage(targets, false);
-            }
+            "SPELL_EARTHQUAKE" => impact = self.dmg_where(1, false, |i, _| i >= PARTY_SIZE),
             "SPELL_GUARD_2" => {
                 let actor = self.recent_living_mover().unwrap();
-                let neighbors = self.board.neighbors[usize::from(self.units[actor].tile)];
-                let mut changes = vec![(actor, Modifier::Protect, 1)];
-                for index in 0..PARTY_SIZE {
-                    if index != actor
-                        && self.units[index].health != 0
-                        && neighbors & (1 << self.units[index].tile) != 0
-                    {
-                        changes.push((index, Modifier::Protect, 1));
-                    }
+                let nb = self.board.neighbors[usize::from(self.units[actor].tile)];
+                let mut ch = vec![(actor, Modifier::Protect, 1)];
+                for i in (0..PARTY_SIZE).filter(|&i| {
+                    i != actor && self.units[i].health != 0 && nb & (1 << self.units[i].tile) != 0
+                }) {
+                    ch.push((i, Modifier::Protect, 1));
                 }
-                self.upgrade_add_modifier_batch(&changes, 1);
+                self.upgrade_add_modifier_batch(&ch, 1);
             }
-            "SPELL_HEROIZE" => {
-                self.refresh_skill(self.recent_living_mover().unwrap());
-            }
+            "SPELL_HEROIZE" => self.refresh_skill(self.recent_living_mover().unwrap()),
             "SPELL_APPLAUSE" => {
-                let actor = self.recent_living_mover().unwrap();
-                let gain = self.upgrade_template_gain(2);
-                self.upgrade_add_modifier(actor, Modifier::SpeedUp, gain as i16, 1);
-                let unit = &self.units[actor];
-                if unit.health <= 4 && unit.used {
-                    self.refresh_skill(actor);
+                let a = self.recent_living_mover().unwrap();
+                let g = self.upgrade_template_gain(2) as i16;
+                self.upgrade_add_modifier(a, Modifier::SpeedUp, g, 1);
+                if self.units[a].health <= 4 && self.units[a].used {
+                    self.refresh_skill(a);
                 }
             }
             "SPELL_PSYCHIC_WHIP" => {
-                let actor = self.recent_living_mover().unwrap();
-                impact = self.apply_scroll_damage([(actor, 3)], false);
-                if self.units[actor].health != 0 {
-                    self.refresh_skill(actor);
+                let a = self.recent_living_mover().unwrap();
+                impact = self.apply_scroll_damage([(a, 3)], false);
+                if self.units[a].health != 0 {
+                    self.refresh_skill(a);
                 }
             }
             "SPELL_FORESIGHT" => {
-                let actor = self.recent_living_mover().unwrap();
-                self.units[actor].fatigue = true;
-                self.units[actor].confuse = true;
-                self.refresh_skill(actor);
+                let a = self.recent_living_mover().unwrap();
+                self.units[a].fatigue = true;
+                self.units[a].confuse = true;
+                self.refresh_skill(a);
             }
             "SPELL_CRYSTALLIZE" => {
-                for actor in 0..PARTY_SIZE {
-                    if self.units[actor].health != 0 && self.units[actor].used {
-                        self.units[actor].health = 1;
-                        self.refresh_skill(actor);
+                for a in 0..PARTY_SIZE {
+                    if self.units[a].health != 0 && self.units[a].used {
+                        self.units[a].health = 1;
+                        self.refresh_skill(a);
                     }
                 }
             }
             "SPELL_REGENERATE" | "SPELL_REGENERATE_2" => {
-                // Both templates start at one. The second scales the heal from turn two.
-                let amount = self.turn.min(u32::from(u16::MAX)) as u16;
-                for unit in self.units[..PARTY_SIZE]
+                let amt = self.turn.min(u32::from(u16::MAX)) as u16;
+                for u in self.units[..PARTY_SIZE]
                     .iter_mut()
                     .filter(|u| u.health != 0)
                 {
-                    unit.health = unit.health.saturating_add(amount).min(unit.max_health());
+                    u.health = u.health.saturating_add(amt).min(u.max_health());
                 }
                 if id == "SPELL_REGENERATE_2" {
-                    let targets: Vec<_> = (PARTY_SIZE..self.units.len())
-                        .filter(|&i| self.units[i].health != 0 && self.units[i].job.is_astral())
-                        .map(|i| (i, amount))
-                        .collect();
-                    impact = self.apply_scroll_damage(targets, false);
+                    impact =
+                        self.dmg_where(amt, false, |i, u| i >= PARTY_SIZE && u.job.is_astral());
                 }
             }
             "SPELL_INSPIRE" => {
-                let gain = self.upgrade_template_gain(1);
-                let mut changes = Vec::new();
-                for index in 0..PARTY_SIZE {
-                    let unit = self.units[index];
-                    if unit.health == 0 {
-                        continue;
-                    }
-                    if unit.used {
-                        changes.push((index, Modifier::Protect, 1));
+                let g = self.upgrade_template_gain(1) as i16;
+                self.mod_champs(|i, u, ch| {
+                    ch.push(if u.used {
+                        (i, Modifier::Protect, 1)
                     } else {
-                        changes.push((index, Modifier::Haste, gain as i16));
-                    }
-                }
-                self.upgrade_add_modifier_batch(&changes, 1);
+                        (i, Modifier::Haste, g)
+                    });
+                });
             }
             "SPELL_FISSURE" => {
                 let tiles = self.astral_targets(id);
-                let targets: Vec<_> = (PARTY_SIZE..self.units.len())
+                let ts: Vec<_> = (PARTY_SIZE..self.units.len())
                     .filter_map(|i| {
-                        let unit = self.units[i];
-                        (unit.health != 0 && tiles & (1 << unit.tile) != 0).then(|| {
-                            let bonus = u16::from(unit.health <= unit.max_health() / 2);
-                            (i, 2 + bonus)
-                        })
+                        let u = self.units[i];
+                        (u.health != 0 && tiles & (1 << u.tile) != 0)
+                            .then(|| (i, 2 + u16::from(u.health <= u.max_health() / 2)))
                     })
                     .collect();
-                impact = self.apply_scroll_damage(targets, false);
+                impact = self.apply_scroll_damage(ts, false);
             }
             "SPELL_RUSH" | "SPELL_LUNGE" | "SPELL_WHIRLWIND" => {
                 let lunge = id == "SPELL_LUNGE";
-                let speed_up = u16::from(id == "SPELL_WHIRLWIND");
-                let haste_gain = self.upgrade_template_gain(if lunge { 2 } else { 1 });
-                let speed_gain = self.upgrade_template_gain(speed_up);
-                let mut changes = Vec::new();
-                for index in 0..PARTY_SIZE {
-                    if self.units[index].health == 0 {
-                        continue;
+                let hg = self.upgrade_template_gain(if lunge { 2 } else { 1 }) as i16;
+                let sg = self.upgrade_template_gain(u16::from(id == "SPELL_WHIRLWIND")) as i16;
+                self.mod_champs(|i, u, ch| {
+                    u.lunge |= lunge;
+                    ch.push((i, Modifier::Haste, hg));
+                    if sg != 0 {
+                        ch.push((i, Modifier::SpeedUp, sg));
                     }
-                    self.units[index].lunge |= lunge;
-                    changes.push((index, Modifier::Haste, haste_gain as i16));
-                    if speed_gain != 0 {
-                        changes.push((index, Modifier::SpeedUp, speed_gain as i16));
-                    }
-                }
-                self.upgrade_add_modifier_batch(&changes, 1);
+                });
             }
             "SPELL_CHILL" | "SPELL_LIGHTNING_BOLT" | "SPELL_LIGHTNING_BOLT_2" => {
-                let piercing = id == "SPELL_CHILL";
-                let target = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact =
-                    self.apply_scroll_damage([(target, if piercing { 2 } else { 3 })], piercing);
+                let p = id == "SPELL_CHILL";
+                let t = self.draw_astral(self.astral_targets(id)).unwrap();
+                impact = self.apply_scroll_damage([(t, if p { 2 } else { 3 })], p);
             }
             "SPELL_PENANCE" => {
-                let low = self.units[..PARTY_SIZE]
-                    .iter()
-                    .filter(|unit| unit.health != 0)
-                    .map(|unit| unit.health)
-                    .min()
-                    .unwrap();
-                let ties = self.units[..PARTY_SIZE]
-                    .iter()
-                    .enumerate()
-                    .fold(0, |mask, (i, unit)| {
-                        mask | (u32::from(unit.health == low) << i)
-                    });
-                let choice = self.rng.next() % ties.count_ones();
-                let champion = BitIndexes(ties).nth(choice as usize).unwrap();
-                let astral = self.draw_astral(self.astral_targets(id));
-                impact = self.apply_scroll_damage(
-                    [(champion, 1)].into_iter().chain(astral.map(|i| (i, 3))),
-                    false,
-                );
+                let ch = self.draw_lowest_champion();
+                let ast = self.draw_astral(self.astral_targets(id));
+                impact = self
+                    .apply_scroll_damage([(ch, 1)].into_iter().chain(ast.map(|i| (i, 3))), false);
             }
             "SPELL_REPULSE" | "SPELL_REPULSE_2" => {
-                let upgraded = id == "SPELL_REPULSE_2";
-                let (first, tiles, amount) = if upgraded {
+                let (first, tiles, amt) = if id == "SPELL_REPULSE_2" {
                     (0, self.champion_neighbors(), 3)
                 } else {
                     (PARTY_SIZE, self.astral_targets(id), 2)
                 };
-                let targets: Vec<_> = (first..self.units.len())
-                    .filter(|&i| {
-                        self.units[i].health != 0 && tiles & (1 << self.units[i].tile) != 0
-                    })
-                    .map(|i| (i, amount))
-                    .collect();
-                impact = self.apply_scroll_damage(targets, false);
+                impact =
+                    self.dmg_where(amt, false, |i, u| i >= first && tiles & (1 << u.tile) != 0);
             }
             _ => unreachable!("validated scroll"),
         }
-        let flow =
-            if self.passives.flow && self.units[1].health != 0 && self.outcome != Outcome::Defeat {
-                impact.astral_deaths
-            } else {
-                0
-            };
-        let captain_damage =
-            self.react_to_captain_action(impact.dealt_damage, impact.minion_deaths);
-        self.respond_to_astral_damage(captain_damage);
-        self.emit_protect_changes(protect_before);
-        self.emit_engine_modifier_changes(debuffs_before);
+        let flow = if self.passives.has(P_FLOW)
+            && self.units[1].health != 0
+            && self.outcome != Outcome::Defeat
+        {
+            impact.astral_deaths
+        } else {
+            0
+        };
+        let cap = self.react_to_captain_action(impact.dealt_damage, impact.minion_deaths);
+        self.respond_to_astral_damage(cap);
+        self.emit_modifier_changes(mods_before);
         if self.outcome == Outcome::Ongoing {
             self.apply_basilisk_poison();
             if want_spell_cast {
                 let damaged: Vec<usize> = (0..health_before_len)
-                    .filter(|&index| self.units[index].health < health_before_buf[index])
+                    .filter(|&i| self.units[i].health < health_before_buf[i])
                     .collect();
                 let astral_hits = damaged
                     .iter()
-                    .filter(|&&index| self.units[index].job.is_astral())
+                    .filter(|&&i| self.units[i].job.is_astral())
                     .count() as u16;
                 let empty_scroll_slot = self.scroll_space_available();
                 upgrades::dispatch(
@@ -1379,12 +1219,7 @@ impl LegendBattle {
                     },
                 );
             }
-            if self.upgrades.wants(upgrades::EVT_HEAL_BATCH) && !self.upgrade_heal_log.is_empty() {
-                let heals = std::mem::take(&mut self.upgrade_heal_log);
-                upgrades::dispatch(self, &upgrades::UpgradeEvent::HealBatch { heals });
-            } else {
-                self.upgrade_heal_log.clear();
-            }
+            self.flush_heal_batch();
             self.check_outcome();
         }
         ScrollRewards {
@@ -1398,262 +1233,130 @@ impl LegendBattle {
 #[cfg(test)]
 mod tests {
     use super::super::frame_check::{ExtraFmt, assert_frame};
+    use super::super::passives::P_WAR_CRY;
     use super::*;
     use crate::legend::{LEGEND_CAST_SCROLL, LegendSetup};
     use crate::rng::Pcg32;
     use serde_json::{Value, json};
 
+    fn parse_slots(spec: &'static str) -> [&'static str; 4] {
+        let mut it = spec.split_ascii_whitespace();
+        std::array::from_fn(|_| it.next().unwrap_or(""))
+    }
+
     #[test]
     fn scroll_fixtures_match_the_original() {
-        let fixtures: &[(&str, [&'static str; 4], bool)] = &[
+        let fixtures: &[(&str, &'static str, bool)] = &[
             (
                 include_str!("../../../tests/legend-scroll-effects-oracle.json"),
-                [
-                    "SPELL_GUARD_2",
-                    "SPELL_HEROIZE",
-                    "SPELL_LUNGE",
-                    "SPELL_RUSH",
-                ],
+                "SPELL_GUARD_2 SPELL_HEROIZE SPELL_LUNGE SPELL_RUSH",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-damage-scroll-oracle.json"),
-                [
-                    "SPELL_PENANCE",
-                    "SPELL_CHILL",
-                    "SPELL_REPULSE",
-                    "SPELL_LIGHTNING_BOLT",
-                ],
+                "SPELL_PENANCE SPELL_CHILL SPELL_REPULSE SPELL_LIGHTNING_BOLT",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-channel-scroll-oracle.json"),
-                [
-                    "SPELL_INTIMIDATE",
-                    "SPELL_EVOKE",
-                    "SPELL_ENFLAME",
-                    "SPELL_EARTHQUAKE",
-                ],
+                "SPELL_INTIMIDATE SPELL_EVOKE SPELL_ENFLAME SPELL_EARTHQUAKE",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-upgraded-scroll-oracle.json"),
-                [
-                    "SPELL_INTIMIDATE_2",
-                    "SPELL_EVOKE_2",
-                    "SPELL_ENFLAME",
-                    "SPELL_EARTHQUAKE",
-                ],
+                "SPELL_INTIMIDATE_2 SPELL_EVOKE_2 SPELL_ENFLAME SPELL_EARTHQUAKE",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-tempo-scroll-oracle.json"),
-                [
-                    "SPELL_APPLAUSE",
-                    "SPELL_WHIRLWIND",
-                    "SPELL_FISSURE",
-                    "SPELL_INSPIRE",
-                ],
+                "SPELL_APPLAUSE SPELL_WHIRLWIND SPELL_FISSURE SPELL_INSPIRE",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-whip-scroll-oracle.json"),
-                ["SPELL_PSYCHIC_WHIP", "SPELL_PENANCE", "SPELL_RUSH", ""],
+                "SPELL_PSYCHIC_WHIP SPELL_PENANCE SPELL_RUSH",
                 true,
             ),
             (
                 include_str!("../../../tests/legend-recovery-scroll-oracle.json"),
-                [
-                    "SPELL_REGENERATE",
-                    "SPELL_REGENERATE_2",
-                    "SPELL_FORESIGHT",
-                    "SPELL_CRYSTALLIZE",
-                ],
+                "SPELL_REGENERATE SPELL_REGENERATE_2 SPELL_FORESIGHT SPELL_CRYSTALLIZE",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-upgraded-target-1-oracle.json"),
-                [
-                    "SPELL_REPULSE_2",
-                    "SPELL_LIGHTNING_BOLT_2",
-                    "SPELL_REPULSE",
-                    "SPELL_LIGHTNING_BOLT",
-                ],
+                "SPELL_REPULSE_2 SPELL_LIGHTNING_BOLT_2 SPELL_REPULSE SPELL_LIGHTNING_BOLT",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-upgraded-target-2-oracle.json"),
-                [
-                    "SPELL_REPULSE_2",
-                    "SPELL_LIGHTNING_BOLT_2",
-                    "SPELL_REPULSE",
-                    "SPELL_LIGHTNING_BOLT",
-                ],
+                "SPELL_REPULSE_2 SPELL_LIGHTNING_BOLT_2 SPELL_REPULSE SPELL_LIGHTNING_BOLT",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-execution-execute-oracle.json"),
-                [
-                    "SPELL_CONSUME",
-                    "SPELL_CONSUME_2",
-                    "SPELL_PURIFY",
-                    "SPELL_AIM",
-                ],
+                "SPELL_CONSUME SPELL_CONSUME_2 SPELL_PURIFY SPELL_AIM",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-execution-mark-oracle.json"),
-                [
-                    "SPELL_CONSUME",
-                    "SPELL_CONSUME_2",
-                    "SPELL_PURIFY",
-                    "SPELL_AIM",
-                ],
+                "SPELL_CONSUME SPELL_CONSUME_2 SPELL_PURIFY SPELL_AIM",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-execution-consume-all-oracle.json"),
-                [
-                    "SPELL_CONSUME",
-                    "SPELL_CONSUME_2",
-                    "SPELL_PURIFY",
-                    "SPELL_AIM",
-                ],
+                "SPELL_CONSUME SPELL_CONSUME_2 SPELL_PURIFY SPELL_AIM",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-aggregate-tier1-oracle.json"),
-                [
-                    "SPELL_AGGREGATE",
-                    "SPELL_AGGREGATE_2",
-                    "SPELL_GUARD",
-                    "SPELL_RUSH",
-                ],
+                "SPELL_AGGREGATE SPELL_AGGREGATE_2 SPELL_GUARD SPELL_RUSH",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-aggregate-tier3-oracle.json"),
-                [
-                    "SPELL_AGGREGATE",
-                    "SPELL_AGGREGATE_2",
-                    "SPELL_GUARD",
-                    "SPELL_RUSH",
-                ],
+                "SPELL_AGGREGATE SPELL_AGGREGATE_2 SPELL_GUARD SPELL_RUSH",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-detonate-oracle.json"),
-                [
-                    "SPELL_DETONATE",
-                    "SPELL_DETONATE_2",
-                    "SPELL_DETONATE",
-                    "SPELL_DETONATE_2",
-                ],
+                "SPELL_DETONATE SPELL_DETONATE_2 SPELL_DETONATE SPELL_DETONATE_2",
                 false,
             ),
             (
                 include_str!("../../../tests/legend-extra-xp-scroll-oracle.json"),
-                [
-                    "SPELL_CALM",
-                    "SPELL_COUNT_FATES",
-                    "SPELL_GUARD",
-                    "SPELL_CALM",
-                ],
+                "SPELL_CALM SPELL_COUNT_FATES SPELL_GUARD SPELL_CALM",
                 false,
             ),
         ];
-        for &(src, slots, sacred) in fixtures {
-            replay_fixture(src, slots, sacred);
+        for &(src, spec, sacred) in fixtures {
+            replay_fixture(src, parse_slots(spec), sacred);
         }
-        for trace in include_str!("../../../tests/legend-board-scroll-oracle.jsonl").lines() {
+        for trace in include_str!("../../../tests/legend-board-scroll-oracle.jsonl")
+            .lines()
+            .chain(include_str!("../../../tests/legend-extra-scroll-oracle.jsonl").lines())
+        {
             let oracle: Value = serde_json::from_str(trace).unwrap();
-            let slots = match oracle["case"].as_str().unwrap() {
-                "parity-basic" | "parity-upgraded" | "parity-full" => [
-                    "SPELL_CUBE",
-                    "SPELL_CUBE_2",
-                    "SPELL_SQUARE",
-                    "SPELL_SQUARE_2",
-                ],
-                "raze-sequence" => ["SPELL_RAZE", "SPELL_SHADOW_WAVE", "SPELL_RUSH", ""],
-                "field-sequence" => [
-                    "SPELL_SNEAK",
-                    "SPELL_SHELTER",
-                    "SPELL_MIASMA",
-                    "SPELL_WHITE_WIND",
-                ],
-                "mending" => [
-                    "SPELL_SECOND_DRAFT",
-                    "SPELL_FINAL_DRAFT",
-                    "SPELL_INSANITY",
-                    "SPELL_AEGIS",
-                ],
-                "frost" => [
-                    "SPELL_FREEZE",
-                    "SPELL_DISTORTION",
-                    "SPELL_TRAP",
-                    "SPELL_PANACEA",
-                ],
-                "target" => [
-                    "SPELL_DEADEYE",
-                    "SPELL_INCINERATE",
-                    "SPELL_CHAOS_BOLT",
-                    "SPELL_DOUBLE_SHOCK",
-                ],
-                "shock" => [
-                    "SPELL_LIGHTNING_BLAST",
-                    "SPELL_LIGHTNING_BLAST_2",
-                    "SPELL_RUSH",
-                    "",
-                ],
-                c => panic!("unknown board scroll fixture {c}"),
+            let c = oracle["case"].as_str().unwrap();
+            let spec = match c.split('-').next().unwrap() {
+                "parity" => "SPELL_CUBE SPELL_CUBE_2 SPELL_SQUARE SPELL_SQUARE_2",
+                "raze" => "SPELL_RAZE SPELL_SHADOW_WAVE SPELL_RUSH",
+                "field" => "SPELL_SNEAK SPELL_SHELTER SPELL_MIASMA SPELL_WHITE_WIND",
+                "mending" => "SPELL_SECOND_DRAFT SPELL_FINAL_DRAFT SPELL_INSANITY SPELL_AEGIS",
+                "frost" => "SPELL_FREEZE SPELL_DISTORTION SPELL_TRAP SPELL_PANACEA",
+                "target" => "SPELL_DEADEYE SPELL_INCINERATE SPELL_CHAOS_BOLT SPELL_DOUBLE_SHOCK",
+                "shock" => "SPELL_LIGHTNING_BLAST SPELL_LIGHTNING_BLAST_2 SPELL_RUSH",
+                "soul" => "SPELL_RECKONING SPELL_SACRIFICE_1 SPELL_SMOKESCREEN SPELL_BARRAGE",
+                "bombs" => "SPELL_SALVO SPELL_ERUPTION SPELL_EARTH_SPIKE SPELL_PROLIFERATE",
+                "finishers" => "SPELL_TERRIFY SPELL_DEMOLISH SPELL_INFERNO SPELL_SMITE",
+                "drain" => "SPELL_COMMUNION SPELL_EQUINOX SPELL_CALL_TO_ARMS SPELL_SOUL_CLEAVE",
+                "mirror" => "SPELL_REFLECTION SPELL_INNER_FIRE SPELL_HUNT SPELL_HUNT",
+                "draw" => "SPELL_EUREKA SPELL_GUARD SPELL_RUSH",
+                "cast_chain" => "SPELL_INNER_FIRE SPELL_INNER_FIRE SPELL_HUNT SPELL_HUNT",
+                "challenge2" => "SPELL_CHALLENGE_2 SPELL_MIASMA SPELL_RUSH",
+                "bomb_sweep" => "SPELL_ERUPTION SPELL_FREEZE SPELL_DISTORTION",
+                _ => panic!("unknown scroll fixture {c}"),
             };
-            replay_fixture(trace, slots, false);
-        }
-        for trace in include_str!("../../../tests/legend-extra-scroll-oracle.jsonl").lines() {
-            let oracle: Value = serde_json::from_str(trace).unwrap();
-            let slots = match oracle["case"].as_str().unwrap().split('-').next().unwrap() {
-                "soul" => [
-                    "SPELL_RECKONING",
-                    "SPELL_SACRIFICE_1",
-                    "SPELL_SMOKESCREEN",
-                    "SPELL_BARRAGE",
-                ],
-                "bombs" => [
-                    "SPELL_SALVO",
-                    "SPELL_ERUPTION",
-                    "SPELL_EARTH_SPIKE",
-                    "SPELL_PROLIFERATE",
-                ],
-                "finishers" => [
-                    "SPELL_TERRIFY",
-                    "SPELL_DEMOLISH",
-                    "SPELL_INFERNO",
-                    "SPELL_SMITE",
-                ],
-                "drain" => [
-                    "SPELL_COMMUNION",
-                    "SPELL_EQUINOX",
-                    "SPELL_CALL_TO_ARMS",
-                    "SPELL_SOUL_CLEAVE",
-                ],
-                "mirror" => [
-                    "SPELL_REFLECTION",
-                    "SPELL_INNER_FIRE",
-                    "SPELL_HUNT",
-                    "SPELL_HUNT",
-                ],
-                "draw" => ["SPELL_EUREKA", "SPELL_GUARD", "SPELL_RUSH", ""],
-                "cast_chain" => [
-                    "SPELL_INNER_FIRE",
-                    "SPELL_INNER_FIRE",
-                    "SPELL_HUNT",
-                    "SPELL_HUNT",
-                ],
-                "challenge2" => ["SPELL_CHALLENGE_2", "SPELL_MIASMA", "SPELL_RUSH", ""],
-                "bomb_sweep" => ["SPELL_ERUPTION", "SPELL_FREEZE", "SPELL_DISTORTION", ""],
-                c => panic!("unknown extra scroll fixture {c}"),
-            };
-            replay_fixture(trace, slots, false);
+            replay_fixture(trace, parse_slots(spec), false);
         }
     }
 
@@ -1662,108 +1365,95 @@ mod tests {
         for line in
             include_str!("../../../tests/legend-cast-chain-last-scroll-oracle.jsonl").lines()
         {
-            let record: Value = serde_json::from_str(line).unwrap();
-            let case = record["case"].as_str().unwrap();
-            let slots = match case {
-                "cast_chain" => [
-                    "SPELL_INNER_FIRE",
-                    "SPELL_INNER_FIRE",
-                    "SPELL_HUNT",
-                    "SPELL_HUNT",
-                ],
-                "draw_chain" => ["SPELL_EUREKA", "SPELL_GUARD", "SPELL_RUSH", ""],
-                other => panic!("unknown cast chain fixture {other}"),
+            let r: Value = serde_json::from_str(line).unwrap();
+            let c = r["case"].as_str().unwrap();
+            let spec = if c == "cast_chain" {
+                "SPELL_INNER_FIRE SPELL_INNER_FIRE SPELL_HUNT SPELL_HUNT"
+            } else {
+                "SPELL_EUREKA SPELL_GUARD SPELL_RUSH"
             };
-            let (mut battle, mut party) = scroll_fixture_env(slots);
-            for step in record["casts"].as_array().unwrap() {
-                let action = step[0].as_u64().unwrap() as u16;
-                if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
-                    party.cast_battle_scroll(&mut battle, usize::from(slot));
+            let (mut b, mut p) = scroll_fixture_env(parse_slots(spec));
+            for step in r["casts"].as_array().unwrap() {
+                let a = step[0].as_u64().unwrap() as u16;
+                if let Some(s) = a.checked_sub(LEGEND_CAST_SCROLL) {
+                    p.cast_battle_scroll(&mut b, usize::from(s));
                 } else {
-                    battle.step(action).unwrap();
+                    b.step(a).unwrap();
                 }
                 let last = step[2].as_str().unwrap();
-                let expected = if last.is_empty() {
+                let exp = if last.is_empty() {
                     0
                 } else {
                     crate::legend::camp::scroll_code(last)
                 };
-                assert_eq!(
-                    battle.last_scroll_code(),
-                    expected,
-                    "{case} action {action} ({last})"
-                );
+                assert_eq!(b.last_scroll_code(), exp, "{c} a{a} ({last})");
             }
         }
     }
 
     fn scroll_fixture_env(slots: [&'static str; 4]) -> (LegendBattle, crate::legend::LegendParty) {
         let roster = ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"];
-        let battle = LegendBattle::from_setup_with_roster(
+        let b = LegendBattle::from_setup_with_roster(
             LegendSetup::from_seed(42).encounter(0, 0).unwrap(),
             Pcg32::new(42),
             Pcg32::new(42),
             roster,
         )
         .unwrap();
-        let mut party = crate::legend::LegendParty::new(42, roster, 2, true).unwrap();
-        party.set_scrolls_for_fixture(slots.map(|id| (!id.is_empty()).then_some(id)));
-        (battle, party)
+        let mut p = crate::legend::LegendParty::new(42, roster, 2, true).unwrap();
+        p.set_scrolls_for_fixture(slots.map(|id| (!id.is_empty()).then_some(id)));
+        (b, p)
     }
 
     fn replay_fixture(source: &str, scroll_ids: [&'static str; 4], sacred_flame: bool) {
         let oracle: Value = serde_json::from_str(source).unwrap();
-        let (mut battle, mut party) = scroll_fixture_env(scroll_ids);
+        let (mut b, mut p) = scroll_fixture_env(scroll_ids);
         if sacred_flame {
-            battle
-                .summons
+            b.summons
                 .set_slot(8, Some(super::super::summon::ShiftSkill::SacredFlame));
         }
         if oracle.get("mark").is_some() && oracle.get("case").is_none() {
-            battle.passives.war_cry = true;
-            battle.units[1].health -= 3;
-            battle.units[3].health = 2;
-            battle.units[4].health = 3;
-            battle.units[4].protect = true;
+            b.passives.0 |= P_WAR_CRY;
+            b.units[1].health -= 3;
+            b.units[3].health = 2;
+            b.units[4].health = 3;
+            b.units[4].protect = true;
         }
         if oracle.get("extra_xp").is_some() && oracle.get("case").is_none() {
-            battle.units[0].fatigue = true;
-            battle.units[0].protect = true;
-            battle.units[1].confuse = true;
-            battle.units[1].poison = true;
+            (
+                b.units[0].fatigue,
+                b.units[0].protect,
+                b.units[1].confuse,
+                b.units[1].poison,
+            ) = (true, true, true, true);
         }
         match oracle["case"].as_str() {
             Some(c) if c.starts_with("finishers") => {
-                battle.passives.war_cry = true;
-                battle.units[0].health = 4;
-                battle.units[1].health = 3;
-                battle.units[3].health = 1;
+                b.passives.0 |= P_WAR_CRY;
+                (b.units[0].health, b.units[1].health, b.units[3].health) = (4, 3, 1);
             }
             Some("drain") => {
-                battle.units[1].health = 4;
-                battle.passives.war_cry = true;
+                b.units[1].health = 4;
+                b.passives.0 |= P_WAR_CRY;
             }
             Some("mirror") => {
-                battle.units[0].health = 7;
-                battle
-                    .summons
+                b.units[0].health = 7;
+                b.summons
                     .set_slot(0, Some(super::super::summon::ShiftSkill::Glide));
             }
             Some("mending") => {
-                battle.units[0].health -= 3;
-                battle.units[1].health -= 5;
-                battle.units[3].health -= 1;
-                battle.units[0].poison = true;
+                b.units[0].health -= 3;
+                b.units[1].health -= 5;
+                b.units[3].health -= 1;
+                b.units[0].poison = true;
             }
             Some("frost") => {
-                battle.passives.war_cry = true;
-                battle.units[0].health = 6;
-                battle.units[3].health = 3;
-                battle.units[3].protect = true;
+                b.passives.0 |= P_WAR_CRY;
+                (b.units[0].health, b.units[3].health, b.units[3].protect) = (6, 3, true);
             }
             Some("target") => {
-                battle.passives.war_cry = true;
-                battle.units[3].health = 5;
+                b.passives.0 |= P_WAR_CRY;
+                b.units[3].health = 5;
             }
             _ => {}
         }
@@ -1774,84 +1464,85 @@ mod tests {
             .zip(oracle["scroll"].as_array().unwrap())
             .zip(oracle["scroll_detail"].as_array().unwrap())
         {
-            let index = format!("{} {}", oracle["case"], frame[1]);
+            let idx = format!("{} {}", oracle["case"], frame[1]);
             if let Some(a) = frame[3].as_u64().map(|a| a as u16) {
-                let basic = battle.legal_actions();
+                let basic = b.legal_actions();
                 let legal: Vec<_> = basic
                     .iter()
-                    .chain(party.scrolls().iter().enumerate().filter_map(|(s, sp)| {
-                        sp.filter(|id| battle.can_cast_scroll(id))
+                    .chain(p.scrolls().iter().enumerate().filter_map(|(s, sp)| {
+                        sp.filter(|id| b.can_cast_scroll(id))
                             .map(|_| LEGEND_CAST_SCROLL + s as u16)
                     }))
-                    .chain(battle.summon_actions(basic))
+                    .chain(b.summon_actions(basic))
                     .collect();
-                assert_eq!(json!(legal), frame[2], "{index}");
+                assert_eq!(json!(legal), frame[2], "{idx}");
                 if a >= crate::legend::LEGEND_CAST_SUMMON {
-                    battle.cast_summon(a).unwrap();
-                } else if let Some(slot) = a.checked_sub(LEGEND_CAST_SCROLL) {
-                    party.cast_battle_scroll(&mut battle, usize::from(slot));
+                    b.cast_summon(a).unwrap();
+                } else if let Some(s) = a.checked_sub(LEGEND_CAST_SCROLL) {
+                    p.cast_battle_scroll(&mut b, usize::from(s));
                 } else {
-                    battle.step(a).unwrap();
+                    b.step(a).unwrap();
                 }
             }
-            assert_frame(&battle, frame, ExtraFmt::Full, &index);
-            assert_eq!(json!(party.scrolls()), scroll[2], "{index}");
-            let fi = (frame[1].as_i64().unwrap() + 1) as usize;
-            let n = frame[4][4].as_array().unwrap().len();
-            let c = &battle.units[..PARTY_SIZE];
+            assert_frame(&b, frame, ExtraFmt::Full, &idx);
+            assert_eq!(json!(p.scrolls()), scroll[2], "{idx}");
+            let (fi, n, c) = (
+                (frame[1].as_i64().unwrap() + 1) as usize,
+                frame[4][4].as_array().unwrap().len(),
+                &b.units[..PARTY_SIZE],
+            );
             if let Some(v) = oracle.get("extra_xp") {
-                assert_eq!(json!(battle.extra_xp), v[fi][1], "XP {index}");
+                assert_eq!(json!(b.extra_xp), v[fi][1], "XP {idx}");
             }
             if let Some(v) = oracle.get("status") {
-                let tracked: Vec<_> = battle.units[..n]
-                    .iter()
-                    .map(|u| json!([u.revenge, u.poison, u.protect]))
-                    .collect();
-                let soul: Vec<_> = battle
-                    .living_soul()
-                    .into_iter()
-                    .map(|i| {
-                        let u = battle.units[i];
-                        json!([u.mark, u.rebirth])
-                    })
-                    .collect();
-                assert_eq!(json!(tracked), v[fi][1], "status {index}");
-                assert_eq!(json!(soul), v[fi][2], "Soul {index}");
-            }
-            if let Some(v) = oracle.get("speed") {
-                assert_eq!(
-                    json!(c.iter().map(|u| u.speed_up).collect::<Vec<_>>()),
-                    v[fi][2],
-                    "Speed {index}"
-                );
-            }
-            if let Some(v) = oracle.get("mark") {
-                assert_eq!(
-                    json!(battle.units[..n].iter().map(|u| u.mark).collect::<Vec<_>>()),
-                    v[fi][1],
-                    "Mark {index}"
-                );
-            }
-            if let Some(v) = oracle.get("confuse") {
-                assert_eq!(
-                    json!(c.iter().map(|u| u.confuse).collect::<Vec<_>>()),
-                    v[fi][1],
-                    "Confuse {index}"
-                );
-            }
-            if let Some(v) = oracle.get("revenge") {
                 assert_eq!(
                     json!(
-                        battle.units[..n]
+                        b.units[..n]
                             .iter()
-                            .map(|u| u.revenge)
+                            .map(|u| json!([u.revenge, u.poison, u.protect]))
                             .collect::<Vec<_>>()
                     ),
                     v[fi][1],
-                    "Revenge {index}"
+                    "status {idx}"
+                );
+                assert_eq!(
+                    json!(
+                        b.living_soul()
+                            .into_iter()
+                            .map(|i| json!([b.units[i].mark, b.units[i].rebirth]))
+                            .collect::<Vec<_>>()
+                    ),
+                    v[fi][2],
+                    "Soul {idx}"
                 );
             }
-            for (actual, expected) in [
+            for (k, actual, col) in [
+                (
+                    "speed",
+                    json!(c.iter().map(|u| u.speed_up).collect::<Vec<_>>()),
+                    2,
+                ),
+                (
+                    "mark",
+                    json!(b.units[..n].iter().map(|u| u.mark).collect::<Vec<_>>()),
+                    1,
+                ),
+                (
+                    "confuse",
+                    json!(c.iter().map(|u| u.confuse).collect::<Vec<_>>()),
+                    1,
+                ),
+                (
+                    "revenge",
+                    json!(b.units[..n].iter().map(|u| u.revenge).collect::<Vec<_>>()),
+                    1,
+                ),
+            ] {
+                if let Some(v) = oracle.get(k) {
+                    assert_eq!(actual, v[fi][col], "{k} {idx}");
+                }
+            }
+            for (actual, exp) in [
                 (
                     json!(c.iter().map(|u| u.protect).collect::<Vec<_>>()),
                     &scroll[3],
@@ -1868,12 +1559,9 @@ mod tests {
                     json!(c.iter().map(|u| u.fatigue).collect::<Vec<_>>()),
                     &detail[3],
                 ),
-                (
-                    json!(battle.living_move_order().next().unwrap_or(0)),
-                    &detail[1],
-                ),
+                (json!(b.living_move_order().next().unwrap_or(0)), &detail[1]),
             ] {
-                assert_eq!(&actual, expected, "{index}");
+                assert_eq!(&actual, exp, "{idx}");
             }
         }
     }

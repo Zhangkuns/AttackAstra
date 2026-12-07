@@ -1,44 +1,50 @@
-use super::{Job, LegendBattle, LegendParty, MAX_MOVE_RANGE, Outcome, PARTY_SIZE};
+use super::{Job, LegendBattle, LegendParty, MAX_MOVE_RANGE, Outcome, PARTY_SIZE, add_cap};
+
+pub(super) const P_SHIBBOLETH: u16 = 1 << 0;
+const P_PATHOS: u16 = 1 << 1;
+const P_LAST_RITES: u16 = 1 << 2;
+const P_AXE_BOOMERANG: u16 = 1 << 3;
+pub(super) const P_WAR_CRY: u16 = 1 << 4;
+const P_INQUISITION: u16 = 1 << 5;
+const P_CONQUEST: u16 = 1 << 6;
+const P_ARSENAL: u16 = 1 << 7;
+const P_LONGSHOT: u16 = 1 << 8;
+const P_ABATTOIR: u16 = 1 << 9;
+const P_DOMINANCE: u16 = 1 << 10;
+const P_ONE_WITH_NATURE: u16 = 1 << 11;
+pub(super) const P_FLOW: u16 = 1 << 12;
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct BattlePassives {
-    pub(super) shibboleth: bool,
-    pathos: bool,
-    last_rites: bool,
-    axe_boomerang: bool,
-    pub(super) war_cry: bool,
-    inquisition: bool,
-    conquest: bool,
-    arsenal: bool,
-    longshot: bool,
-    abattoir: bool,
-    dominance: bool,
-    one_with_nature: bool,
-    pub(super) flow: bool,
-}
+pub(super) struct BattlePassives(pub(super) u16);
 
 impl BattlePassives {
+    #[inline(always)]
+    pub(super) fn has(self, bit: u16) -> bool {
+        self.0 & bit != 0
+    }
     pub(super) fn from_party(party: &LegendParty) -> Self {
-        let mut p = Self::default();
+        const TABLE: &[(&str, &str, u16)] = &[
+            ("ACOLYTE_JOB", "SHIBBOLETH", P_SHIBBOLETH),
+            ("ACOLYTE_JOB", "PATHOS", P_PATHOS),
+            ("ACOLYTE_JOB", "LAST_RITES", P_LAST_RITES),
+            ("GLADIATOR_JOB", "AXE_BOOMERANG", P_AXE_BOOMERANG),
+            ("GLADIATOR_JOB", "WARCRY", P_WAR_CRY),
+            ("TEMPLAR_JOB", "INQUISITION", P_INQUISITION),
+            ("TEMPLAR_JOB", "CONQUEST", P_CONQUEST),
+            ("BOMBARD_JOB", "ARSENAL", P_ARSENAL),
+            ("HUNTER_JOB", "LONGSHOT", P_LONGSHOT),
+            ("BUTCHER_JOB", "ABATTOIR", P_ABATTOIR),
+            ("TYRANT_JOB", "DOMINANCE", P_DOMINANCE),
+            ("DRUID_JOB", "ONE_WITH_NATURE", P_ONE_WITH_NATURE),
+            ("SORCERER_JOB", "FLOW", P_FLOW),
+        ];
+        let mut bits = 0u16;
         for u in party.equipped() {
-            match (u.owner, u.id) {
-                ("ACOLYTE_JOB", "SHIBBOLETH") => p.shibboleth = true,
-                ("ACOLYTE_JOB", "PATHOS") => p.pathos = true,
-                ("ACOLYTE_JOB", "LAST_RITES") => p.last_rites = true,
-                ("GLADIATOR_JOB", "AXE_BOOMERANG") => p.axe_boomerang = true,
-                ("GLADIATOR_JOB", "WARCRY") => p.war_cry = true,
-                ("TEMPLAR_JOB", "INQUISITION") => p.inquisition = true,
-                ("TEMPLAR_JOB", "CONQUEST") => p.conquest = true,
-                ("BOMBARD_JOB", "ARSENAL") => p.arsenal = true,
-                ("HUNTER_JOB", "LONGSHOT") => p.longshot = true,
-                ("BUTCHER_JOB", "ABATTOIR") => p.abattoir = true,
-                ("TYRANT_JOB", "DOMINANCE") => p.dominance = true,
-                ("DRUID_JOB", "ONE_WITH_NATURE") => p.one_with_nature = true,
-                ("SORCERER_JOB", "FLOW") => p.flow = true,
-                _ => {}
+            if let Some(&(_, _, b)) = TABLE.iter().find(|&&(o, id, _)| o == u.owner && id == u.id) {
+                bits |= b;
             }
         }
-        p
+        Self(bits)
     }
 }
 
@@ -57,6 +63,19 @@ impl PassiveDamage {
 }
 
 impl LegendBattle {
+    pub(super) fn damage_living_astrals(&mut self, amount: u16, piercing: bool) -> PassiveDamage {
+        let mut targets = [(0usize, amount); 32];
+        let mut len = 0;
+        for (i, u) in self.units.iter().enumerate() {
+            if u.health != 0 && u.job.is_astral() && len < targets.len() {
+                targets[len] = (i, amount);
+                len += 1;
+            }
+        }
+        self.apply_event_damage(targets[..len].iter().copied(), piercing)
+            .0
+    }
+
     pub(super) fn react_to_captain_action(
         &mut self,
         dealt_damage: bool,
@@ -65,55 +84,41 @@ impl LegendBattle {
         let mut result = PassiveDamage::default();
         for (active, piercing) in [
             (
-                self.passives.dominance && self.units[0].health != 0 && minion_deaths >= 2,
+                self.passives.has(P_DOMINANCE) && self.units[0].health != 0 && minion_deaths >= 2,
                 true,
             ),
             (
-                self.passives.one_with_nature && self.units[1].health != 0 && !dealt_damage,
+                self.passives.has(P_ONE_WITH_NATURE) && self.units[1].health != 0 && !dealt_damage,
                 false,
             ),
         ] {
-            if !active || self.outcome != Outcome::Ongoing {
-                continue;
+            if active && self.outcome == Outcome::Ongoing {
+                result.merge(self.damage_living_astrals(1, piercing));
             }
-            let mut targets = [(0usize, 1u16); 32];
-            let mut len = 0;
-            for (index, unit) in self.units.iter().enumerate() {
-                if unit.health != 0 && unit.job.is_astral() && len < targets.len() {
-                    targets[len] = (index, 1);
-                    len += 1;
-                }
-            }
-            result.merge(
-                self.apply_event_damage(targets[..len].iter().copied(), piercing)
-                    .0,
-            );
         }
         result
     }
 
     pub(super) fn apply_turn_start_champion_passives(&mut self) {
-        if self.passives.arsenal && self.units[0].health != 0 {
+        if self.passives.has(P_ARSENAL) && self.units[0].health != 0 {
             self.spawn_central_bombs(1);
         }
-        if !self.passives.longshot || self.units[2].health == 0 {
+        if !self.passives.has(P_LONGSHOT) || self.units[2].health == 0 {
             return;
         }
         let origin = usize::from(self.units[2].tile);
-        let mut furthest = 0;
-        let mut targets = [0usize; 32];
-        let mut len = 0;
-        for (index, unit) in self.units.iter().enumerate().skip(PARTY_SIZE) {
-            if unit.health == 0 || !unit.job.is_astral() {
+        let (mut furthest, mut targets, mut len) = (0, [0usize; 32], 0);
+        for (i, u) in self.units.iter().enumerate().skip(PARTY_SIZE) {
+            if u.health == 0 || !u.job.is_astral() {
                 continue;
             }
-            let distance = self.board.distance[origin][usize::from(unit.tile)];
-            if distance > furthest {
-                furthest = distance;
+            let d = self.board.distance[origin][usize::from(u.tile)];
+            if d > furthest {
+                furthest = d;
                 len = 0;
             }
-            if distance == furthest && len < targets.len() {
-                targets[len] = index;
+            if d == furthest && len < targets.len() {
+                targets[len] = i;
                 len += 1;
             }
         }
@@ -122,18 +127,18 @@ impl LegendBattle {
             [only] => *only,
             tied => tied[self.rng.bounded(tied.len() as u32) as usize],
         };
-        self.units[target].mark = (self.units[target].mark + 1).min(999);
+        add_cap(&mut self.units[target].mark, 1);
     }
 
     pub(super) fn apply_abattoir(&mut self) {
-        if !self.passives.abattoir || self.units[2].health == 0 {
+        if !self.passives.has(P_ABATTOIR) || self.units[2].health == 0 {
             return;
         }
         let mut targets = [(0usize, 0u16); 32];
         let mut len = 0;
-        for (index, unit) in self.units.iter().enumerate().skip(PARTY_SIZE) {
-            if unit.health == 1 && len < targets.len() {
-                targets[len] = (index, 0);
+        for (i, u) in self.units.iter().enumerate().skip(PARTY_SIZE) {
+            if u.health == 1 && len < targets.len() {
+                targets[len] = (i, 0);
                 len += 1;
             }
         }
@@ -141,18 +146,18 @@ impl LegendBattle {
     }
 
     pub(super) fn apply_war_cry(&mut self, astral_deaths: u16) {
-        if astral_deaths == 0 || !self.passives.war_cry {
+        if astral_deaths == 0 || !self.passives.has(P_WAR_CRY) {
             return;
         }
-        // Only the first Astral death qualifies. A dead Gladiator cannot respond.
-        self.passives.war_cry = false;
+        self.passives.0 &= !P_WAR_CRY;
         if self.units[2].health == 0 {
             return;
         }
-        for champion in &mut self.units[..PARTY_SIZE] {
-            if champion.health != 0 {
-                champion.speed_up = champion.speed_up.saturating_add(1);
-            }
+        for c in self.units[..PARTY_SIZE]
+            .iter_mut()
+            .filter(|u| u.health != 0)
+        {
+            c.speed_up = c.speed_up.saturating_add(1);
         }
     }
 
@@ -161,70 +166,45 @@ impl LegendBattle {
         actor: usize,
         swaps: &[(usize, u16); MAX_MOVE_RANGE],
     ) {
-        if !self.passives.inquisition || self.units[0].health == 0 || self.units[actor].health == 0
+        if self.passives.has(P_INQUISITION)
+            && self.units[0].health != 0
+            && self.units[actor].health != 0
+            && swaps.iter().filter(|&&(i, _)| i != usize::MAX).count() >= 3
         {
-            return;
-        }
-        // Each shift step displaces at most one distinct unit. The actor does
-        // not count as a displacement, and a teleport can only move two units.
-        if swaps
-            .iter()
-            .filter(|&&(index, _)| index != usize::MAX)
-            .count()
-            >= 3
-        {
-            self.units[actor].revenge = (self.units[actor].revenge + 2).min(999);
+            add_cap(&mut self.units[actor].revenge, 2);
         }
     }
 
     pub(super) fn apply_conquest(&mut self) {
-        let templar = self.units[0];
-        if !self.passives.conquest || templar.health == 0 {
+        let t = self.units[0];
+        if !self.passives.has(P_CONQUEST) || t.health == 0 {
             return;
         }
-        let adjacent = self.board.neighbors[usize::from(templar.tile)];
-        let count = self.units[PARTY_SIZE..]
+        let adj = self.board.neighbors[usize::from(t.tile)];
+        let n = self.units[PARTY_SIZE..]
             .iter()
-            .filter(|unit| {
-                unit.health != 0 && unit.job.is_astral() && adjacent & (1 << unit.tile) != 0
-            })
+            .filter(|u| u.health != 0 && u.job.is_astral() && adj & (1 << u.tile) != 0)
             .count() as u16;
-        self.units[0].speed_up = templar.speed_up.saturating_add(count);
+        self.units[0].speed_up = t.speed_up.saturating_add(n);
     }
 
     pub(super) fn living_champions(&self) -> u8 {
         self.units[..PARTY_SIZE]
             .iter()
             .enumerate()
-            .fold(0, |mask, (index, unit)| {
-                mask | (u8::from(unit.health != 0) << index)
-            })
+            .fold(0, |m, (i, u)| m | (u8::from(u.health != 0) << i))
     }
 
     pub(super) fn last_rites(&mut self, deaths: usize) -> PassiveDamage {
         let mut damage = PassiveDamage::default();
-        if !self.passives.last_rites
-            || self.units[1].health == 0
-            || self.outcome != Outcome::Ongoing
-        {
+        if !self.passives.has(P_LAST_RITES) || self.units[1].health == 0 {
             return damage;
         }
         for _ in 0..deaths {
-            let mut targets = [(0usize, 4u16); 32];
-            let mut len = 0;
-            for (index, unit) in self.units.iter().enumerate() {
-                if unit.health != 0 && unit.job.is_astral() && len < targets.len() {
-                    targets[len] = (index, 4);
-                    len += 1;
-                }
-            }
-            damage.merge(
-                self.apply_event_damage(targets[..len].iter().copied(), false)
-                    .0,
-            );
             if self.outcome != Outcome::Ongoing {
                 break;
             }
+            damage.merge(self.damage_living_astrals(4, false));
         }
         damage
     }
@@ -236,35 +216,32 @@ impl LegendBattle {
         self.apply_war_cry(damage.astral_deaths);
         self.astral_hit_responses(damage.hits);
         if damage.astral_deaths != 0 {
-            for unit in &mut self.units[PARTY_SIZE..] {
-                if unit.health != 0 && unit.job == Job::Cerberus {
-                    unit.damage_up = (unit.damage_up + 2 * damage.astral_deaths).min(999);
+            for u in &mut self.units[PARTY_SIZE..] {
+                if u.health != 0 && u.job == Job::Cerberus {
+                    add_cap(&mut u.damage_up, 2 * damage.astral_deaths);
                 }
             }
         }
     }
 
     pub(super) fn astral_hit_responses(&mut self, mut hits: u128) {
-        if hits == 0 {
-            return;
-        }
         let mut wurm = None;
         while hits != 0 {
-            let index = hits.trailing_zeros() as usize;
+            let i = hits.trailing_zeros() as usize;
             hits &= hits - 1;
-            let unit = self.units[index];
-            if unit.health == 0 {
+            let u = self.units[i];
+            if u.health == 0 {
                 continue;
             }
-            match unit.job {
+            match u.job {
                 Job::Fairy => {
-                    let free = self.board.neighbors[usize::from(unit.tile)]
+                    let free = self.board.neighbors[usize::from(u.tile)]
                         & !(self.occupancy() | self.blocked);
                     if let Some(tile) = self.pick_tile(self.best_teleport_tiles(free)) {
-                        self.units[index].tile = tile;
+                        self.units[i].tile = tile;
                     }
                 }
-                Job::Wurm => wurm = Some(unit.tile),
+                Job::Wurm => wurm = Some(u.tile),
                 _ => {}
             }
         }
@@ -280,58 +257,47 @@ impl LegendBattle {
         friendly_fire: bool,
     ) -> PassiveDamage {
         let mut result = PassiveDamage::default();
-        if self.passives.axe_boomerang
+        if self.passives.has(P_AXE_BOOMERANG)
             && actor != 2
             && self.units[2].health != 0
             && self.outcome == Outcome::Ongoing
         {
-            let mut dead_air = 0;
-            let mut dead_earth = false;
-            let mut dead_soul_health = 0;
-            let mut dead_bombs = 0;
-            for &(index, _) in swaps {
-                if index == usize::MAX
-                    || index < PARTY_SIZE
-                    || self.units[index].health == 0
-                    || (index < 128 && (result.hits & (1u128 << index)) != 0)
+            let (mut dead_air, mut dead_earth, mut dead_soul, mut dead_bombs) = (0, false, 0, 0);
+            for &(i, _) in swaps {
+                if i == usize::MAX
+                    || i < PARTY_SIZE
+                    || self.units[i].health == 0
+                    || (i < 128 && (result.hits & (1u128 << i)) != 0)
                 {
                     continue;
                 }
-                let unit = self.units[index];
-                // A damage event can be intercepted or reduced to zero.
-                if self.damage(index, 1) != 0 && index < 128 {
-                    result.hits |= 1u128 << index;
+                let u = self.units[i];
+                if self.damage(i, 1) != 0 && i < 128 {
+                    result.hits |= 1u128 << i;
                 }
-                if self.units[index].health == 0 {
-                    // The champion passive's kills are their own minion-action
-                    // aggregate: soul and bomb death passives still respond.
-                    match unit.job {
-                        Job::AirMinion => dead_air |= 1 << unit.tile,
+                if self.units[i].health == 0 {
+                    match u.job {
+                        Job::AirMinion => dead_air |= 1 << u.tile,
                         Job::EarthMinion => dead_earth = true,
-                        Job::SoulMinion => dead_soul_health = unit.max_health,
-                        Job::BombMinion => dead_bombs |= 1 << unit.tile,
-                        _ => self.finish_passive_astral_death(index, &mut result),
+                        Job::SoulMinion => dead_soul = u.max_health,
+                        Job::BombMinion => dead_bombs |= 1 << u.tile,
+                        _ => self.finish_passive_astral_death(i, &mut result),
                     }
                 }
             }
-            result.merge(self.soul_death_damage(dead_soul_health));
-            if self.outcome == Outcome::Ongoing {
-                result.merge(self.explode_bombs(dead_bombs));
-            }
-            if dead_earth {
-                result.astral_deaths += u16::from(self.update_earth_health());
-            }
-            self.check_outcome();
-            if self.outcome == Outcome::Ongoing {
-                let previous = self.living_champions();
-                self.explode_air_minions(dead_air);
-                let deaths = (previous & !self.living_champions()).count_ones() as usize;
-                self.resolve_champion_rebirth(true);
-                self.check_outcome();
-                result.merge(self.last_rites(deaths));
+            let air_deaths = self.drain_minion_deaths(
+                false,
+                dead_bombs,
+                dead_soul,
+                dead_earth,
+                dead_air,
+                &mut result,
+            );
+            if air_deaths != 0 {
+                result.merge(self.last_rites(air_deaths));
             }
         }
-        if self.passives.pathos
+        if self.passives.has(P_PATHOS)
             && friendly_fire
             && self.units[1].health != 0
             && self.outcome == Outcome::Ongoing
@@ -340,18 +306,18 @@ impl LegendBattle {
                 self.units
                     .iter()
                     .enumerate()
-                    .filter(|(_, unit)| unit.health != 0 && unit.job.is_astral())
+                    .filter(|(_, u)| u.health != 0 && u.job.is_astral())
             };
             let choice = match targets().count() {
                 0 | 1 => 0,
-                count => self.rng.bounded(count as u32) as usize,
+                n => self.rng.bounded(n as u32) as usize,
             };
-            if let Some((index, _)) = targets().nth(choice) {
-                if self.damage(index, 2) != 0 && index < 128 {
-                    result.hits |= 1u128 << index;
+            if let Some((i, _)) = targets().nth(choice) {
+                if self.damage(i, 2) != 0 && i < 128 {
+                    result.hits |= 1u128 << i;
                 }
-                if self.units[index].health == 0 {
-                    self.finish_passive_astral_death(index, &mut result);
+                if self.units[i].health == 0 {
+                    self.finish_passive_astral_death(i, &mut result);
                 }
                 self.check_outcome();
             }
@@ -359,16 +325,16 @@ impl LegendBattle {
         result
     }
 
-    fn finish_passive_astral_death(&mut self, index: usize, result: &mut PassiveDamage) {
-        let unit = self.units[index];
-        if !unit.job.is_astral() {
+    fn finish_passive_astral_death(&mut self, i: usize, result: &mut PassiveDamage) {
+        let u = self.units[i];
+        if !u.job.is_astral() {
             return;
         }
         result.astral_deaths += 1;
-        if unit.rebirth {
-            self.revive(index);
-        } else if unit.job == Job::Ooze {
-            self.spawn_slimes(usize::from(unit.tile));
+        if u.rebirth {
+            self.revive(i);
+        } else if u.job == Job::Ooze {
+            self.spawn_slimes(usize::from(u.tile));
         }
     }
 }
@@ -386,13 +352,12 @@ mod tests {
         for line in include_str!("../../../tests/legend-upgrades-oracle.jsonl").lines() {
             let (upgrade, seed, frames): (&str, u64, Vec<Value>) =
                 serde_json::from_str(line).unwrap();
-            let mut passives = BattlePassives::default();
-            match upgrade {
-                "pathos" => passives.pathos = true,
-                "last_rites" => passives.last_rites = true,
-                "axe_boomerang" => passives.axe_boomerang = true,
+            let passives = BattlePassives(match upgrade {
+                "pathos" => P_PATHOS,
+                "last_rites" => P_LAST_RITES,
+                "axe_boomerang" => P_AXE_BOOMERANG,
                 _ => unreachable!(),
-            }
+            });
             let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
             let roster_len = PARTY_SIZE + setup.enemies.len();
             let mut battle = LegendBattle::build(
@@ -404,21 +369,24 @@ mod tests {
             )
             .unwrap();
             for frame in frames {
-                if let Some(action) = frame[3].as_u64() {
+                if let Some(a) = frame[3].as_u64() {
                     assert_eq!(
                         json!(battle.legal_actions().iter().collect::<Vec<_>>()),
                         frame[2],
-                        "{upgrade} seed {seed} mask before action {}",
+                        "{upgrade} seed {seed} {}",
                         frame[1]
                     );
-                    battle.step(action as u16).unwrap();
+                    battle.step(a as u16).unwrap();
                 }
                 let (actual, extras) = frame_parts(&battle, roster_len, ExtraFmt::NonMinion);
                 if actual != frame[4]
                     || extras != frame[5]
                     || json!(battle.blocked_tiles()) != frame[6]
                 {
-                    failures.push(format!("{upgrade} seed {seed} frame {} action {}: actual {actual} {extras} expected {} {}", frame[1], frame[3], frame[4], frame[5]));
+                    failures.push(format!(
+                        "{upgrade} seed {seed} f{} a{}: {actual} {extras} != {} {}",
+                        frame[1], frame[3], frame[4], frame[5]
+                    ));
                     break;
                 }
             }
@@ -442,19 +410,22 @@ mod tests {
             }
             for [frame, mark] in frames {
                 let label = format!("{captain} {}", frame[1]);
-                if let Some(action) = frame[3].as_u64() {
+                if let Some(a) = frame[3].as_u64() {
                     assert_eq!(
                         json!(game.legal_actions().collect::<Vec<_>>()),
                         frame[2],
                         "{label}"
                     );
-                    game.step(action as u16).unwrap();
+                    game.step(a as u16).unwrap();
                 }
-                let battle = game.battle();
-                assert_frame(battle, &frame, ExtraFmt::Bomb, &label);
-                let count = frame[4][4].as_array().unwrap().len();
-                let marks: Vec<_> = battle.units[..count].iter().map(|u| u.mark).collect();
-                assert_eq!(json!(marks), mark[1], "{label} Mark");
+                let b = game.battle();
+                assert_frame(b, &frame, ExtraFmt::Bomb, &label);
+                let n = frame[4][4].as_array().unwrap().len();
+                assert_eq!(
+                    json!(b.units[..n].iter().map(|u| u.mark).collect::<Vec<_>>()),
+                    mark[1],
+                    "{label} Mark"
+                );
             }
         }
     }

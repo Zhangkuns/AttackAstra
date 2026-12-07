@@ -180,7 +180,7 @@ impl LegendBattle {
                 };
             }
         }
-        let job = self.units[actor].job();
+        let job = self.units[actor].job;
         let mut ctx = BasicDamageCtx {
             battle: self,
             actor,

@@ -4,8 +4,8 @@ mod tests {
     use super::super::test_util::*;
     use crate::legend::battle::Job;
     use crate::legend::campaign::{
-        LEGEND_CONTINUE, LEGEND_PICK_CHAMPION, LEGEND_PICK_LEADER, LEGEND_PICK_SCROLL,
-        LEGEND_PICK_UPGRADE, LEGEND_SKIP_SCROLL, LegendCampaign, LegendPhase,
+        LEGEND_CONTINUE, LEGEND_PICK_SCROLL, LEGEND_PICK_UPGRADE, LEGEND_SKIP_SCROLL,
+        LegendCampaign, LegendPhase,
     };
     use crate::legend::{LegendBattle, LegendParty, LegendSetup};
     use crate::rng::Pcg32;
@@ -15,18 +15,6 @@ mod tests {
         raw.lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect()
-    }
-
-    fn draft(c: &mut LegendCampaign, roster: &[&str], leader: usize) {
-        let champs = crate::legend::legend_champions();
-        for (role, id) in roster.iter().enumerate() {
-            let i = champs
-                .iter()
-                .position(|ch| ch.id == *id && ch.role == role)
-                .unwrap();
-            c.step(LEGEND_PICK_CHAMPION + i as u16).unwrap();
-        }
-        c.step(LEGEND_PICK_LEADER + leader as u16).unwrap();
     }
 
     #[test]
@@ -54,11 +42,11 @@ mod tests {
             &mut party,
         )
         .unwrap();
-        for u in b.units_mut().iter_mut().filter(|u| u.job().is_astral()) {
+        for u in b.units_mut().iter_mut().filter(|u| u.job.is_astral()) {
             u.health = 3;
         }
         b.units_mut()
-            .retain(|u| !(u.job_id() == "LIGHT_MINION_JOB" && u.tile() == 11));
+            .retain(|u| !(u.job_id() == "LIGHT_MINION_JOB" && u.tile == 11));
         for u in b
             .units_mut()
             .iter_mut()
@@ -71,7 +59,7 @@ mod tests {
         let mut bombs: Vec<_> = (0..b.units().len())
             .filter(|&i| b.units()[i].job_id() == "BOMB")
             .collect();
-        bombs.sort_by_key(|&i| b.units()[i].tile());
+        bombs.sort_by_key(|&i| b.units()[i].tile);
         for (i, t) in bombs.into_iter().zip([5u8, 11, 15, 16]) {
             b.units_mut()[i].tile = t;
         }
@@ -90,10 +78,10 @@ mod tests {
         let got: Vec<_> = b
             .units()
             .iter()
-            .filter(|u| u.job().is_astral())
+            .filter(|u| u.job.is_astral())
             .map(|u| {
-                let [x, y] = b.board().coords[usize::from(u.tile())];
-                (x, y, u.health())
+                let [x, y] = b.board().coords[usize::from(u.tile)];
+                (x, y, u.health)
             })
             .collect();
         let exp: Vec<_> = cap["final_frame"]["units"]
@@ -120,20 +108,16 @@ mod tests {
         );
         let n = s[4].as_array().unwrap().len();
         for (u, exp) in b.units()[..n].iter().zip(s[4].as_array().unwrap()) {
-            let [x, y] = b.board().coords[usize::from(u.tile())];
-            assert_eq!(json!([x, y, u.health(), u8::from(u.used())]), *exp);
+            let [x, y] = b.board().coords[usize::from(u.tile)];
+            assert_eq!(json!([x, y, u.health, u8::from(u.used)]), *exp);
         }
         let mut mins: Vec<Value> = b.units()[n..]
             .iter()
-            .filter(|u| u.health() != 0)
-            .map(|u| {
-                if u.job() == Job::SoulMinion {
-                    json!([u.tile(), u.health(), u.job_id(), u.max_health()])
-                } else if u.job().is_minion() && u.job() != Job::BombMinion {
-                    json!([u.tile(), u.health()])
-                } else {
-                    json!([u.tile(), u.health(), u.job_id()])
-                }
+            .filter(|u| u.health != 0)
+            .map(|u| match u.job {
+                Job::SoulMinion => json!([u.tile, u.health, u.job_id(), u.max_health]),
+                j if j.is_minion() && j != Job::BombMinion => json!([u.tile, u.health]),
+                _ => json!([u.tile, u.health, u.job_id()]),
             })
             .collect();
         mins.sort_by_key(|r| r[0].as_u64().unwrap());
@@ -178,11 +162,11 @@ mod tests {
                         .units()
                         .iter()
                         .find(|u| {
-                            let [ux, uy] = c.battle().board().coords[usize::from(u.tile())];
+                            let [ux, uy] = c.battle().board().coords[usize::from(u.tile)];
                             u.job_id() == job && format!("({ux}, {uy})") == xy
                         })
                         .unwrap();
-                    assert_eq!(u.health() as u64, e[2].as_u64().unwrap());
+                    assert_eq!(u.health as u64, e[2].as_u64().unwrap());
                 }
             }
         }
@@ -213,14 +197,13 @@ mod tests {
             find("battle", Some(1)),
             find("camp", None),
         );
-        let mut c = LegendCampaign::full_unlock(traj["seed"].as_u64().unwrap());
-        let roster: Vec<_> = traj["roster"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| static_job(v.as_str().unwrap()))
-            .collect();
-        draft(&mut c, &roster, traj["leader"].as_u64().unwrap() as usize);
+        let roster: [&str; 3] =
+            std::array::from_fn(|i| static_job(traj["roster"][i].as_str().unwrap()));
+        let mut c = crate::legend::battle::frame_check::draft_campaign(
+            traj["seed"].as_u64().unwrap(),
+            roster,
+            traj["leader"].as_u64().unwrap() as u16,
+        );
         assert_eq!(
             (c.location(), b0["scenario_index"].as_u64().unwrap()),
             ((0, 0), 23)
@@ -263,8 +246,12 @@ mod tests {
     #[test]
     fn repro_seed_104_random_and_stride() {
         for random in [true, false] {
-            let (mut rng, mut c) = (Pcg32::new(0x5eed), LegendCampaign::full_unlock(104));
-            draft(&mut c, &["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"], 2);
+            let mut rng = Pcg32::new(0x5eed);
+            let mut c = crate::legend::battle::frame_check::draft_campaign(
+                104,
+                ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
+                2,
+            );
             for step in 0..(if random { 5000 } else { 256 }) {
                 let acts: Vec<u16> = c.legal_actions().collect();
                 if acts.is_empty() || (!random && c.phase() != LegendPhase::Battle) {

@@ -39,6 +39,9 @@ pub(in crate::legend) const EVT_HEAL: u32 = 1 << 16;
 pub(in crate::legend) const EVT_MODIFIER_CHANGE: u32 = 1 << 17;
 pub(in crate::legend) const EVT_OBSTACLE_DESTRUCTION: u32 = 1 << 18;
 pub(in crate::legend) const EVT_REVIVAL: u32 = 1 << 19;
+const BIT_INTERCEPT: u32 = 1 << 29;
+const BIT_STATS: u32 = 1 << 30;
+const BIT_ABILITIES: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct UpgradeEntry {
@@ -58,9 +61,6 @@ pub(super) struct UpgradeSet {
     entries: [UpgradeEntry; MAX_EQUIPPED_UPGRADES],
     len: u8,
     event_mask: u32,
-    has_intercept: bool,
-    has_stats: bool,
-    has_abilities: bool,
     basic_skill_override: [Option<(&'static str, &'static str)>; PARTY_SIZE],
 }
 
@@ -85,9 +85,6 @@ impl UpgradeSet {
             };
             set.len += 1;
             set.event_mask |= meta.event_mask;
-            set.has_intercept |= meta.has_intercept;
-            set.has_stats |= meta.has_stats;
-            set.has_abilities |= meta.has_abilities;
             if set.basic_skill_override[owner].is_none()
                 && let Some(skill_id) = meta.skill_replacement
             {
@@ -193,156 +190,91 @@ struct UpgradeMeta {
     mod_val: [Option<i16>; 2],
     res_val: [Option<i16>; 2],
     event_mask: u32,
-    has_intercept: bool,
-    has_stats: bool,
-    has_abilities: bool,
     data: UpgradeData,
 }
 
-fn static_event_mask(id: &str) -> u32 {
-    match id {
-        "BRAND" | "HEAVYWEIGHT" | "NIGHT_WATCH" | "SCARECROW" => EVT_BATTLE_START,
-        "AGAINST_THE_ODDS" | "BERSERKER_ROOT" | "BATTLE_BOOTS" | "CELESTIAL_BEACON" | "COUNTER"
-        | "DEUS_EX_MACHINA" | "DRAFTING_KIT" | "FASTING" | "LEY_LINE" | "MAUSOLEUM_TORCH"
-        | "MITHRIL_MAIL" | "MUNITIONS_CACHE" | "NOCTURNAL" | "PEARLESCENT_ARMOR" | "RELENTLESS"
-        | "REVISION" | "TIMELESS_TOTEM" | "VOLATILE" => EVT_TURN_START,
-        "ASH_KEY" | "CLAUSTROPHOBIA" | "CONGREGATION" | "CONQUERORS_HELM" | "DIPLOMACY"
-        | "FORMATION" | "HELPING_HAND" | "SERVITUDE" | "SHADOWCLOAK" | "SIEGE_WAGON"
-        | "VOLCANICS" | "VOLLEY" => EVT_TURN_END,
-        "SABOTAGE" => EVT_MINION_WAVE,
-        "ATMOS" | "BLIZZARD" | "CENSOR" | "DISRUPTOR" | "DOUBLECAST" | "FIRESTARTER"
-        | "LIBRARY_OBELISK" | "NECRONOMICON" | "RECALL" | "RUNE_OF_RESONANCE" | "SPELLBLADE"
-        | "TAX" | "WARHORN" | "WEATHERVANE" => EVT_SPELL_CAST,
-        "ABACUS" | "KINETICS" | "RUNIC_HAMMER" | "SKEPTICISM" | "WINDUP_GEARBOX" => EVT_SPELL_GAIN,
-        "ACROBATICS" | "ADRENALINE" | "ASTRONOMY" | "AURORA" | "AVALANCHE" | "BATON_PASS"
-        | "BRAIN_SCREWS" | "BUTTERFLY_WING" | "CALISTHENICS" | "CAMOUFLAGE" | "CANONIZE"
-        | "CHAIN_LIGHTNING" | "CONFLUENCE" | "DANCE_OF_DEATH" | "DEMAGOGUE" | "DREAMCATCHER"
-        | "EN_GARDE" | "ESPERS_MARK" | "FIST_WRAPS" | "FLOAT" | "FRENZY" | "HUNGER"
-        | "ICE_WITCH" | "ICICLES" | "IMMOLATE" | "IMPALE" | "INDIGNATION" | "LANDMINES"
-        | "NOMAD" | "OASIS_CRYSTAL" | "PEST_CONTROL" | "POLLINATION" | "POWER_SURGE" | "PUPPET"
-        | "QUAKE_BOOTS" | "ROOT_OF_THE_FIRST" | "RUBY_VINTAGE" | "SCHISM" | "SCRAPPY"
-        | "SHOCKWAVE" | "SILVER_COMPASS" | "SILVER_TONGUE" | "SINGING_BOWL" | "SPARROW_SONG"
-        | "SPHERECRAFT" | "TOAD_SKIN" | "TOXIC" | "WITHER" | "WRECKING_BALL" => EVT_SKILL_EXECUTION,
-        "BLOODHOUND" | "BREAK" | "EXORCISE" | "GRUDGE" | "PACK_TACTICS" | "REVERB"
-        | "THROWING_DAGGERS" | "TRACER" | "VENGEANCE" => EVT_DAMAGE,
-        "APOTROPAIC_WARD"
-        | "BATTLEFIELD_MEMORIAL"
-        | "BLASPHEMY"
-        | "BOUNTY"
-        | "DODGE"
-        | "FERTILIZER"
-        | "FIRECRACKERS"
-        | "IMPACT_CRATER"
-        | "JADE_TOMAHAWK"
-        | "MASK_OF_RAGE"
-        | "ONYX"
-        | "PILLAGE"
-        | "SAINTHOOD"
-        | "SCAVENGE"
-        | "SELF_DESTRUCT"
-        | "SHATTER"
-        | "VAMPIRISM"
-        | "WARLORD_BANNER"
-        | "WINDWOLF" => EVT_DEATH,
-        "GREEN_THUMB" | "SPRING_FORTH" => EVT_HEAL_BATCH,
-        "OATHBOUND" | "PYROKINESIS" | "SHORT_FUSE" | "SUPERSTITION" => EVT_ENEMY_SPAWN,
-        "ABSORB_ELEMENTS" | "OFFERING" | "RECYCLE" | "SADISM" => EVT_UNIT_EXECUTION,
-        "BAIT" | "BARRIER_BURST" | "CONSTITUTION" | "CORNUCOPIA" | "DAWN_MIRROR" | "DISPEL"
-        | "GLEAM" | "NOXSTEEL_PLATE" | "STATIC_SHIELD" => EVT_MODIFIER_CHANGE,
-        "SANDSTORM" | "TINKER_TOOLS" => EVT_OBSTACLE_DESTRUCTION,
-        // Multi-event upgrades:
-        "THAW" | "SHIELD_TOSS" => EVT_BATTLE_START | EVT_MODIFIER_CHANGE,
-        "SNIPER" => EVT_BATTLE_START | EVT_DEATH,
-        "BLACK_MAGIC" => EVT_BATTLE_START | EVT_SPELL_CAST | EVT_BATTLE_END,
-        "QUIETUS" | "SOUL_ORB" => {
-            EVT_BATTLE_START
-                | EVT_TURN_START
-                | EVT_SKILL_EXECUTION
-                | EVT_SPELL_CAST
-                | EVT_DEATH
-                | EVT_MINION_AGGREGATE
-        }
-        "ANCIENT_CONDUIT" => EVT_BATTLE_START | EVT_TURN_START | EVT_DAMAGE | EVT_SKILL_EXECUTION,
-        "MEDITATION" | "ZEAL" | "UNLEASH" => EVT_TURN_START | EVT_SKILL_EXECUTION | EVT_SPELL_CAST,
-        "NIMBUS" => EVT_TURN_START | EVT_SPELL_CAST,
-        "TRAVELERS_LOG" => EVT_TURN_START | EVT_DEATH,
-        "SNARE" => EVT_SKILL_EXECUTION | EVT_SPELL_CAST,
-        "CONSULTATION" | "REALM_MAP" => EVT_MINION_AGGREGATE | EVT_SPELL_CAST,
-        "POLYMATH" => EVT_MODIFIER_CHANGE | EVT_MODIFIER_BATCH,
-        "REFORESTATION" => {
-            EVT_BATTLE_START
-                | EVT_TURN_START
-                | EVT_TURN_END
-                | EVT_OBSTACLE_DESTRUCTION
-                | EVT_SKILL_EXECUTION
-                | EVT_SPELL_CAST
-        }
-        "CORTEGE" => {
-            EVT_BATTLE_START
-                | EVT_TURN_START
-                | EVT_TURN_END
-                | EVT_DEATH
-                | EVT_SKILL_EXECUTION
-                | EVT_SPELL_CAST
-        }
-        "VIPER_BITE" | "PORCUPINE_QUILL" | "BLACK_ROSE" => {
-            EVT_BATTLE_START
-                | EVT_TURN_START
-                | EVT_TURN_END
-                | EVT_HEAL
-                | EVT_SKILL_EXECUTION
-                | EVT_SPELL_CAST
-        }
-        _ => 0,
-    }
-}
-
-fn static_has_intercept(id: &str) -> bool {
-    matches!(
-        id,
-        "PERFECT_BLACK"
-            | "CRUMPLE"
-            | "COUNTERSPELL"
-            | "FLICKER"
-            | "OVERWATCH"
-            | "STATIC_DISCHARGE"
-            | "SCRIMSHAW"
-            | "CONSTITUTION"
-    )
-}
-
-fn static_has_stats(id: &str) -> bool {
-    matches!(
-        id,
-        "HEAVYWEIGHT"
-            | "BRAND"
-            | "DRYAD"
-            | "RABBIT_FOOT"
-            | "TITANIC_STRENGTH"
-            | "ABOMINATION"
-            | "STYGIAN_SHACKLE"
-            | "RELENTLESS"
-    )
-}
-
-fn static_has_abilities(id: &str) -> bool {
-    matches!(
-        id,
-        "HEAVYWEIGHT"
-            | "MUNITIONS_CACHE"
-            | "SABOTAGE"
-            | "SHORT_FUSE"
-            | "DRYAD"
-            | "REFORESTATION"
-            | "DREAMCATCHER"
-            | "FORGOTTEN_CIPHER"
-            | "ABOMINATION"
-            | "CAMOUFLAGE"
-            | "GLOOM"
-            | "STYGIAN_SHACKLE"
-            | "FIST_WRAPS"
-            | "FOLK_HERO"
-    )
+fn static_mask(id: &str) -> u32 {
+    const FLUSH: u32 =
+        EVT_BATTLE_START | EVT_TURN_START | EVT_TURN_END | EVT_SKILL_EXECUTION | EVT_SPELL_CAST;
+    const GROUPS: &[(u32, &str)] = &[
+        (
+            EVT_BATTLE_START,
+            "BRAND HEAVYWEIGHT NIGHT_WATCH SCARECROW THAW SHIELD_TOSS SNIPER BLACK_MAGIC QUIETUS SOUL_ORB ANCIENT_CONDUIT",
+        ),
+        (
+            EVT_TURN_START,
+            "AGAINST_THE_ODDS BERSERKER_ROOT BATTLE_BOOTS CELESTIAL_BEACON COUNTER DEUS_EX_MACHINA DRAFTING_KIT FASTING LEY_LINE MAUSOLEUM_TORCH MITHRIL_MAIL MUNITIONS_CACHE NOCTURNAL PEARLESCENT_ARMOR RELENTLESS REVISION TIMELESS_TOTEM VOLATILE QUIETUS SOUL_ORB ANCIENT_CONDUIT MEDITATION ZEAL UNLEASH NIMBUS TRAVELERS_LOG",
+        ),
+        (
+            EVT_TURN_END,
+            "ASH_KEY CLAUSTROPHOBIA CONGREGATION CONQUERORS_HELM DIPLOMACY FORMATION HELPING_HAND SERVITUDE SHADOWCLOAK SIEGE_WAGON VOLCANICS VOLLEY",
+        ),
+        (EVT_MINION_WAVE, "SABOTAGE"),
+        (
+            EVT_SPELL_CAST,
+            "ATMOS BLIZZARD CENSOR DISRUPTOR DOUBLECAST FIRESTARTER LIBRARY_OBELISK NECRONOMICON RECALL RUNE_OF_RESONANCE SPELLBLADE TAX WARHORN WEATHERVANE BLACK_MAGIC QUIETUS SOUL_ORB MEDITATION ZEAL UNLEASH NIMBUS SNARE CONSULTATION REALM_MAP",
+        ),
+        (
+            EVT_SPELL_GAIN,
+            "ABACUS KINETICS RUNIC_HAMMER SKEPTICISM WINDUP_GEARBOX",
+        ),
+        (
+            EVT_SKILL_EXECUTION,
+            "ACROBATICS ADRENALINE ASTRONOMY AURORA AVALANCHE BATON_PASS BRAIN_SCREWS BUTTERFLY_WING CALISTHENICS CAMOUFLAGE CANONIZE CHAIN_LIGHTNING CONFLUENCE DANCE_OF_DEATH DEMAGOGUE DREAMCATCHER EN_GARDE ESPERS_MARK FIST_WRAPS FLOAT FRENZY HUNGER ICE_WITCH ICICLES IMMOLATE IMPALE INDIGNATION LANDMINES NOMAD OASIS_CRYSTAL PEST_CONTROL POLLINATION POWER_SURGE PUPPET QUAKE_BOOTS ROOT_OF_THE_FIRST RUBY_VINTAGE SCHISM SCRAPPY SHOCKWAVE SILVER_COMPASS SILVER_TONGUE SINGING_BOWL SPARROW_SONG SPHERECRAFT TOAD_SKIN TOXIC WITHER WRECKING_BALL QUIETUS SOUL_ORB ANCIENT_CONDUIT MEDITATION ZEAL UNLEASH SNARE",
+        ),
+        (
+            EVT_DAMAGE,
+            "BLOODHOUND BREAK EXORCISE GRUDGE PACK_TACTICS REVERB THROWING_DAGGERS TRACER VENGEANCE ANCIENT_CONDUIT",
+        ),
+        (
+            EVT_DEATH,
+            "APOTROPAIC_WARD BATTLEFIELD_MEMORIAL BLASPHEMY BOUNTY DODGE FERTILIZER FIRECRACKERS IMPACT_CRATER JADE_TOMAHAWK MASK_OF_RAGE ONYX PILLAGE SAINTHOOD SCAVENGE SELF_DESTRUCT SHATTER VAMPIRISM WARLORD_BANNER WINDWOLF SNIPER QUIETUS SOUL_ORB TRAVELERS_LOG CORTEGE",
+        ),
+        (
+            EVT_MINION_AGGREGATE,
+            "QUIETUS SOUL_ORB CONSULTATION REALM_MAP",
+        ),
+        (EVT_HEAL_BATCH, "GREEN_THUMB SPRING_FORTH"),
+        (EVT_MODIFIER_BATCH, "POLYMATH"),
+        (EVT_BATTLE_END, "BLACK_MAGIC"),
+        (
+            EVT_ENEMY_SPAWN,
+            "OATHBOUND PYROKINESIS SHORT_FUSE SUPERSTITION",
+        ),
+        (
+            EVT_UNIT_EXECUTION,
+            "ABSORB_ELEMENTS OFFERING RECYCLE SADISM",
+        ),
+        (EVT_HEAL, "VIPER_BITE PORCUPINE_QUILL BLACK_ROSE"),
+        (
+            EVT_MODIFIER_CHANGE,
+            "BAIT BARRIER_BURST CONSTITUTION CORNUCOPIA DAWN_MIRROR DISPEL GLEAM NOXSTEEL_PLATE STATIC_SHIELD THAW SHIELD_TOSS POLYMATH",
+        ),
+        (
+            EVT_OBSTACLE_DESTRUCTION,
+            "SANDSTORM TINKER_TOOLS REFORESTATION",
+        ),
+        (
+            FLUSH,
+            "REFORESTATION CORTEGE VIPER_BITE PORCUPINE_QUILL BLACK_ROSE",
+        ),
+        (
+            BIT_INTERCEPT,
+            "PERFECT_BLACK CRUMPLE COUNTERSPELL FLICKER OVERWATCH STATIC_DISCHARGE SCRIMSHAW CONSTITUTION",
+        ),
+        (
+            BIT_STATS,
+            "HEAVYWEIGHT BRAND DRYAD RABBIT_FOOT TITANIC_STRENGTH ABOMINATION STYGIAN_SHACKLE RELENTLESS",
+        ),
+        (
+            BIT_ABILITIES,
+            "HEAVYWEIGHT MUNITIONS_CACHE SABOTAGE SHORT_FUSE DRYAD REFORESTATION DREAMCATCHER FORGOTTEN_CIPHER ABOMINATION CAMOUFLAGE GLOOM STYGIAN_SHACKLE FIST_WRAPS FOLK_HERO",
+        ),
+    ];
+    GROUPS
+        .iter()
+        .filter(|(_, ids)| ids.split_ascii_whitespace().any(|s| s == id))
+        .fold(0, |m, &(b, _)| m | b)
 }
 
 fn compute_route(owner: &str) -> Route {
@@ -396,10 +328,7 @@ fn catalog() -> &'static UpgradeCatalog {
                     parsed_mod,
                     mod_val,
                     res_val,
-                    event_mask: static_event_mask(id),
-                    has_intercept: static_has_intercept(id),
-                    has_stats: static_has_stats(id),
-                    has_abilities: static_has_abilities(id),
+                    event_mask: static_mask(id),
                     data,
                 }
             })
@@ -626,21 +555,21 @@ impl Modifier {
 }
 
 pub(super) struct UpgradeCtx<'a> {
-    battle: &'a mut LegendBattle,
+    pub(super) b: &'a mut LegendBattle,
     pub(super) owner: usize,
-    id: &'static str,
+    pub(super) id: &'static str,
     meta: &'static UpgradeMeta,
-    depth: u8,
+    pub(super) depth: u8,
     slot: usize,
 }
 
 #[allow(dead_code)]
 impl<'a> UpgradeCtx<'a> {
     #[inline]
-    fn new(battle: &'a mut LegendBattle, entry: UpgradeEntry, depth: u8, slot: usize) -> Self {
+    fn new(b: &'a mut LegendBattle, entry: UpgradeEntry, depth: u8, slot: usize) -> Self {
         let meta = &catalog().entries[usize::from(entry.meta_idx)];
         Self {
-            battle,
+            b,
             owner: usize::from(entry.owner),
             id: meta.id,
             meta,
@@ -649,99 +578,49 @@ impl<'a> UpgradeCtx<'a> {
         }
     }
 
-    pub(super) fn id(&self) -> &'static str {
-        self.id
-    }
-    pub(super) fn depth(&self) -> u8 {
-        self.depth
-    }
-    pub(super) fn battle(&self) -> &LegendBattle {
-        self.battle
-    }
-    pub(super) fn battle_mut(&mut self) -> &mut LegendBattle {
-        self.battle
-    }
-    pub(super) fn units(&self) -> &[super::LegendUnit] {
-        self.battle.units()
-    }
-    pub(super) fn unit(&self, index: usize) -> &super::LegendUnit {
-        &self.battle.units()[index]
-    }
-    pub(super) fn unit_mut(&mut self, index: usize) -> &mut super::LegendUnit {
-        &mut self.battle.units_mut()[index]
-    }
-    pub(super) fn turn(&self) -> u32 {
-        self.battle.turn()
-    }
-    pub(super) fn action_count(&self) -> i32 {
-        self.battle.actions()
-    }
-    pub(super) fn rng_next(&mut self) -> u32 {
-        self.battle.battle_rng_mut().next()
+    pub(super) fn unit(&self, i: usize) -> &super::LegendUnit {
+        &self.b.units[i]
     }
     pub(super) fn rng_bounded(&mut self, len: usize) -> usize {
         if len <= 1 {
             0
         } else {
-            self.battle.battle_rng_mut().bounded(len as u32) as usize
+            self.b.rng.bounded(len as u32) as usize
         }
     }
     pub(super) fn random_of<T: Copy>(&mut self, list: &[T]) -> Option<T> {
         (!list.is_empty()).then(|| list[self.rng_bounded(list.len())])
     }
     pub(super) fn scratch(&self) -> i32 {
-        self.battle.upgrade_memory[self.slot].scratch
+        self.b.upgrade_memory[self.slot].scratch
     }
-    pub(super) fn set_scratch(&mut self, value: i32) {
-        self.battle.upgrade_memory[self.slot].scratch = value;
+    pub(super) fn set_scratch(&mut self, v: i32) {
+        self.b.upgrade_memory[self.slot].scratch = v;
     }
-    pub(super) fn add_scratch(&mut self, delta: i32) {
-        let v = self.scratch().saturating_add(delta);
-        self.set_scratch(v);
-    }
-    pub(super) fn turn_flag(&self, bit: u8) -> bool {
-        self.battle.upgrade_memory[self.slot].turn_flags & (1 << bit) != 0
-    }
-    pub(super) fn set_turn_flag(&mut self, bit: u8) {
-        self.battle.upgrade_memory[self.slot].turn_flags |= 1 << bit;
+    pub(super) fn add_scratch(&mut self, d: i32) {
+        self.set_scratch(self.scratch().saturating_add(d));
     }
     pub(super) fn once_this_turn(&mut self, bit: u8) -> bool {
-        if self.turn_flag(bit) {
-            false
-        } else {
-            self.set_turn_flag(bit);
-            true
-        }
-    }
-    pub(super) fn has_any_scroll(&self) -> bool {
-        self.battle.scroll_inventory.iter().any(Option::is_some)
+        let f = &mut self.b.upgrade_memory[self.slot].turn_flags;
+        let hit = *f & (1 << bit) == 0;
+        *f |= 1 << bit;
+        hit
     }
     pub(super) fn scroll_slots_free(&self) -> usize {
-        self.battle
+        self.b
             .scroll_inventory
             .iter()
             .filter(|s| s.is_none())
             .count()
     }
     pub(super) fn gain_scroll_if_room(&mut self, id: &'static str) -> bool {
-        if self.battle.scroll_space_available() {
-            self.battle.upgrade_scrolls.push(id);
+        self.b.scroll_space_available() && {
+            self.b.upgrade_scrolls.push(id);
             true
-        } else {
-            false
         }
     }
-    pub(super) fn blocked(&self) -> u32 {
-        self.battle.blocked
-    }
-    pub(super) fn occupancy(&self) -> u32 {
-        self.battle.occupancy()
-    }
-    pub(super) fn tile_is_free(&self, tile: usize) -> bool {
-        (self.occupancy() | self.blocked()) & (1 << tile) == 0
-    }
     pub(super) fn center_tile(&self) -> usize {
-        self.battle
+        self.b
             .board
             .coords
             .iter()
@@ -749,94 +628,27 @@ impl<'a> UpgradeCtx<'a> {
             .expect("board centre")
     }
     pub(super) fn empty_tiles(&self) -> Vec<u8> {
-        crate::BitIndexes(((1 << TILE_COUNT) - 1) & !(self.occupancy() | self.blocked()))
+        crate::BitIndexes(((1 << TILE_COUNT) - 1) & !(self.b.occupancy() | self.b.blocked))
             .map(|t| t as u8)
             .collect()
     }
-    pub(super) fn destroy_obstacles(&mut self, tiles: u32) -> u32 {
-        self.battle.destroy_obstacles(tiles);
-        tiles.count_ones()
-    }
     pub(super) fn add_obstacles(&mut self, tiles: u32) {
-        let free = tiles & !(self.battle.blocked | self.battle.occupancy());
-        self.battle.blocked |= free;
+        self.b.blocked |= tiles & !(self.b.blocked | self.b.occupancy());
     }
-    pub(super) fn steal_health(&mut self, target: usize, amount: u16) -> u16 {
-        self.battle.upgrade_steal_health(target, amount, self.owner)
+    pub(super) fn allow_move_again(&mut self, i: usize) -> bool {
+        self.b.upgrade_refresh_skill(i)
     }
-    pub(super) fn add_bomb_damage(&mut self, amount: u16) {
-        self.battle.bomb_damage_bonus = self.battle.bomb_damage_bonus.saturating_add(amount);
+    pub(super) fn dmg_t(&self, slot: usize) -> u16 {
+        self.meta.data.damage(slot).unwrap_or(0)
     }
-    pub(super) fn request_piercing(&mut self, piercing: bool) {
-        self.battle.intercept_piercing = Some(piercing);
+    pub(super) fn dmg_or(&self, slot: usize, d: u16) -> u16 {
+        self.meta.data.damage(slot).unwrap_or(d)
     }
-    pub(super) fn add_execute_threshold(&mut self, index: usize, delta: i16) {
-        let b = &mut self.unit_mut(index).execute_threshold_bonus;
-        *b = b.saturating_add(delta);
+    pub(super) fn hp_t(&self, slot: usize) -> u16 {
+        self.meta.data.health(slot).unwrap_or(0)
     }
-    pub(super) fn cast_scroll_now(&mut self, id: &'static str) {
-        self.battle.cast_scroll(id);
-    }
-    pub(super) fn channel_soul(&mut self, health: u16) {
-        self.battle.channel_soul(health);
-    }
-    pub(super) fn allow_move_again(&mut self, index: usize) -> bool {
-        self.battle.upgrade_refresh_skill(index)
-    }
-    pub(super) fn gain_random_scroll(&mut self, level: u8) {
-        self.battle.upgrade_scroll_levels.push(level);
-    }
-    pub(super) fn spell_power(&self, id: &str) -> u16 {
-        camp::scroll_power_static(id)
-    }
-    pub(super) fn level(&self) -> u8 {
-        self.battle.party_level
-    }
-    pub(super) fn summons_for(&self, owner: usize) -> Vec<&'static str> {
-        self.battle.summons.skill_ids(owner)
-    }
-    pub(super) fn replace_summon_skill(
-        &mut self,
-        owner: usize,
-        used: &'static str,
-        new: &'static str,
-    ) -> bool {
-        self.battle.summons.replace_for_upgrade(owner, used, new)
-    }
-    pub(super) fn enable_execute_death_responses(&mut self) {
-        self.battle.execute_death_responses = true;
-    }
-    pub(super) fn spawn_minion_wave(&mut self) -> Vec<usize> {
-        self.battle.spawn_minion_wave()
-    }
-    pub(super) fn add_player_template_bonus(&mut self, amount: i16) {
-        self.battle.player_template_bonus =
-            self.battle.player_template_bonus.saturating_add(amount);
-    }
-    pub(super) fn cast_party_scroll(&mut self, slot: usize) -> bool {
-        if self.battle.scroll_inventory[slot].is_none() {
-            return false;
-        }
-        self.battle.scroll_cast_requests.push(slot);
-        true
-    }
-    pub(super) fn add_level3_scroll_damage(&mut self, amount: u16) {
-        self.battle.level3_scroll_damage_bonus = self
-            .battle
-            .level3_scroll_damage_bonus
-            .saturating_add(amount);
-    }
-    pub(super) fn allow_summon_again(&mut self, owner: usize) {
-        self.battle.summons.refresh_summons(owner);
-    }
-    pub(super) fn grant_summon_skill(&mut self, owner: usize, id: &'static str) -> bool {
-        self.battle.summons.add_for_upgrade(owner, id)
-    }
-    pub(super) fn damage_template(&self, slot: usize) -> Option<u16> {
-        self.meta.data.damage(slot)
-    }
-    pub(super) fn health_template(&self, slot: usize) -> Option<u16> {
-        self.meta.data.health(slot)
+    pub(super) fn hp_or(&self, slot: usize, d: u16) -> u16 {
+        self.meta.data.health(slot).unwrap_or(d)
     }
     pub(super) fn mod_template(&self, slot: usize) -> Option<(Modifier, i16)> {
         self.meta.parsed_mod.get(slot.wrapping_sub(1)).copied()?
@@ -861,8 +673,8 @@ impl<'a> UpgradeCtx<'a> {
             .flatten()
             .unwrap_or(default)
     }
-    pub(super) fn add_max_health(&mut self, index: usize, delta: i16) {
-        let u = self.unit_mut(index);
+    pub(super) fn add_max_health(&mut self, i: usize, delta: i16) {
+        let u = &mut self.b.units[i];
         let full = u.health == u.max_health;
         u.max_health =
             (i16::try_from(u.max_health).unwrap_or(i16::MAX) + delta).clamp(1, i16::MAX) as u16;
@@ -870,126 +682,117 @@ impl<'a> UpgradeCtx<'a> {
             u.health = u.max_health;
         }
     }
-    pub(super) fn add_move_range(&mut self, index: usize, delta: i16) {
-        self.unit_mut(index).move_range_bonus += delta;
+    pub(super) fn damage(&mut self, i: usize, amt: u16) -> u16 {
+        self.b.upgrade_damage(i, amt, false)
     }
-    pub(super) fn set_ignore_obstacles(&mut self, index: usize, value: bool) {
-        self.unit_mut(index).ignore_obstacles = value;
+    pub(super) fn execute(&mut self, i: usize) {
+        self.b.upgrade_execute(i);
     }
-    pub(super) fn add_skill_damage(&mut self, index: usize, slot: usize, delta: u16) {
-        let u = self.unit_mut(index);
-        match slot {
-            1 => u.skill_damage_1_bonus = u.skill_damage_1_bonus.saturating_add(delta),
-            2 => u.skill_damage_2_bonus = u.skill_damage_2_bonus.saturating_add(delta),
-            _ => unreachable!(),
+    pub(super) fn damage_event(&mut self, ts: Vec<(usize, u16)>, piercing: bool) -> u16 {
+        self.b.upgrade_apply_event_damage(ts, piercing)
+    }
+    pub(super) fn dmg_each(
+        &mut self,
+        ts: impl IntoIterator<Item = usize>,
+        amt: u16,
+        piercing: bool,
+    ) -> bool {
+        let v: Vec<_> = ts.into_iter().map(|i| (i, amt)).collect();
+        !v.is_empty() && {
+            self.b.upgrade_apply_event_damage(v, piercing);
+            true
         }
     }
-    pub(super) fn set_summons_repeatable(&mut self, index: usize, value: bool) {
-        self.unit_mut(index).summons_repeatable = value;
+    pub(super) fn mod_each(
+        &mut self,
+        ts: impl IntoIterator<Item = usize>,
+        m: Modifier,
+        v: i16,
+    ) -> bool {
+        let list: Vec<_> = ts.into_iter().collect();
+        for &i in &list {
+            self.add_modifier(i, m, v);
+        }
+        !list.is_empty()
     }
-    pub(super) fn damage(&mut self, index: usize, amount: u16) -> u16 {
-        self.battle.upgrade_damage(index, amount, false)
+    pub(super) fn heal_each(&mut self, ts: impl IntoIterator<Item = usize>, amt: u16) -> bool {
+        let list: Vec<_> = ts.into_iter().collect();
+        for &i in &list {
+            self.b.heal_living(i, amt);
+        }
+        !list.is_empty()
     }
-    pub(super) fn damage_piercing(&mut self, index: usize, amount: u16) -> u16 {
-        self.battle.upgrade_damage(index, amount, true)
+    pub(super) fn exec_each(&mut self, ts: impl IntoIterator<Item = usize>) -> bool {
+        let list: Vec<_> = ts.into_iter().collect();
+        for &i in &list {
+            self.b.upgrade_execute(i);
+        }
+        !list.is_empty()
     }
-    pub(super) fn execute(&mut self, index: usize) {
-        self.battle.upgrade_execute(index);
+    pub(super) fn add_modifier(&mut self, i: usize, m: Modifier, v: i16) {
+        self.b.upgrade_add_modifier(i, m, v, self.depth);
     }
-    pub(super) fn damage_event(&mut self, targets: Vec<(usize, u16)>, piercing: bool) -> u16 {
-        self.battle.upgrade_apply_event_damage(targets, piercing)
-    }
-    pub(super) fn heal(&mut self, index: usize, amount: u16) -> u16 {
-        self.battle.heal_living(index, amount)
-    }
-    pub(super) fn add_modifier_batch(&mut self, units: &[(usize, Modifier, i16)]) {
-        self.battle.upgrade_add_modifier_batch(units, self.depth);
-    }
-    pub(super) fn add_modifier(&mut self, index: usize, modifier: Modifier, value: i16) {
-        self.battle
-            .upgrade_add_modifier(index, modifier, value, self.depth);
-    }
-    pub(super) fn grant_mod(&mut self, target: usize, slot: usize) -> bool {
-        let Some((m, v)) = self.mod_template(slot) else {
-            return false;
-        };
-        self.add_modifier(target, m, v);
-        true
-    }
-    pub(super) fn add_extra_xp(&mut self, amount: u32) {
-        self.battle.extra_xp = self.battle.extra_xp.saturating_add(amount);
-    }
-    pub(super) fn gain_scroll(&mut self, id: &'static str) {
-        self.battle.upgrade_scrolls.push(id);
-    }
-    pub(super) fn spawn_minion(&mut self, job: Job, tile: u8, health: u16) -> usize {
-        self.battle.spawn(job, tile, health)
+    pub(super) fn grant_mod(&mut self, i: usize, slot: usize) -> bool {
+        self.mod_template(slot).is_some_and(|(m, v)| {
+            self.add_modifier(i, m, v);
+            true
+        })
     }
     pub(super) fn living_job(&self, job: Job) -> Option<usize> {
-        self.units()
+        self.b
+            .units
             .iter()
             .position(|u| u.health != 0 && u.job == job)
     }
     pub(super) fn living_champions(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..PARTY_SIZE).filter(|&i| self.unit(i).health != 0)
+        (0..PARTY_SIZE).filter(|&i| self.b.units[i].health != 0)
     }
     pub(super) fn has_upgrade(&self, id: &str) -> bool {
-        self.battle.upgrades.entries().iter().any(|e| e.id() == id)
+        self.b.upgrades.entries().iter().any(|e| e.id() == id)
     }
-    pub(super) fn adjacent_mask(&self, index: usize) -> u32 {
-        self.battle.board().neighbors[usize::from(self.unit(index).tile())]
+    pub(super) fn adjacent_mask(&self, i: usize) -> u32 {
+        self.b.board.neighbors[usize::from(self.b.units[i].tile)]
     }
-    pub(super) fn adjacent_units(&self, index: usize) -> Vec<usize> {
-        let area = self.adjacent_mask(index);
-        (0..self.units().len())
+    pub(super) fn adjacent_units(&self, i: usize) -> Vec<usize> {
+        let area = self.adjacent_mask(i);
+        (0..self.b.units.len())
             .filter(|&o| {
-                o != index && self.unit(o).health() != 0 && area & (1 << self.unit(o).tile()) != 0
+                o != i && self.b.units[o].health != 0 && area & (1 << self.b.units[o].tile) != 0
             })
             .collect()
     }
-    pub(super) fn adjacent_enemies(&self, index: usize) -> Vec<usize> {
-        self.adjacent_units(index)
+    pub(super) fn adjacent_enemies(&self, i: usize) -> Vec<usize> {
+        self.adjacent_units(i)
             .into_iter()
-            .filter(|&i| i >= PARTY_SIZE)
+            .filter(|&o| o >= PARTY_SIZE)
             .collect()
     }
-    pub(super) fn adjacent_astrals(&self, index: usize) -> Vec<usize> {
-        self.adjacent_units(index)
+    pub(super) fn adjacent_astrals(&self, i: usize) -> Vec<usize> {
+        self.adjacent_units(i)
             .into_iter()
-            .filter(|&i| i >= PARTY_SIZE && self.unit(i).job().is_astral())
+            .filter(|&o| o >= PARTY_SIZE && self.b.units[o].job.is_astral())
             .collect()
     }
     pub(super) fn living_astrals(&self) -> Vec<usize> {
-        (PARTY_SIZE..self.units().len())
-            .filter(|&i| self.unit(i).health() != 0 && self.unit(i).job().is_astral())
-            .collect()
-    }
-    pub(super) fn living_enemies(&self) -> Vec<usize> {
-        (PARTY_SIZE..self.units().len())
-            .filter(|&i| self.unit(i).health() != 0)
+        (PARTY_SIZE..self.b.units.len())
+            .filter(|&i| self.b.units[i].health != 0 && self.b.units[i].job.is_astral())
             .collect()
     }
     pub(super) fn living_minions(&self) -> Vec<usize> {
-        (PARTY_SIZE..self.units().len())
-            .filter(|&i| self.unit(i).health() != 0 && self.unit(i).job().is_minion())
+        (PARTY_SIZE..self.b.units.len())
+            .filter(|&i| self.b.units[i].health != 0 && self.b.units[i].job.is_minion())
             .collect()
     }
     pub(super) fn highest_health_astrals(&self) -> Vec<usize> {
-        let (mut best, mut out) = (0u16, Vec::new());
-        for i in PARTY_SIZE..self.units().len() {
-            let u = self.unit(i);
-            if u.health() == 0 || !u.job().is_astral() {
-                continue;
-            }
-            if u.health() > best {
-                best = u.health();
-                out.clear();
-            }
-            if u.health() == best {
-                out.push(i);
-            }
-        }
-        out
+        let asts = self.living_astrals();
+        let best = asts
+            .iter()
+            .map(|&i| self.b.units[i].health)
+            .max()
+            .unwrap_or(0);
+        asts.into_iter()
+            .filter(|&i| self.b.units[i].health == best)
+            .collect()
     }
 }
 
@@ -1046,12 +849,12 @@ pub(super) fn basic_skill(battle: &LegendBattle, actor: usize) -> BasicSkill {
 }
 
 pub(super) fn apply_stats(battle: &mut LegendBattle) {
-    if !battle.upgrades.has_stats {
+    if !battle.upgrades.wants(BIT_STATS) {
         return;
     }
     let set = battle.upgrades;
     for (slot, &entry) in set.entries().iter().enumerate() {
-        if catalog().entries[usize::from(entry.meta_idx)].has_stats {
+        if catalog().entries[usize::from(entry.meta_idx)].event_mask & BIT_STATS != 0 {
             let mut ctx = UpgradeCtx::new(battle, entry, 0, slot);
             route_call!(ctx.meta.route, apply_stats, &mut ctx);
         }
@@ -1059,12 +862,12 @@ pub(super) fn apply_stats(battle: &mut LegendBattle) {
 }
 
 pub(super) fn apply_abilities(battle: &mut LegendBattle) {
-    if !battle.upgrades.has_abilities {
+    if !battle.upgrades.wants(BIT_ABILITIES) {
         return;
     }
     let set = battle.upgrades;
     for (slot, &entry) in set.entries().iter().enumerate() {
-        if catalog().entries[usize::from(entry.meta_idx)].has_abilities {
+        if catalog().entries[usize::from(entry.meta_idx)].event_mask & BIT_ABILITIES != 0 {
             let mut ctx = UpgradeCtx::new(battle, entry, 0, slot);
             route_call!(ctx.meta.route, apply_abilities, &mut ctx);
         }
@@ -1099,7 +902,7 @@ fn dispatch_slow(battle: &mut LegendBattle, event: &UpgradeEvent, bit: u32) -> b
 
 #[inline(always)]
 pub(super) fn intercept(battle: &mut LegendBattle, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    if !battle.upgrades.has_intercept || battle.upgrade_event_depth >= MAX_EVENT_DEPTH {
+    if !battle.upgrades.wants(BIT_INTERCEPT) || battle.upgrade_event_depth >= MAX_EVENT_DEPTH {
         return false;
     }
     intercept_slow(battle, event, amount)
@@ -1112,7 +915,7 @@ fn intercept_slow(battle: &mut LegendBattle, event: &UpgradeEvent, amount: &mut 
     battle.upgrade_event_depth = depth;
     let (mut consumed, cat) = (false, catalog());
     for (slot, &entry) in entries[..len].iter().enumerate() {
-        if !cat.entries[usize::from(entry.meta_idx)].has_intercept {
+        if cat.entries[usize::from(entry.meta_idx)].event_mask & BIT_INTERCEPT == 0 {
             continue;
         }
         let mut ctx = UpgradeCtx::new(battle, entry, depth, slot);
@@ -1217,7 +1020,7 @@ pub(super) mod test_util {
         if let Some(r) = target.strip_prefix("enemy:") {
             let n: usize = r.parse().unwrap();
             return (PARTY_SIZE..battle.units().len())
-                .filter(|&i| live(i) && battle.units()[i].job().is_astral())
+                .filter(|&i| live(i) && battle.units()[i].job.is_astral())
                 .nth(n)
                 .into_iter()
                 .collect();
@@ -1225,7 +1028,7 @@ pub(super) mod test_util {
         if let Some(r) = target.strip_prefix("minion:") {
             let n: usize = r.parse().unwrap();
             return (PARTY_SIZE..battle.units().len())
-                .filter(|&i| live(i) && battle.units()[i].job().is_minion())
+                .filter(|&i| live(i) && battle.units()[i].job.is_minion())
                 .nth(n)
                 .into_iter()
                 .collect();
@@ -1233,7 +1036,7 @@ pub(super) mod test_util {
         match target {
             "all_champions" => (0..PARTY_SIZE).filter(|&i| live(i)).collect(),
             "all_astrals" => (PARTY_SIZE..battle.units().len())
-                .filter(|&i| live(i) && battle.units()[i].job().is_astral())
+                .filter(|&i| live(i) && battle.units()[i].job.is_astral())
                 .collect(),
             "all_units" => (0..battle.units().len()).filter(|&i| live(i)).collect(),
             job => (0..battle.units().len())
@@ -1285,19 +1088,19 @@ pub(super) mod test_util {
     }
     pub(super) fn unit_modifiers(u: &LegendUnit, dmg_down_name: &str) -> Vec<Value> {
         let mut out: Vec<Value> = [
-            ("CONFUSE", u16::from(u.confuse())),
-            ("CURSE", u16::from(u.curse())),
-            (dmg_down_name, u.damage_down()),
-            ("DAMAGE_UP", u.damage_up()),
-            ("FATIGUE", u16::from(u.has_fatigue())),
-            ("HASTE", u.haste()),
-            ("LUNGE_MODIFIER", u16::from(u.has_lunge())),
-            ("MARK", u.mark()),
-            ("POISON", u16::from(u.poison())),
-            ("PROTECT", u16::from(u.has_protect())),
-            ("REBIRTH", u16::from(u.has_rebirth())),
-            ("REVENGE", u.revenge()),
-            ("SPEED_UP", u.speed_up()),
+            ("CONFUSE", u16::from(u.confuse)),
+            ("CURSE", u16::from(u.curse)),
+            (dmg_down_name, u.damage_down),
+            ("DAMAGE_UP", u.damage_up),
+            ("FATIGUE", u16::from(u.fatigue)),
+            ("HASTE", u.haste),
+            ("LUNGE_MODIFIER", u16::from(u.lunge)),
+            ("MARK", u.mark),
+            ("POISON", u16::from(u.poison)),
+            ("PROTECT", u16::from(u.protect)),
+            ("REBIRTH", u16::from(u.rebirth)),
+            ("REVENGE", u.revenge),
+            ("SPEED_UP", u.speed_up),
         ]
         .into_iter()
         .filter(|&(_, v)| v != 0)
@@ -1316,7 +1119,7 @@ pub(super) mod test_util {
             .map(|u| {
                 if !u.is_minion() {
                     json!([u.tile(), u.health(), u.job_id()])
-                } else if tag_bomb && u.job() == Job::BombMinion {
+                } else if tag_bomb && u.job == Job::BombMinion {
                     json!([u.tile(), u.health(), "BOMB"])
                 } else {
                     json!([u.tile(), u.health()])
@@ -1405,6 +1208,9 @@ pub(super) mod test_util {
             None => {}
         }
         party
+    }
+    pub(super) fn sk0(actor: usize, skill: SkillKind) -> UpgradeEvent {
+        sk_evt(actor, skill, vec![], vec![], 0, 0, false, 0)
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn sk_evt(
@@ -1811,22 +1617,21 @@ mod tests {
         let setup = LegendSetup::from_seed(46).encounter(0, 0).unwrap();
         let mut b =
             LegendBattle::from_setup(setup.clone(), Pcg32::new(46), Pcg32::new(46)).unwrap();
-        let mk = |id| UpgradeEntry {
-            owner: 0,
-            meta_idx: catalog().index_of(id).unwrap(),
-        };
-        UpgradeCtx::new(&mut b, mk("PERFECT_BLACK"), 1, 0).request_piercing(true);
+        b.intercept_piercing = Some(true);
         assert_eq!(b.intercept_piercing, Some(true));
-        UpgradeCtx::new(&mut b, mk("POLYMATH"), 0, 0).add_modifier_batch(&[
-            (0, Modifier::Haste, 2),
-            (1, Modifier::Haste, 1),
-            (2, Modifier::Haste, 3),
-        ]);
+        b.upgrade_add_modifier_batch(
+            &[
+                (0, Modifier::Haste, 2),
+                (1, Modifier::Haste, 1),
+                (2, Modifier::Haste, 3),
+            ],
+            0,
+        );
         assert_eq!(
             (b.units()[0].haste, b.units()[1].haste, b.units()[2].haste),
             (2, 1, 3)
         );
-        UpgradeCtx::new(&mut b, mk("FOLK_HERO"), 0, 0).add_player_template_bonus(1);
+        b.player_template_bonus = 1;
         b.cast_scroll("SPELL_RUSH");
         assert_eq!((b.units()[0].haste, b.units()[0].speed_up()), (4, 0));
         let mut party = LegendParty::new(
@@ -1839,8 +1644,7 @@ mod tests {
         assert!(party.add_battle_scroll("SPELL_RUSH"));
         let mut b2 =
             LegendBattle::from_party(setup, Pcg32::new(46), Pcg32::new(46), &mut party).unwrap();
-        let mut ctx = UpgradeCtx::new(&mut b2, mk("REVISION"), 0, 0);
-        assert!(ctx.cast_party_scroll(0) && !ctx.cast_party_scroll(3));
+        b2.scroll_cast_requests.push(0);
         assert_eq!(b2.take_scroll_cast_requests(), vec![0]);
     }
 

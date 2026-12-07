@@ -1,6 +1,6 @@
 //! Camp upgrades owned by GLADIATOR and ARCHITECT (36 ids).
 use super::{
-    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent,
+    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp,
 };
 use crate::legend::LegendUnit;
 use crate::legend::battle::Job;
@@ -10,16 +10,16 @@ const ENEMY: usize = PARTY_SIZE;
 
 fn unique_buff_count(u: &LegendUnit) -> u16 {
     u16::from(u.protect)
-        + u16::from(u.haste() != 0)
-        + u16::from(u.speed_up() != 0)
-        + u16::from(u.revenge() != 0)
-        + u16::from(u.has_rebirth())
-        + u16::from(u.damage_up() != 0)
+        + u16::from(u.haste != 0)
+        + u16::from(u.speed_up != 0)
+        + u16::from(u.revenge != 0)
+        + u16::from(u.rebirth)
+        + u16::from(u.damage_up != 0)
         + u16::from(u.health_up != 0)
 }
 
 fn realm_map_mod(ctx: &mut UpgradeCtx<'_>) -> bool {
-    let (m, v) = if ctx.unit(ctx.owner).has_protect() {
+    let (m, v) = if ctx.unit(ctx.owner).protect {
         ctx.mod_or(2, Modifier::Haste)
     } else {
         ctx.mod_or(1, Modifier::Protect)
@@ -57,97 +57,89 @@ fn polymath_copy(ctx: &mut UpgradeCtx<'_>, changes: &[(usize, Modifier, i16)]) -
 }
 
 pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    if ctx.id() == "RELENTLESS" {
-        ctx.add_max_health(ctx.owner, -(ctx.health_template(1).unwrap_or(0) as i16));
+    if ctx.id == "RELENTLESS" {
+        ctx.add_max_health(ctx.owner, -(ctx.hp_t(1) as i16));
     }
 }
 
 pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id() {
-        "FIST_WRAPS" => ctx.set_ignore_obstacles(ctx.owner, true),
-        "FOLK_HERO" => ctx.add_player_template_bonus(1),
+    match ctx.id {
+        "FIST_WRAPS" => ctx.b.units[ctx.owner].ignore_obstacles = true,
+        "FOLK_HERO" => ctx.b.player_template_bonus = ctx.b.player_template_bonus.saturating_add(1),
         _ => {}
     }
 }
 
 pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
-    match (ctx.id(), event) {
+    match (ctx.id, event) {
         ("AGAINST_THE_ODDS", UpgradeEvent::TurnStart) => {
-            let hp = ctx.unit(ctx.owner).health();
+            let hp = ctx.unit(ctx.owner).health;
             let n = ctx
                 .living_astrals()
                 .into_iter()
-                .filter(|&i| ctx.unit(i).health() > hp)
+                .filter(|&i| ctx.unit(i).health > hp)
                 .count() as i16;
-            if n == 0 {
-                return false;
+            n != 0 && {
+                let (m, v) = ctx.mod_or(1, Modifier::Haste);
+                ctx.add_modifier(ctx.owner, m, v * n);
+                true
             }
-            let (m, v) = ctx.mod_or(1, Modifier::Haste);
-            ctx.add_modifier(ctx.owner, m, v * n);
-            true
         }
         ("COUNTER", UpgradeEvent::TurnStart) => {
             let u = ctx.unit(ctx.owner);
-            let missing = i16::try_from(u.max_health() - u.health()).unwrap_or(0);
-            if missing == 0 {
-                return false;
+            let missing = i16::try_from(u.max_health - u.health).unwrap_or(0);
+            missing != 0 && {
+                ctx.add_modifier(ctx.owner, Modifier::Revenge, missing);
+                true
             }
-            ctx.add_modifier(ctx.owner, Modifier::Revenge, missing);
-            true
         }
-        ("RELENTLESS", UpgradeEvent::TurnStart) => {
-            if ctx.unit(ctx.owner).has_rebirth() || ctx.living_champions().count() <= 1 {
-                return false;
-            }
+        ("RELENTLESS", UpgradeEvent::TurnStart)
+            if !ctx.unit(ctx.owner).rebirth && ctx.living_champions().count() > 1 =>
+        {
             let (m, v) = ctx.mod_or(1, Modifier::Rebirth);
             ctx.add_modifier(ctx.owner, m, v);
             true
         }
         ("BERSERKER_ROOT", UpgradeEvent::TurnStart) => {
-            let (amt, thr) = (
-                ctx.health_template(1).unwrap_or(0),
-                ctx.health_template(2).unwrap_or(0),
-            );
+            let (amt, thr) = (ctx.hp_t(1), ctx.hp_t(2));
             let ts: Vec<_> = ctx
                 .living_champions()
-                .filter(|&i| ctx.unit(i).health() <= thr)
+                .filter(|&i| ctx.unit(i).health <= thr)
                 .collect();
-            if ts.is_empty() {
-                return false;
-            }
             let own = ts.contains(&ctx.owner);
-            for i in ts {
-                ctx.heal(i, amt);
+            ctx.heal_each(ts, amt) && {
+                if own && ctx.scroll_slots_free() != 0 {
+                    ctx.b.upgrade_scroll_levels.push(3);
+                }
+                true
             }
-            if own && ctx.scroll_slots_free() != 0 {
-                ctx.gain_random_scroll(3);
-            }
-            true
         }
         ("DRAFTING_KIT", UpgradeEvent::TurnStart) => {
-            ctx.turn() == 2
-                && !ctx.units()[ENEMY..]
+            ctx.b.turn == 2
+                && !ctx.b.units[ENEMY..]
                     .iter()
-                    .any(|u| u.health() == 0 && u.job().is_astral())
+                    .any(|u| u.health == 0 && u.job.is_astral())
                 && ctx.gain_scroll_if_room("SPELL_AGGREGATE")
         }
         ("TRAVELERS_LOG", UpgradeEvent::TurnStart) => {
-            if ctx.units()[ENEMY..]
+            if ctx.b.units[ENEMY..]
                 .iter()
-                .any(|u| u.health() == 0 && u.job().is_astral())
+                .any(|u| u.health == 0 && u.job.is_astral())
             {
                 ctx.set_scratch(1);
             }
             false
         }
-        ("REVISION", UpgradeEvent::TurnStart) if ctx.turn() == 1 && ctx.has_any_scroll() => {
+        ("REVISION", UpgradeEvent::TurnStart)
+            if ctx.b.turn == 1 && ctx.b.scroll_inventory.iter().any(Option::is_some) =>
+        {
             let (mut lo, mut cands) = (u16::MAX, Vec::new());
-            for (slot, id) in ctx.battle().scroll_inventory.iter().enumerate() {
+            for (slot, id) in ctx.b.scroll_inventory.iter().enumerate() {
                 let Some(id) = id else { continue };
-                if !ctx.battle().can_cast_scroll(id) {
+                if !ctx.b.can_cast_scroll(id) {
                     continue;
                 }
-                let pw = ctx.spell_power(id);
+                let pw = camp::scroll_power_static(id);
                 if pw < lo {
                     lo = pw;
                     cands.clear();
@@ -156,48 +148,46 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                     cands.push(slot);
                 }
             }
-            ctx.random_of(&cands)
-                .is_some_and(|s| ctx.cast_party_scroll(s))
+            ctx.random_of(&cands).is_some_and(|s| {
+                ctx.b.scroll_cast_requests.push(s);
+                true
+            })
         }
         ("BATTLE_BOOTS", UpgradeEvent::TurnStart) => {
-            if (ctx.turn() > 1 && ctx.has_any_scroll()) || ctx.scroll_slots_free() == 0 {
+            let has_sc = ctx.b.scroll_inventory.iter().any(Option::is_some);
+            if (ctx.b.turn > 1 && has_sc) || ctx.scroll_slots_free() == 0 {
                 return false;
             }
-            ctx.battle_mut().on_scroll_gained("SPELL_RUSH");
-            ctx.battle_mut().cast_scroll("SPELL_RUSH");
+            ctx.b.on_scroll_gained("SPELL_RUSH");
+            ctx.b.cast_scroll("SPELL_RUSH");
             true
         }
-        ("DIPLOMACY", UpgradeEvent::TurnEnd) => {
-            if ctx.scroll_slots_free() == 0
-                || !ctx.living_champions().all(|i| ctx.unit(i).has_protect())
-            {
-                return false;
-            }
-            ctx.gain_random_scroll(3);
+        ("DIPLOMACY", UpgradeEvent::TurnEnd)
+            if ctx.scroll_slots_free() != 0
+                && ctx.living_champions().all(|i| ctx.unit(i).protect) =>
+        {
+            ctx.b.upgrade_scroll_levels.push(3);
             true
         }
         ("ACROBATICS", UpgradeEvent::SkillExecution { actor, moved, .. })
             if *actor == ctx.owner =>
         {
-            let amt = ctx.health_template(1).unwrap_or(0);
+            let amt = ctx.hp_t(1);
             let ts: Vec<_> = moved
                 .iter()
                 .copied()
-                .filter(|&i| {
-                    i >= ENEMY && ctx.unit(i).health() != 0 && !ctx.unit(i).job().is_minion()
-                })
+                .filter(|&i| i >= ENEMY && ctx.unit(i).health != 0 && !ctx.unit(i).job.is_minion())
                 .collect();
-            if ts.is_empty() {
-                return false;
+            !ts.is_empty() && {
+                for i in ts {
+                    ctx.b.upgrade_steal_health(i, amt, ctx.owner);
+                }
+                true
             }
-            for i in ts {
-                ctx.steal_health(i, amt);
-            }
-            true
         }
         ("ADRENALINE", UpgradeEvent::SkillExecution { actor, .. })
             if *actor == ctx.owner
-                && ctx.unit(ctx.owner).health() <= ctx.health_template(1).unwrap_or(0)
+                && ctx.unit(ctx.owner).health <= ctx.hp_t(1)
                 && ctx.once_this_turn(0) =>
         {
             ctx.allow_move_again(ctx.owner)
@@ -205,10 +195,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ("BATON_PASS", UpgradeEvent::SkillExecution { actor, .. }) if *actor == ctx.owner => {
             let (m, v) = ctx.mod_or(1, Modifier::Haste);
             let ts: Vec<_> = ctx.living_champions().filter(|&i| i != ctx.owner).collect();
-            for &i in &ts {
-                ctx.add_modifier(i, m, v);
-            }
-            !ts.is_empty()
+            ctx.mod_each(ts, m, v)
         }
         (
             "FIST_WRAPS",
@@ -219,11 +206,10 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             },
         ) if *actor == ctx.owner && *destroyed_obstacles != 0 => {
             let v = ctx.res_val(1, 0);
-            if v == 0 {
-                return false;
+            v != 0 && {
+                ctx.add_modifier(ctx.owner, Modifier::SpeedUp, v);
+                true
             }
-            ctx.add_modifier(ctx.owner, Modifier::SpeedUp, v);
-            true
         }
         (
             "CALISTHENICS",
@@ -235,15 +221,14 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             },
         ) if *actor == ctx.owner && b.upgrade == Some("CALISTHENICS") && *astral_deaths > 0 => {
             let v = ctx.res_val(1, 0);
-            if v == 0 {
-                return false;
+            v != 0 && {
+                ctx.add_modifier(
+                    ctx.owner,
+                    Modifier::SpeedUp,
+                    v * i16::try_from(*astral_deaths).unwrap_or(1),
+                );
+                true
             }
-            ctx.add_modifier(
-                ctx.owner,
-                Modifier::SpeedUp,
-                v * i16::try_from(*astral_deaths).unwrap_or(1),
-            );
-            true
         }
         (
             "SPHERECRAFT",
@@ -254,15 +239,14 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             },
         ) if *astral_deaths > 0 => {
             let v = ctx.res_val(1, 0);
-            if v == 0 {
-                return false;
+            v != 0 && {
+                ctx.add_modifier(
+                    ctx.owner,
+                    Modifier::SpeedUp,
+                    v * i16::try_from(*astral_deaths).unwrap_or(1),
+                );
+                true
             }
-            ctx.add_modifier(
-                ctx.owner,
-                Modifier::SpeedUp,
-                v * i16::try_from(*astral_deaths).unwrap_or(1),
-            );
-            true
         }
         (
             "SCRAPPY",
@@ -272,13 +256,13 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) if *actor == ctx.owner && *astral_deaths > 0 && ctx.scroll_slots_free() != 0 => {
-            let lv = if ctx.unit(ctx.owner).health() <= ctx.health_template(1).unwrap_or(0) {
+            let lv = if ctx.unit(ctx.owner).health <= ctx.hp_t(1) {
                 3
             } else {
                 1
             };
             for _ in 0..*astral_deaths {
-                ctx.gain_random_scroll(lv);
+                ctx.b.upgrade_scroll_levels.push(lv);
             }
             true
         }
@@ -292,16 +276,15 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ) if *actor == ctx.owner => (0..*astral_deaths).fold(false, |g, _| {
             g | ctx.gain_scroll_if_room("SPELL_EARTHQUAKE")
         }),
-        ("SILVER_COMPASS", UpgradeEvent::SkillExecution { actor, .. }) if *actor != ctx.owner => {
-            if !ctx.once_this_turn(0)
-                || ctx.unit(ctx.owner).health() == 0
-                || ctx.unit(*actor).health() == 0
-            {
-                return false;
-            }
-            let (ot, at) = (ctx.unit(ctx.owner).tile(), ctx.unit(*actor).tile());
-            ctx.unit_mut(ctx.owner).tile = at;
-            ctx.unit_mut(*actor).tile = ot;
+        ("SILVER_COMPASS", UpgradeEvent::SkillExecution { actor, .. })
+            if *actor != ctx.owner
+                && ctx.once_this_turn(0)
+                && ctx.unit(ctx.owner).health != 0
+                && ctx.unit(*actor).health != 0 =>
+        {
+            let (ot, at) = (ctx.unit(ctx.owner).tile, ctx.unit(*actor).tile);
+            ctx.b.units[ctx.owner].tile = at;
+            ctx.b.units[*actor].tile = ot;
             let (m, v) = ctx.mod_or(1, Modifier::Haste);
             ctx.add_modifier(ctx.owner, m, v);
             true
@@ -309,7 +292,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ("REALM_MAP", UpgradeEvent::SpellCast { damaged, .. }) => {
             damaged
                 .iter()
-                .filter(|&&i| ctx.unit(i).health() == 0 && ctx.unit(i).job().is_minion())
+                .filter(|&&i| ctx.unit(i).health == 0 && ctx.unit(i).job.is_minion())
                 .count()
                 >= 2
                 && realm_map_mod(ctx)
@@ -317,7 +300,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ("REALM_MAP", UpgradeEvent::MinionActionAggregate { deaths, .. }) => {
             deaths
                 .iter()
-                .filter(|&&i| i < ctx.units().len() && ctx.unit(i).job().is_minion())
+                .filter(|&&i| i < ctx.b.units.len() && ctx.unit(i).job.is_minion())
                 .count()
                 >= 2
                 && realm_map_mod(ctx)
@@ -325,31 +308,31 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ("WEATHERVANE", UpgradeEvent::SpellCast { .. })
             if ctx.scroll_slots_free() >= SCROLL_SLOTS - 1 && ctx.once_this_turn(0) =>
         {
-            ctx.gain_random_scroll(1);
+            ctx.b.upgrade_scroll_levels.push(1);
             true
         }
-        ("ABACUS", UpgradeEvent::SpellGain { .. }) => {
-            let (m, v) = ctx.mod_or(1, Modifier::Haste);
-            ctx.add_modifier(ctx.owner, m, v);
-            true
-        }
-        ("SKEPTICISM", UpgradeEvent::SpellGain { .. }) => {
-            let (m, v) = ctx.mod_or(1, Modifier::Revenge);
+        ("ABACUS" | "SKEPTICISM", UpgradeEvent::SpellGain { .. }) => {
+            let def = if ctx.id == "ABACUS" {
+                Modifier::Haste
+            } else {
+                Modifier::Revenge
+            };
+            let (m, v) = ctx.mod_or(1, def);
             ctx.add_modifier(ctx.owner, m, v);
             true
         }
         ("KINETICS", UpgradeEvent::SpellGain { spell }) => {
-            let pw = ctx.spell_power(spell);
+            let pw = camp::scroll_power_static(spell);
             if pw == 0 {
                 return false;
             }
-            let orig = usize::from(ctx.unit(ctx.owner).tile());
+            let orig = usize::from(ctx.unit(ctx.owner).tile);
             let (mut best, mut near) = (u8::MAX, Vec::new());
-            for i in ENEMY..ctx.units().len() {
-                if ctx.unit(i).health() == 0 {
+            for i in ENEMY..ctx.b.units.len() {
+                if ctx.unit(i).health == 0 {
                     continue;
                 }
-                let d = ctx.battle().board().distance[orig][usize::from(ctx.unit(i).tile())];
+                let d = ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)];
                 if d < best {
                     best = d;
                     near.clear();
@@ -361,46 +344,43 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             ctx.random_of(&near).is_some_and(|t| ctx.damage(t, pw) != 0)
         }
         ("WINDUP_GEARBOX", UpgradeEvent::SpellGain { .. }) => {
-            let amt = (i32::from(ctx.damage_template(1).unwrap_or(0))
-                + i32::try_from(ctx.turn().saturating_sub(1)).unwrap_or(0)
-                    * i32::from(ctx.damage_template(2).unwrap_or(0)))
+            let amt = (i32::from(ctx.dmg_t(1))
+                + i32::try_from(ctx.b.turn.saturating_sub(1)).unwrap_or(0)
+                    * i32::from(ctx.dmg_t(2)))
             .clamp(0, i32::from(u16::MAX)) as u16;
             let ts: Vec<_> = ctx.living_astrals().into_iter().map(|i| (i, amt)).collect();
             !ts.is_empty() && (ctx.damage_event(ts, false) != 0 || amt != 0)
         }
         ("APOTROPAIC_WARD", UpgradeEvent::Death { unit, .. }) => {
             let u = ctx.unit(*unit);
-            u.job() == Job::SoulMinion
-                && u.max_health() >= ctx.health_template(1).unwrap_or(0)
+            u.job == Job::SoulMinion
+                && u.max_health >= ctx.hp_t(1)
                 && ctx.gain_scroll_if_room("SPELL_SQUARE")
         }
-        ("DODGE", UpgradeEvent::Death { unit, .. }) if ctx.unit(*unit).job().is_astral() => {
+        ("DODGE", UpgradeEvent::Death { unit, .. }) if ctx.unit(*unit).job.is_astral() => {
             let (m, v) = ctx.mod_or(1, Modifier::Protect);
             let ts: Vec<_> = ctx
                 .living_champions()
-                .filter(|&i| ctx.unit(i).haste() != 0)
+                .filter(|&i| ctx.unit(i).haste != 0)
                 .collect();
-            for &i in &ts {
-                ctx.add_modifier(i, m, v);
-            }
-            !ts.is_empty()
+            ctx.mod_each(ts, m, v)
         }
         ("JADE_TOMAHAWK", UpgradeEvent::Death { unit, cause, .. })
-            if ctx.unit(*unit).job().is_astral()
+            if ctx.unit(*unit).job.is_astral()
                 && *cause != DamageSource::Other
-                && ctx.unit(ctx.owner).used()
+                && ctx.unit(ctx.owner).used
                 && ctx.once_this_turn(0) =>
         {
             ctx.allow_move_again(ctx.owner)
         }
         ("TRAVELERS_LOG", UpgradeEvent::Death { unit, cause, .. })
-            if ctx.unit(*unit).job().is_astral() && ctx.scratch() == 0 =>
+            if ctx.unit(*unit).job.is_astral() && ctx.scratch() == 0 =>
         {
             ctx.set_scratch(1);
             let free =
                 ctx.scroll_slots_free() + usize::from(matches!(cause, DamageSource::Scroll(_)));
             for _ in 0..free {
-                ctx.gain_random_scroll(1);
+                ctx.b.upgrade_scroll_levels.push(1);
             }
             free != 0
         }
@@ -412,7 +392,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 value,
                 ..
             },
-        ) if *unit == ctx.owner && *value > 0 && ctx.unit(*unit).has_fatigue() => {
+        ) if *unit == ctx.owner && *value > 0 && ctx.unit(*unit).fatigue => {
             ctx.add_modifier(ctx.owner, Modifier::Fatigue, -1);
             true
         }
@@ -431,7 +411,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
 }
 
 pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    if ctx.id() == "CONSTITUTION"
+    if ctx.id == "CONSTITUTION"
         && let UpgradeEvent::Damage {
             target,
             cause: DamageSource::Modifier,
@@ -440,7 +420,7 @@ pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: 
         && *target < PARTY_SIZE
         && *amount > 0
     {
-        *amount = ctx.damage_template(1).unwrap_or(1);
+        *amount = ctx.dmg_or(1, 1);
     }
     false
 }
@@ -448,10 +428,8 @@ pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: 
 pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
     match ctx.upgrade {
         Some("CALISTHENICS") => {
-            for d in ctx.damage.iter_mut() {
-                if *d != 0 {
-                    *d = d.saturating_add(1);
-                }
+            for d in ctx.damage.iter_mut().filter(|d| **d != 0) {
+                *d = d.saturating_add(1);
             }
         }
         Some("ENLIGHTENMENT") => {
@@ -459,11 +437,9 @@ pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
             if targets == 0 {
                 return;
             }
-            let buffs = unique_buff_count(&ctx.battle.units()[ctx.actor]);
-            for d in ctx.damage.iter_mut() {
-                if *d == 1 + targets {
-                    *d = 1 + 2 * buffs;
-                }
+            let buffs = unique_buff_count(&ctx.battle.units[ctx.actor]);
+            for d in ctx.damage.iter_mut().filter(|d| **d == 1 + targets) {
+                *d = 1 + 2 * buffs;
             }
         }
         _ => {}
@@ -479,8 +455,8 @@ mod tests {
 
     const FIXTURE: &str =
         include_str!("../../../tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl");
-    fn rec(case: &str, v: &str) -> Value {
-        find_record(FIXTURE, case, v)
+    fn rec(c: &str, v: &str) -> Value {
+        find_record(FIXTURE, c, v)
     }
     fn build(r: &Value) -> (LegendBattle, LegendParty) {
         build_deferred(r, true, false)
@@ -492,7 +468,7 @@ mod tests {
             let mut ch: Vec<Value> = (0..PARTY_SIZE)
                 .map(|i| {
                     let u = b.units()[i];
-                    json!([u.job_id(), u.health(), u.max_health()])
+                    json!([u.job_id(), u.health, u.max_health])
                 })
                 .collect();
             ch.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
@@ -649,7 +625,7 @@ mod tests {
                 b.units()
                     .iter()
                     .find(|u| u.job_id() == "THE_SOUL")
-                    .is_some_and(|u| u.max_health() >= 4)
+                    .is_some_and(|u| u.max_health >= 4)
             );
         }
         let r = rec("revision", "equipped");
@@ -659,7 +635,7 @@ mod tests {
         for slot in reqs {
             let id = p.take_scroll_slot(slot).unwrap();
             b.cast_scroll(id);
-            let lv = match super::super::camp::scroll_power_static(id) {
+            let lv = match camp::scroll_power_static(id) {
                 1 => 3,
                 3 => 5,
                 o => o,
@@ -675,7 +651,7 @@ mod tests {
             p.scrolls()
                 .iter()
                 .flatten()
-                .filter(|&&id| super::super::camp::scroll_power_static(id) == 3)
+                .filter(|&&id| camp::scroll_power_static(id) == 3)
                 .count(),
             2
         );
@@ -686,9 +662,11 @@ mod tests {
                 .is_empty()
         );
         let r = rec("fist-wraps", "control-illegal");
-        let (b, _) = build(
-            &json!({"case": r["case"], "variant": r["variant"], "seed": r["seed"], "region": r["region"], "encounter": r["encounter"], "roster": r["roster"], "leader": r["leader"], "equip": [], "presets": [], "enemy_count": 3}),
-        );
+        let (b, _) = build(&json!({
+            "case": r["case"], "variant": r["variant"], "seed": r["seed"], "region": r["region"],
+            "encounter": r["encounter"], "roster": r["roster"], "leader": r["leader"],
+            "equip": [], "presets": [], "enemy_count": 3
+        }));
         assert!(!b.legal_actions().contains(74));
         for (id, sp) in [
             ("APOTROPAIC_WARD", "SPELL_SQUARE"),
