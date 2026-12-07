@@ -765,17 +765,6 @@ pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: 
 // Skill replacements
 // ---------------------------------------------------------------------------
 
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    // Both replacements extend their base `Skill_Gladiator`/`Skill_Architect`
-    // targeting, so the movement mask is unchanged.
-    tiles
-}
-
 /// `Skill_GladiatorCalisthenics.gd` is `super(target) + damage_template_1` for
 /// every impacted target (the `.tres` carries `damage_template_1 = 1`).
 ///

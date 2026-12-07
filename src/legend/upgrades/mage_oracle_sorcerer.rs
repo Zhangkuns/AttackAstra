@@ -1058,16 +1058,6 @@ fn static_discharge(ctx: &mut UpgradeCtx<'_>, target: usize, amount: u16, pierci
 // Replacement basic skills
 // ---------------------------------------------------------------------------
 
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    // Both replacements extend their base `Skill_*` movement targeting.
-    tiles
-}
-
 /// `SKILL_ORACLE_SKILL_PROPHECY` (`oracle_skill_prophecy.tres`): damage 2 in
 /// single-target directions and 3 in directions with more than one target (the
 /// base `SKILL_ORACLE_SKILL` is 3/2), doubled when only one direction has a
@@ -1129,7 +1119,7 @@ fn nimbus(ctx: &mut BasicDamageCtx<'_>) {
     let entries = ctx.battle.upgrade_set().entries();
     let Some(slot) = entries
         .iter()
-        .position(|entry| entry.owner == ctx.actor && entry.id == "NIMBUS")
+        .position(|entry| usize::from(entry.owner) == ctx.actor && entry.id() == "NIMBUS")
     else {
         return;
     };

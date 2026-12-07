@@ -250,7 +250,7 @@ fn obsidian_bonus(ctx: &UpgradeCtx<'_>, unit: usize) -> u16 {
         .upgrade_set()
         .entries()
         .iter()
-        .any(|entry| entry.id == "OBSIDIAN");
+        .any(|entry| entry.id() == "OBSIDIAN");
     if !equipped {
         return 0;
     }
@@ -950,15 +950,6 @@ pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: 
 // ---------------------------------------------------------------------------
 // Replacement basic skills (none in this batch)
 // ---------------------------------------------------------------------------
-
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    tiles
-}
 
 pub(super) fn adjust_basic_damage(_ctx: &mut BasicDamageCtx<'_>) {}
 

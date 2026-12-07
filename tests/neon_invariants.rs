@@ -621,6 +621,15 @@ fn profile_canonical_campaign_breakdown() {
     let mut obs = [0i16; LEGEND_FULL_OBS];
     let mut legal_buf = Vec::with_capacity(128);
 
+    // Warm up OnceLock static catalogs before timing.
+    {
+        let mut game = LegendCampaign::full_unlock(seed);
+        for a in draft {
+            game.step(a).unwrap();
+        }
+        game.write_full_observation(&mut obs);
+    }
+
     for _ in 0..iters {
         let t0 = Instant::now();
         let mut game = LegendCampaign::full_unlock(seed);

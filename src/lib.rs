@@ -63,6 +63,9 @@ pub struct Board {
     distance: [[u8; TILE_COUNT]; TILE_COUNT],
     paths: [[Path; TILE_COUNT]; TILE_COUNT],
     legal: [[u32; TILE_COUNT]; 3],
+    reach_within: [[u32; MAX_MOVE_RANGE + 1]; TILE_COUNT],
+    unblocked_reach_within: [[u32; MAX_MOVE_RANGE + 1]; TILE_COUNT],
+    base_obs: [i16; TILE_COUNT * 7],
     initial_pos: [u8; UNIT_COUNT],
     pub max_hp: [u8; UNIT_COUNT],
     pub move_range: [u8; UNIT_COUNT],
@@ -159,16 +162,45 @@ impl Board {
             })
         });
         let move_range = std::array::from_fn(|i| raw.units[i].3);
-        let legal = std::array::from_fn(|actor| {
-            std::array::from_fn(|i| {
-                (0..TILE_COUNT).fold(0, |b, j| {
-                    let len = paths[i][j].len;
-                    b | (u32::from(i != j && len != 0 && len <= move_range[actor]) << j)
+        let reach_within = std::array::from_fn(|from| {
+            std::array::from_fn(|range| {
+                (0..TILE_COUNT).fold(0u32, |b, to| {
+                    let len = paths[from][to].len as usize;
+                    b | (u32::from(from != to && len != 0 && len <= range) << to)
                 })
             })
         });
+        let unblocked_reach_within = std::array::from_fn(|from| {
+            let mut masks = [0u32; MAX_MOVE_RANGE + 1];
+            let mut reached = 1u32 << from;
+            let mut frontier = reached;
+            for mask in masks.iter_mut().skip(1) {
+                let mut next = 0u32;
+                let mut f = frontier;
+                while f != 0 {
+                    let t = f.trailing_zeros() as usize;
+                    f &= f - 1;
+                    next |= neighbors[t];
+                }
+                frontier = next & !reached;
+                reached |= frontier;
+                *mask = reached & !(1u32 << from);
+            }
+            masks
+        });
+        let legal = std::array::from_fn(|actor| {
+            let range = usize::from(move_range[actor]);
+            std::array::from_fn(|i| reach_within[i][range])
+        });
         for (i, job) in JOBS[..3].iter().enumerate() {
             assert_eq!(&raw.units[i].0, job);
+        }
+        let mut base_obs = [0i16; TILE_COUNT * 7];
+        for (tile, [x, y]) in coords.iter().copied().enumerate() {
+            let start = tile * 7;
+            base_obs[start] = i16::from(x);
+            base_obs[start + 1] = i16::from(y);
+            base_obs[start + 2] = ((blocked >> tile) & 1) as i16;
         }
         Board {
             coords,
@@ -180,6 +212,9 @@ impl Board {
             distance,
             paths,
             legal,
+            reach_within,
+            unblocked_reach_within,
+            base_obs,
             initial_pos: std::array::from_fn(|i| index(raw.units[i].1) as u8),
             max_hp: std::array::from_fn(|i| raw.units[i].2),
             move_range,

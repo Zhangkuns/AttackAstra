@@ -71,17 +71,6 @@ pub(super) fn intercept(
     false
 }
 
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    // Speaker of the Flame keeps the Acolyte base targeting: the movement
-    // tiles are unchanged and only the impacted-unit list grows.
-    tiles
-}
-
 /// `Skill_AcolyteSpeakerOfTheFlame.gd` extends `Skill_Acolyte` and appends the
 /// actor to `impacted_units`. `Skill_Acolyte` is the base mage line: players
 /// take `damage_template_2`, enemies take `damage_template_1 +

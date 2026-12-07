@@ -2,7 +2,7 @@ use super::passives::PassiveDamage;
 use super::{Job, LegendBattle, LegendParty, Outcome, PARTY_SIZE};
 use crate::MAX_MOVE_RANGE;
 use crate::legend::LEGEND_CAST_SUMMON;
-use crate::legend::camp::{legend_champions, summon_code};
+use crate::legend::camp::summon_code;
 use crate::legend::campaign::{SUMMON_SLOTS, SUMMON_SLOTS_PER_CHAMPION};
 use crate::rng::Pcg32;
 use crate::{BitIndexes, LegalActions, StepError, TILE_COUNT};
@@ -181,6 +181,7 @@ pub(super) struct BattleSummons {
     used_since_reflection: u16,
     used_this_turn: u16,
     last_skill: Option<ShiftSkill>,
+    last_skill_code: i16,
 }
 
 impl BattleSummons {
@@ -215,6 +216,10 @@ impl BattleSummons {
 
     pub(super) fn record_skill(&mut self, skill: ShiftSkill) {
         self.last_skill = Some(skill);
+        self.last_skill_code = match skill {
+            ShiftSkill::Basic(basic) => basic.job.champion_code(),
+            other => -summon_code(other.summon_id().expect("summon ID")),
+        };
     }
 
     pub(in crate::legend) fn skill_ids(&self, owner: usize) -> Vec<&'static str> {
@@ -452,66 +457,76 @@ impl LegendBattle {
         }
     }
 
+    #[inline(always)]
     pub(in crate::legend) fn previous_skill_code(&self) -> i16 {
-        match self.summons.last_skill {
-            None => 0,
-            Some(ShiftSkill::Basic(basic)) => {
-                1 + legend_champions()
-                    .iter()
-                    .position(|champion| champion.id == basic.job.id())
-                    .expect("basic skill owner") as i16
+        self.summons.last_skill_code
+    }
+
+    #[inline(always)]
+    pub(in crate::legend) fn summon_spent(&self, slot: usize) -> bool {
+        self.summons.spent & (1 << slot) != 0
+    }
+
+    #[inline]
+    fn summon_slot_tiles(&self, slot: usize, basic: LegalActions) -> u32 {
+        let Some(skill) = self.summons.equipped[slot] else {
+            return 0;
+        };
+        let actor = slot / SUMMON_SLOTS_PER_CHAMPION;
+        let unit = self.units[actor];
+        if self.outcome != Outcome::Ongoing
+            || unit.health == 0
+            || unit.used
+            || self.summon_spent(slot)
+        {
+            return 0;
+        }
+        match self.summons.effective_skill(skill) {
+            skill if skill.swaps_on_teleport() => self.occupancy() & !(1 << unit.tile),
+            skill if skill.teleports_to_empty() => {
+                ((1 << TILE_COUNT) - 1) & !(self.occupancy() | self.blocked)
             }
-            Some(skill) => -summon_code(skill.summon_id().expect("summon ID")),
+            skill if skill.crosses_obstacles() => {
+                let from = usize::from(unit.tile);
+                let range = self.champion_move_range(actor);
+                self.board.unblocked_reach_within[from][usize::from(range)]
+            }
+            _ => ((basic.0 >> (1 + TILE_COUNT * actor)) as u32) & ((1 << TILE_COUNT) - 1),
         }
     }
 
-    pub(in crate::legend) fn summon_spent(&self, slot: usize) -> bool {
-        self.summons.spent & (1 << slot) != 0
+    #[inline]
+    pub(in crate::legend) fn summon_action_masks(
+        &self,
+        basic: LegalActions,
+    ) -> ([u32; SUMMON_SLOTS], u16) {
+        let mut tiles = [0u32; SUMMON_SLOTS];
+        let mut active = 0u16;
+        if self.outcome != Outcome::Ongoing {
+            return (tiles, 0);
+        }
+        for (slot, dst) in tiles.iter_mut().enumerate() {
+            if self.summons.equipped[slot].is_none() || self.summon_spent(slot) {
+                continue;
+            }
+            let mask = self.summon_slot_tiles(slot, basic);
+            if mask != 0 {
+                *dst = mask;
+                active |= 1 << slot;
+            }
+        }
+        (tiles, active)
     }
 
     pub(in crate::legend) fn summon_actions(
         &self,
         basic: LegalActions,
     ) -> impl Iterator<Item = u16> + '_ {
-        self.summons
-            .equipped
-            .iter()
-            .enumerate()
-            .flat_map(move |(slot, skill)| {
-                let actor = slot / SUMMON_SLOTS_PER_CHAMPION;
-                let unit = self.units[actor];
-                let tiles = if self.outcome != Outcome::Ongoing
-                    || unit.health == 0
-                    || unit.used
-                    || self.summon_spent(slot)
-                {
-                    0
-                } else {
-                    match skill.map(|skill| self.summons.effective_skill(skill)) {
-                        None => 0,
-                        Some(skill) if skill.swaps_on_teleport() => {
-                            self.occupancy() & !(1 << unit.tile)
-                        }
-                        Some(skill) if skill.teleports_to_empty() => {
-                            ((1 << TILE_COUNT) - 1) & !(self.occupancy() | self.blocked)
-                        }
-                        Some(skill) if skill.crosses_obstacles() => {
-                            let from = usize::from(unit.tile);
-                            let range = self.champion_move_range(actor);
-                            (0..TILE_COUNT)
-                                .filter(|&tile| {
-                                    tile != from && self.board.distance[from][tile] <= range
-                                })
-                                .fold(0, |mask, tile| mask | (1 << tile))
-                        }
-                        Some(_) => {
-                            ((basic.0 >> (1 + TILE_COUNT * actor)) as u32) & ((1 << TILE_COUNT) - 1)
-                        }
-                    }
-                };
-                BitIndexes(tiles)
-                    .map(move |tile| LEGEND_CAST_SUMMON + (slot * TILE_COUNT + tile) as u16)
-            })
+        let (tiles, active) = self.summon_action_masks(basic);
+        BitIndexes(u32::from(active)).flat_map(move |slot| {
+            BitIndexes(tiles[slot])
+                .map(move |tile| LEGEND_CAST_SUMMON + (slot * TILE_COUNT + tile) as u16)
+        })
     }
 
     #[cfg(test)]
@@ -524,22 +539,29 @@ impl LegendBattle {
         action: u16,
         party: Option<&mut LegendParty>,
     ) -> Result<(), StepError> {
-        if !self
-            .summon_actions(self.legal_actions())
-            .any(|legal| legal == action)
-        {
+        if action < LEGEND_CAST_SUMMON {
             return Err(StepError::IllegalAction(action));
         }
         let offset = usize::from(action - LEGEND_CAST_SUMMON);
         let slot = offset / TILE_COUNT;
+        let dest = offset % TILE_COUNT;
+        if slot >= SUMMON_SLOTS {
+            return Err(StepError::IllegalAction(action));
+        }
+        let actor = slot / SUMMON_SLOTS_PER_CHAMPION;
+        let basic_tiles = if self.outcome == Outcome::Ongoing
+            && self.units[actor].health != 0
+            && !self.units[actor].used
+        {
+            u128::from(self.movement_tiles(actor)) << (1 + TILE_COUNT * actor)
+        } else {
+            0
+        };
+        if (self.summon_slot_tiles(slot, LegalActions(basic_tiles)) & (1u32 << dest)) == 0 {
+            return Err(StepError::IllegalAction(action));
+        }
         let skill = self.summons.equipped[slot].expect("legal summon");
-        self.use_skill(
-            slot / SUMMON_SLOTS_PER_CHAMPION,
-            offset % TILE_COUNT,
-            skill,
-            Some(slot),
-            party,
-        );
+        self.use_skill(actor, dest, skill, Some(slot), party);
         Ok(())
     }
 }

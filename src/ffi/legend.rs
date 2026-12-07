@@ -30,90 +30,59 @@ unsafe extern "C" fn astrals_v1_legend_create(
     unsafe { create(seeds, count, workers, LEGEND_OBS) }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn astrals_v2_legend_layout() -> u64 {
-    (2 << 48)
-        | ((LEGEND_V2_OBS as u64) << 32)
-        | ((u64::from(LEGEND_CAST_SUMMON)) << 16)
-        | RESULT as u64
+macro_rules! legend_abi_v64 {
+    ($layout:ident, $create:ident, $ver:expr, $obs:expr, $act:expr) => {
+        #[unsafe(no_mangle)]
+        extern "C" fn $layout() -> u64 {
+            (($ver as u64) << 48) | (($obs as u64) << 32) | (($act as u64) << 16) | RESULT as u64
+        }
+
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn $create(
+            seeds: *const u64,
+            count: usize,
+            workers: usize,
+        ) -> *mut LegendHandle {
+            unsafe { create(seeds, count, workers, $obs) }
+        }
+    };
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v2_legend_create(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut LegendHandle {
-    unsafe { create(seeds, count, workers, LEGEND_V2_OBS) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn astrals_v3_legend_layout() -> u64 {
-    (3 << 48)
-        | ((LEGEND_V3_OBS as u64) << 32)
-        | ((u64::from(LEGEND_CAST_SUMMON)) << 16)
-        | RESULT as u64
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v3_legend_create(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut LegendHandle {
-    unsafe { create(seeds, count, workers, LEGEND_V3_OBS) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn astrals_v4_legend_layout() -> u64 {
-    (4 << 48)
-        | ((LEGEND_V4_OBS as u64) << 32)
-        | ((LEGEND_FULL_ACTIONS as u64) << 16)
-        | RESULT as u64
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v4_legend_create(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut LegendHandle {
-    unsafe { create(seeds, count, workers, LEGEND_V4_OBS) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn astrals_v5_legend_layout() -> u64 {
-    (5 << 48)
-        | ((LEGEND_V5_OBS as u64) << 32)
-        | ((LEGEND_FULL_ACTIONS as u64) << 16)
-        | RESULT as u64
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v5_legend_create(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut LegendHandle {
-    unsafe { create(seeds, count, workers, LEGEND_V5_OBS) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn astrals_v6_legend_layout() -> u64 {
-    (6 << 48)
-        | ((LEGEND_FULL_OBS as u64) << 32)
-        | ((LEGEND_FULL_ACTIONS as u64) << 16)
-        | RESULT as u64
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn astrals_v6_legend_create(
-    seeds: *const u64,
-    count: usize,
-    workers: usize,
-) -> *mut LegendHandle {
-    unsafe { create(seeds, count, workers, LEGEND_FULL_OBS) }
-}
+legend_abi_v64!(
+    astrals_v2_legend_layout,
+    astrals_v2_legend_create,
+    2,
+    LEGEND_V2_OBS,
+    LEGEND_CAST_SUMMON
+);
+legend_abi_v64!(
+    astrals_v3_legend_layout,
+    astrals_v3_legend_create,
+    3,
+    LEGEND_V3_OBS,
+    LEGEND_CAST_SUMMON
+);
+legend_abi_v64!(
+    astrals_v4_legend_layout,
+    astrals_v4_legend_create,
+    4,
+    LEGEND_V4_OBS,
+    LEGEND_FULL_ACTIONS
+);
+legend_abi_v64!(
+    astrals_v5_legend_layout,
+    astrals_v5_legend_create,
+    5,
+    LEGEND_V5_OBS,
+    LEGEND_FULL_ACTIONS
+);
+legend_abi_v64!(
+    astrals_v6_legend_layout,
+    astrals_v6_legend_create,
+    6,
+    LEGEND_FULL_OBS,
+    LEGEND_FULL_ACTIONS
+);
 
 unsafe fn create(
     seeds: *const u64,
@@ -186,6 +155,7 @@ unsafe extern "C" fn astrals_v1_legend_reset(
 }
 
 impl LegendHandle {
+    #[inline]
     fn widths(&self) -> (usize, usize) {
         let actions = match self.obs_width {
             LEGEND_OBS => ACTIONS,
@@ -193,41 +163,6 @@ impl LegendHandle {
             _ => usize::from(LEGEND_CAST_SUMMON),
         };
         (self.obs_width, actions)
-    }
-}
-
-fn observe(handle: &LegendHandle, obs: &mut [i16], mask: &mut [u8]) {
-    let (obs_width, actions) = handle.widths();
-    for ((env, row), legal) in handle
-        .batch
-        .environments()
-        .iter()
-        .zip(obs.chunks_exact_mut(obs_width))
-        .zip(mask.chunks_exact_mut(actions))
-    {
-        match obs_width {
-            LEGEND_FULL_OBS => {
-                env.write_full_observation(row.try_into().expect("full observation width"));
-            }
-            LEGEND_V5_OBS => {
-                let mut full = [0; LEGEND_FULL_OBS];
-                env.write_full_observation(&mut full);
-                row.copy_from_slice(&full[..LEGEND_V5_OBS]);
-            }
-            LEGEND_V4_OBS => env.write_v4_observation(row),
-            LEGEND_V2_OBS | LEGEND_V3_OBS => {
-                let mut full = [0; LEGEND_V4_OBS];
-                env.write_v4_observation(&mut full);
-                row.copy_from_slice(&full[..obs_width]);
-            }
-            _ => env.write_observation(row),
-        }
-        legal.fill(0);
-        for action in env.legal_actions() {
-            if let Some(bit) = legal.get_mut(usize::from(action)) {
-                *bit = 1;
-            }
-        }
     }
 }
 
@@ -248,7 +183,9 @@ unsafe extern "C" fn astrals_v1_legend_observe(
         let (obs_width, action_count) = handle.widths();
         let obs = unsafe { slice::from_raw_parts_mut(obs, count * obs_width) };
         let mask = unsafe { slice::from_raw_parts_mut(mask, count * action_count) };
-        observe(handle, obs, mask);
+        handle
+            .batch
+            .observe_into(obs, mask, obs_width, action_count);
         0
     })
 }
@@ -280,7 +217,6 @@ unsafe extern "C" fn astrals_v1_legend_step(
         let obs = unsafe { slice::from_raw_parts_mut(obs, count * obs_width) };
         let mask = unsafe { slice::from_raw_parts_mut(mask, count * action_count) };
         for (slot, &action) in handle.actions.iter_mut().zip(actions) {
-            // Out-of-layout casts stay illegal for older ABI callers.
             *slot = decode_action(action).map(|id| {
                 if usize::from(id) < action_count {
                     id
@@ -291,7 +227,14 @@ unsafe extern "C" fn astrals_v1_legend_step(
         }
         if handle
             .batch
-            .step(&handle.actions, &mut handle.results)
+            .step_and_observe(
+                &handle.actions,
+                &mut handle.results,
+                obs,
+                mask,
+                obs_width,
+                action_count,
+            )
             .is_err()
         {
             return -1;
@@ -318,7 +261,6 @@ unsafe extern "C" fn astrals_v1_legend_step(
                 })
             })));
         }
-        observe(handle, obs, mask);
         0
     })
 }

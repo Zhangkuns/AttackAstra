@@ -50,43 +50,54 @@ type SpawnSlots = [Vec<[i16; 2]>; 3];
 struct SpawnCandidates(u16, SpawnSlots);
 
 fn spawn_candidates(scenario: u16) -> &'static SpawnSlots {
-    static CATALOG: OnceLock<Vec<SpawnCandidates>> = OnceLock::new();
-    &CATALOG
-        .get_or_init(|| {
+    static CATALOG: OnceLock<[Option<SpawnSlots>; 64]> = OnceLock::new();
+    let table = CATALOG.get_or_init(|| {
+        let entries: Vec<SpawnCandidates> =
             serde_json::from_str(include_str!("../data/legend-campaign-spawns.json"))
-                .expect("valid embedded Legend spawn candidates")
-        })
-        .iter()
-        .find(|entry| entry.0 == scenario)
+                .expect("valid embedded Legend spawn candidates");
+        let mut table: [Option<SpawnSlots>; 64] = std::array::from_fn(|_| None);
+        for entry in entries {
+            table[usize::from(entry.0)] = Some(entry.1);
+        }
+        table
+    });
+    table[usize::from(scenario)]
+        .as_ref()
         .expect("every Legend scenario has spawn candidates")
-        .1
 }
 
 pub fn legend_board(scenario: u16) -> Option<&'static crate::Board> {
-    if SCENARIO_POOLS[0].contains(&scenario) {
-        return crate::squire_maps()
-            .iter()
-            .find(|map| map.original_index == scenario)
-            .map(|map| &map.board);
-    }
-    #[derive(Deserialize)]
-    struct MapData {
-        index: u16,
-        #[serde(flatten)]
-        board: crate::BoardData,
-    }
-    static MAPS: OnceLock<Vec<(u16, crate::Board)>> = OnceLock::new();
-    MAPS.get_or_init(|| {
-        let data: Vec<MapData> =
-            serde_json::from_str(include_str!("../data/legend-later-maps.json"))
-                .expect("valid embedded Legend maps");
-        data.into_iter()
-            .map(|entry| (entry.index, crate::Board::from_legend_map(entry.board)))
-            .collect()
-    })
-    .iter()
-    .find(|(index, _)| *index == scenario)
-    .map(|(_, board)| board)
+    static BOARDS: OnceLock<[Option<&'static crate::Board>; 64]> = OnceLock::new();
+    let table = BOARDS.get_or_init(|| {
+        #[derive(Deserialize)]
+        struct MapData {
+            index: u16,
+            #[serde(flatten)]
+            board: crate::BoardData,
+        }
+        static LATER_MAPS: OnceLock<Vec<(u16, crate::Board)>> = OnceLock::new();
+        let later = LATER_MAPS.get_or_init(|| {
+            let data: Vec<MapData> =
+                serde_json::from_str(include_str!("../data/legend-later-maps.json"))
+                    .expect("valid embedded Legend maps");
+            data.into_iter()
+                .map(|entry| (entry.index, crate::Board::from_legend_map(entry.board)))
+                .collect()
+        });
+        let mut table = [None; 64];
+        for map in crate::squire_maps() {
+            if usize::from(map.original_index) < table.len() {
+                table[usize::from(map.original_index)] = Some(&map.board);
+            }
+        }
+        for (index, board) in later {
+            if usize::from(*index) < table.len() {
+                table[usize::from(*index)] = Some(board);
+            }
+        }
+        table
+    });
+    table.get(usize::from(scenario)).copied().flatten()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -130,10 +141,14 @@ pub struct LegendSetup {
 impl LegendSetup {
     pub fn from_seed(seed: u64) -> Self {
         let mut world = Pcg32::new(seed);
-        let mut biomes = REGIONAL.to_vec();
+        let mut biomes = REGIONAL;
+        let mut biome_len = biomes.len();
         let regional: [(&str, &str, &str); 3] = std::array::from_fn(|_| {
-            let index = world.bounded(biomes.len() as u32) as usize;
-            biomes.remove(index)
+            let index = world.bounded(biome_len as u32) as usize;
+            let picked = biomes[index];
+            biomes.copy_within(index + 1..biome_len, index);
+            biome_len -= 1;
+            picked
         });
         // Bosses are drawn before maps, including a draw for the last boss.
         let boss_indices = draw_modulo(&mut world, &[0, 1, 2]);
@@ -292,10 +307,15 @@ fn enemy_stats(id: &str) -> (u16, u8, u8) {
 }
 
 fn draw_modulo<T: Copy, const N: usize>(rng: &mut Pcg32, pool: &[T]) -> [T; N] {
-    let mut pool = pool.to_vec();
+    let mut buf = [pool[0]; 16];
+    let mut len = pool.len();
+    buf[..len].copy_from_slice(pool);
     std::array::from_fn(|_| {
-        let index = rng.next() as usize % pool.len();
-        pool.remove(index)
+        let index = rng.next() as usize % len;
+        let picked = buf[index];
+        buf.copy_within(index + 1..len, index);
+        len -= 1;
+        picked
     })
 }
 

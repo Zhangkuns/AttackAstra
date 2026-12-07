@@ -666,7 +666,18 @@ impl LegendBattle {
 
     pub(in crate::legend) fn cast_scroll(&mut self, id: &'static str) -> ScrollRewards {
         self.last_scroll = Some(id);
-        let health_before: Vec<u16> = self.units.iter().map(|unit| unit.health).collect();
+        self.last_scroll_code = super::super::camp::scroll_code(id);
+        let want_spell_cast = self.upgrades.wants(upgrades::EVT_SPELL_CAST);
+        let mut health_before_buf = [0u16; 64];
+        let health_before_len = if want_spell_cast {
+            let n = self.units.len().min(health_before_buf.len());
+            for (dst, u) in health_before_buf[..n].iter_mut().zip(&self.units[..n]) {
+                *dst = u.health;
+            }
+            n
+        } else {
+            0
+        };
         self.damage_cause = super::upgrades::DamageSource::Scroll(id);
         self.upgrade_heal_log.clear();
         let protect_before = self.upgrade_protect_mask();
@@ -1377,30 +1388,35 @@ impl LegendBattle {
         self.emit_engine_modifier_changes(debuffs_before);
         if self.outcome == Outcome::Ongoing {
             self.apply_basilisk_poison();
-            let damaged: Vec<usize> = (0..health_before.len())
-                .filter(|&index| self.units[index].health < health_before[index])
-                .collect();
-            let astral_hits = damaged
-                .iter()
-                .filter(|&&index| self.units[index].job.is_astral())
-                .count() as u16;
-            let empty_scroll_slot = self.scroll_space_available();
-            upgrades::dispatch(
-                self,
-                &upgrades::UpgradeEvent::SpellCast {
-                    spell: id,
-                    power: super::super::camp::scroll_power_static(id),
-                    dealt_damage: impact.dealt_damage,
-                    deaths: impact.direct_deaths as u16,
-                    damaged,
-                    astral_hits,
-                    empty_scroll_slot,
-                },
-            );
-            let heals = std::mem::take(&mut self.upgrade_heal_log);
-            if !heals.is_empty() {
-                upgrades::dispatch(self, &upgrades::UpgradeEvent::HealBatch { heals });
+            if want_spell_cast {
+                let damaged: Vec<usize> = (0..health_before_len)
+                    .filter(|&index| self.units[index].health < health_before_buf[index])
+                    .collect();
+                let astral_hits = damaged
+                    .iter()
+                    .filter(|&&index| self.units[index].job.is_astral())
+                    .count() as u16;
+                let empty_scroll_slot = self.scroll_space_available();
+                upgrades::dispatch(
+                    self,
+                    &upgrades::UpgradeEvent::SpellCast {
+                        spell: id,
+                        power: super::super::camp::scroll_power_static(id),
+                        dealt_damage: impact.dealt_damage,
+                        deaths: impact.direct_deaths as u16,
+                        damaged,
+                        astral_hits,
+                        empty_scroll_slot,
+                    },
+                );
             }
+            if self.upgrades.wants(upgrades::EVT_HEAL_BATCH) && !self.upgrade_heal_log.is_empty() {
+                let heals = std::mem::take(&mut self.upgrade_heal_log);
+                upgrades::dispatch(self, &upgrades::UpgradeEvent::HealBatch { heals });
+            } else {
+                self.upgrade_heal_log.clear();
+            }
+            self.check_outcome();
         }
         ScrollRewards {
             power: reward_power,

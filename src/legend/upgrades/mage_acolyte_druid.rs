@@ -881,18 +881,6 @@ pub(super) fn intercept(
 // Replacement basic skills: POLLINATION
 // ---------------------------------------------------------------------------
 
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    // Skill_Druid_Pollination extends Skill_Druid: the movement mask is
-    // unchanged. Only the impacted champions move from damage to healing, which
-    // `adjust_basic_damage` + the `SkillExecution` heal implement.
-    tiles
-}
-
 /// `Skill_Druid_Pollination.gd::_set_impacts`: player-team impacts are removed
 /// from `impacted_units`, so they take no damage; `_execute_post_damage_logic`
 /// then heals each assisted unit by `health_template_1`.

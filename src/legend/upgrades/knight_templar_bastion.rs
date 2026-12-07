@@ -1013,18 +1013,6 @@ pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: 
 // replacement basic skills
 // ---------------------------------------------------------------------------
 
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    // Flametongue (`Skill_TemplarFlametongue`) and Shieldmaster
-    // (`Skill_BastionShieldmaster`) extend their base `Skill_Templar` /
-    // `Skill_Bastion` targeting: only damage values change.
-    tiles
-}
-
 /// `Skill_TemplarFlametongue.gd` (`_set_impacts`): the replacement skill's
 /// `damage_template_1` is 3 (base `Skill_Templar` uses 2) and its
 /// `damage_template_2` is the movement path length (base uses 3).
@@ -1469,8 +1457,8 @@ mod tests {
                     .upgrade_set()
                     .entries()
                     .iter()
-                    .filter(|entry| entry.owner == champion)
-                    .map(|entry| entry.id)
+                    .filter(|entry| usize::from(entry.owner) == champion)
+                    .map(|entry| entry.id())
                     .collect();
                 actual_upgrades.sort_unstable();
                 assert_eq!(actual_upgrades, expected_upgrades, "{label} {job} upgrades");

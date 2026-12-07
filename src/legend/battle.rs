@@ -1,4 +1,8 @@
-use super::upgrades::{self, BasicSkill, DamageSource, UpgradeEvent, UpgradeMemory, UpgradeSet};
+use super::upgrades::{
+    self, BasicSkill, DamageSource, EVT_HEAL_BATCH, EVT_MINION_AGGREGATE, EVT_MINION_WAVE,
+    EVT_MODIFIER_CHANGE, EVT_SKILL_EXECUTION, MAX_EQUIPPED_UPGRADES, UpgradeEvent, UpgradeMemory,
+    UpgradeSet,
+};
 use super::{LegendParty, LegendSetup, legend_board};
 use crate::{
     BitIndexes, Board, LegalActions, MAX_MOVE_RANGE, Outcome, Path, StepError, TILE_COUNT,
@@ -394,6 +398,7 @@ pub struct LegendBattle {
     minions_killed: u16,
     extra_xp: u32,
     last_scroll: Option<&'static str>,
+    last_scroll_code: i16,
     pending_skill_scrolls: (u16, usize),
     equipped_upgrades: u16,
     outcome: Outcome,
@@ -409,8 +414,8 @@ pub struct LegendBattle {
     /// Scrolls a responder gained during the battle; the campaign layer drains
     /// this after the enclosing cast.
     upgrade_scrolls: Vec<&'static str>,
-    /// Persistent scratch state, one entry per equipped upgrade.
-    upgrade_memory: Vec<UpgradeMemory>,
+    /// Persistent scratch state, one entry per equipped upgrade (inline, zero alloc).
+    upgrade_memory: [UpgradeMemory; MAX_EQUIPPED_UPGRADES],
     /// Mirrored party scroll inventory (kept in sync by the camp layer).
     scroll_inventory: [Option<&'static str>; 4],
     /// Bombard bomb blast bonus from MUNITIONS_CACHE / SHORT_FUSE.
@@ -646,6 +651,7 @@ impl LegendBattle {
             minions_killed: 0,
             extra_xp: 0,
             last_scroll: None,
+            last_scroll_code: 0,
             pending_skill_scrolls: (0, 1),
             equipped_upgrades: 0,
             outcome: Outcome::Ongoing,
@@ -656,7 +662,7 @@ impl LegendBattle {
             upgrades: UpgradeSet::default(),
             upgrade_event_depth: 0,
             upgrade_scrolls: Vec::new(),
-            upgrade_memory: Vec::new(),
+            upgrade_memory: [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES],
             scroll_inventory: [None; 4],
             bomb_damage_bonus: 0,
             damage_cause: DamageSource::Other,
@@ -724,12 +730,12 @@ impl LegendBattle {
         &self.upgrade_memory
     }
 
-    pub(in crate::legend) fn upgrade_memory_mut(&mut self) -> &mut Vec<UpgradeMemory> {
+    pub(in crate::legend) fn upgrade_memory_mut(&mut self) -> &mut [UpgradeMemory] {
         &mut self.upgrade_memory
     }
 
     pub(in crate::legend) fn reset_upgrade_memory(&mut self) {
-        self.upgrade_memory = vec![UpgradeMemory::default(); self.upgrades.entries().len()];
+        self.upgrade_memory = [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES];
     }
 
     pub(in crate::legend) fn scroll_inventory(&self) -> &[Option<&'static str>; 4] {
@@ -884,7 +890,7 @@ impl LegendBattle {
     }
 
     fn engine_debuff_mask(&self) -> [u128; 4] {
-        if self.upgrades.is_empty() {
+        if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return [0; 4];
         }
         let mut masks = [0u128; 4];
@@ -913,7 +919,7 @@ impl LegendBattle {
     /// confuse) as `ModifierChange` events, once per change in the enclosing
     /// phase. `GLEAM` reads these with the original value/source timing.
     fn emit_engine_modifier_changes(&mut self, before: [u128; 4]) {
-        if self.upgrades.is_empty() {
+        if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return;
         }
         let after = self.engine_debuff_mask();
@@ -948,7 +954,7 @@ impl LegendBattle {
     }
 
     fn upgrade_protect_mask(&self) -> u128 {
-        if self.upgrades.is_empty() {
+        if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return 0;
         }
         let mut mask = 0u128;
@@ -962,7 +968,7 @@ impl LegendBattle {
 
     /// Emits Protect gain/remove events for every change between two masks.
     fn emit_protect_changes(&mut self, before: u128) {
-        if self.upgrades.is_empty() {
+        if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return;
         }
         let after = self.upgrade_protect_mask();
@@ -1046,8 +1052,9 @@ impl LegendBattle {
         ]
     }
 
+    #[inline(always)]
     pub(super) fn last_scroll_code(&self) -> i16 {
-        self.last_scroll.map_or(0, super::camp::scroll_code)
+        self.last_scroll_code
     }
 
     pub fn overkill(&self) -> u32 {
@@ -1342,57 +1349,22 @@ impl LegendBattle {
     }
 
     /// Movement tiles for one champion, including `_alter_abilities` pathing
-    /// (`can_path_through_obstacles`) and any replacement-skill targeting.
+    /// (`can_path_through_obstacles`).
+    #[inline]
     fn movement_tiles(&self, index: usize) -> u32 {
         let unit = self.units[index];
-        let base = self.board.move_range[index];
         let range = self.champion_move_range(index);
         let from = usize::from(unit.tile);
-        let tiles = if unit.ignore_obstacles {
-            let mut tiles = 0;
-            for to in 0..TILE_COUNT {
-                if to == from {
-                    continue;
-                }
-                if pathing::shift_path(self.board, 0, from, to)
-                    .is_some_and(|path| path.len != 0 && path.len <= range)
-                {
-                    tiles |= 1 << to;
-                }
-            }
-            tiles
+        if unit.ignore_obstacles {
+            self.board.unblocked_reach_within[from][usize::from(range)]
         } else if self.blocked == self.board.blocked {
-            let mut tiles = self.board.legal[index][from];
-            if range > base {
-                for (to, path) in self.board.paths[from].iter().enumerate() {
-                    if base < path.len && path.len <= range {
-                        tiles |= 1 << to;
-                    }
-                }
-            } else if range < base {
-                for tile in BitIndexes(tiles) {
-                    if self.board.paths[from][tile].len > range {
-                        tiles &= !(1 << tile);
-                    }
-                }
-            }
-            tiles
+            self.board.reach_within[from][usize::from(range)]
         } else {
-            let mut tiles = 0;
-            for to in BitIndexes(((1 << TILE_COUNT) - 1) & !self.blocked & !(1 << from)) {
-                if self.board.distance[from][to] <= range
-                    && self
-                        .shift_path(from, to)
-                        .is_some_and(|path| path.len <= range)
-                {
-                    tiles |= 1 << to;
-                }
-            }
-            tiles
-        };
-        upgrades::basic_skill_tiles(self, index, tiles)
+            pathing::reachable_tiles(self.board, self.blocked, from, range)
+        }
     }
 
+    #[inline]
     pub fn legal_actions(&self) -> LegalActions {
         if self.outcome != Outcome::Ongoing {
             return LegalActions(0);
@@ -1411,23 +1383,27 @@ impl LegendBattle {
         if self.outcome != Outcome::Ongoing {
             return Err(StepError::EpisodeOver);
         }
-        if !self.legal_actions().contains(action) {
+        if action == 0 {
+            self.end_turn();
+            return Ok(());
+        }
+        let offset = usize::from(action - 1);
+        let actor = offset / TILE_COUNT;
+        let dest = offset % TILE_COUNT;
+        if actor >= PARTY_SIZE {
             return Err(StepError::IllegalAction(action));
         }
-        match action {
-            0 => self.end_turn(),
-            _ => {
-                let action = usize::from(action - 1);
-                let actor = action / TILE_COUNT;
-                self.use_skill(
-                    actor,
-                    action % TILE_COUNT,
-                    ShiftSkill::Basic(self.basic_skill(actor)),
-                    None,
-                    None,
-                );
-            }
+        let unit = self.units[actor];
+        if unit.health == 0 || unit.used || (self.movement_tiles(actor) & (1u32 << dest)) == 0 {
+            return Err(StepError::IllegalAction(action));
         }
+        self.use_skill(
+            actor,
+            dest,
+            ShiftSkill::Basic(self.basic_skill(actor)),
+            None,
+            None,
+        );
         Ok(())
     }
 
@@ -1609,7 +1585,7 @@ impl LegendBattle {
 
     fn resolve_champion_rebirth(&mut self, from_player_skill: bool) -> usize {
         let mut revived = 0;
-        let mut revived_units = Vec::new();
+        let mut revived_units = [0usize; PARTY_SIZE];
         for (index, champion) in self.units[..PARTY_SIZE].iter_mut().enumerate() {
             if champion.health != 0 || !champion.rebirth {
                 continue;
@@ -1619,10 +1595,10 @@ impl LegendBattle {
             if std::mem::take(&mut champion.used) && from_player_skill {
                 self.actions -= 1;
             }
+            revived_units[revived] = index;
             revived += 1;
-            revived_units.push(index);
         }
-        for unit in revived_units {
+        for &unit in &revived_units[..revived] {
             upgrades::dispatch(self, &UpgradeEvent::Revival { unit });
         }
         revived
@@ -1792,7 +1768,19 @@ impl LegendBattle {
         };
         let protect_before = self.upgrade_protect_mask();
         let debuffs_before = self.engine_debuff_mask();
-        let health_before: Vec<u16> = self.units.iter().map(|unit| unit.health).collect();
+        let want_skill_events = self
+            .upgrades
+            .wants(EVT_SKILL_EXECUTION | EVT_MINION_AGGREGATE);
+        let mut health_before_buf = [0u16; 64];
+        let health_before_len = if want_skill_events {
+            let n = self.units.len().min(health_before_buf.len());
+            for (dst, u) in health_before_buf[..n].iter_mut().zip(&self.units[..n]) {
+                *dst = u.health;
+            }
+            n
+        } else {
+            0
+        };
         let mut execution_area = 0;
         let mut secondary_damage = [0; TILE_COUNT];
         let mut followup_wave = false;
@@ -2921,75 +2909,82 @@ impl LegendBattle {
                 _ => {}
             }
         }
-        let dead_units: Vec<usize> = self
-            .units
-            .iter()
-            .enumerate()
-            .filter(|&(index, unit)| {
-                unit.health == 0 && (index >= health_before.len() || health_before[index] != 0)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let damaged: Vec<usize> = (0..health_before.len())
-            .filter(|&index| self.units[index].health < health_before[index])
-            .collect();
-        let friendly_fire: Vec<usize> = damaged
-            .iter()
-            .copied()
-            .filter(|&index| index < PARTY_SIZE)
-            .collect();
-        let astral_deaths = dead_units
-            .iter()
-            .filter(|&&index| self.units[index].job.is_astral())
-            .count() as u16;
-        let minion_deaths = dead_units
-            .iter()
-            .filter(|&&index| self.units[index].job.is_minion())
-            .count() as u16;
-        let moved: Vec<usize> = swaps
-            .iter()
-            .filter(|&&(index, _)| index != usize::MAX)
-            .map(|&(index, _)| index)
-            .collect();
-        let skill_kind = match skill {
-            ShiftSkill::Basic(basic) => upgrades::SkillKind::Basic(basic),
-            other => upgrades::SkillKind::Summon(other.summon_id().unwrap_or("")),
-        };
         self.emit_protect_changes(protect_before);
         self.emit_engine_modifier_changes(debuffs_before);
-        let heals = std::mem::take(&mut self.upgrade_heal_log);
-        if !heals.is_empty() {
+        if self.upgrades.wants(EVT_HEAL_BATCH) && !self.upgrade_heal_log.is_empty() {
+            let heals = std::mem::take(&mut self.upgrade_heal_log);
             upgrades::dispatch(self, &UpgradeEvent::HealBatch { heals });
+        } else {
+            self.upgrade_heal_log.clear();
         }
-        upgrades::dispatch(
-            self,
-            &UpgradeEvent::SkillExecution {
-                actor,
-                skill: skill_kind,
-                from_tile: start,
-                destination: destination as u8,
-                path_len: path.len,
-                dealt_damage,
-                deaths: dead_units.len() as u16,
-                dead_units: dead_units.clone(),
-                moved,
-                damaged,
-                astral_deaths,
-                minion_deaths,
-                friendly_fire,
-                destroyed_obstacles: destroyed_obstacles as u32,
-            },
-        );
-        if !dead_units.is_empty() {
-            upgrades::dispatch(
-                self,
-                &UpgradeEvent::MinionActionAggregate {
-                    actor,
-                    deaths: dead_units,
-                },
-            );
+        if want_skill_events {
+            let dead_units: Vec<usize> = self
+                .units
+                .iter()
+                .enumerate()
+                .filter(|&(index, unit)| {
+                    unit.health == 0
+                        && (index >= health_before_len || health_before_buf[index] != 0)
+                })
+                .map(|(index, _)| index)
+                .collect();
+            if self.upgrades.wants(EVT_SKILL_EXECUTION) {
+                let damaged: Vec<usize> = (0..health_before_len)
+                    .filter(|&index| self.units[index].health < health_before_buf[index])
+                    .collect();
+                let friendly_fire: Vec<usize> = damaged
+                    .iter()
+                    .copied()
+                    .filter(|&index| index < PARTY_SIZE)
+                    .collect();
+                let astral_deaths = dead_units
+                    .iter()
+                    .filter(|&&index| self.units[index].job.is_astral())
+                    .count() as u16;
+                let minion_deaths = dead_units
+                    .iter()
+                    .filter(|&&index| self.units[index].job.is_minion())
+                    .count() as u16;
+                let moved: Vec<usize> = swaps
+                    .iter()
+                    .filter(|&&(index, _)| index != usize::MAX)
+                    .map(|&(index, _)| index)
+                    .collect();
+                let skill_kind = match skill {
+                    ShiftSkill::Basic(basic) => upgrades::SkillKind::Basic(basic),
+                    other => upgrades::SkillKind::Summon(other.summon_id().unwrap_or("")),
+                };
+                upgrades::dispatch(
+                    self,
+                    &UpgradeEvent::SkillExecution {
+                        actor,
+                        skill: skill_kind,
+                        from_tile: start,
+                        destination: destination as u8,
+                        path_len: path.len,
+                        dealt_damage,
+                        deaths: dead_units.len() as u16,
+                        dead_units: dead_units.clone(),
+                        moved,
+                        damaged,
+                        astral_deaths,
+                        minion_deaths,
+                        friendly_fire,
+                        destroyed_obstacles: destroyed_obstacles as u32,
+                    },
+                );
+            }
+            if !dead_units.is_empty() && self.upgrades.wants(EVT_MINION_AGGREGATE) {
+                upgrades::dispatch(
+                    self,
+                    &UpgradeEvent::MinionActionAggregate {
+                        actor,
+                        deaths: dead_units,
+                    },
+                );
+            }
+            self.check_outcome();
         }
-        self.check_outcome();
     }
 
     fn wurm_obstacles(&mut self, actor_tile: u8) {
@@ -3103,28 +3098,48 @@ impl LegendBattle {
     /// `BattleActions.spawn_minion_wave`: spawns the same wave `start_turn`
     /// uses and returns the new unit indices (also dispatches MinionWave).
     pub(in crate::legend) fn spawn_minion_wave(&mut self) -> Vec<usize> {
+        let (wave, len) = self.spawn_minion_wave_inline();
+        wave[..len].to_vec()
+    }
+
+    fn spawn_minion_wave_inline(&mut self) -> ([usize; TILE_COUNT], usize) {
+        let mut wave = [0usize; TILE_COUNT];
         let Some(minion_job) = self.minion_job else {
             self.lich_wave();
-            return Vec::new();
+            return (wave, 0);
         };
         let mut occupied = self.occupancy();
-        let mut wave = [0; TILE_COUNT];
+        let all_tiles = (1u32 << TILE_COUNT) - 1;
+        let free_init = all_tiles & !(occupied | self.blocked);
+        let mut dist_sum = [0u16; TILE_COUNT];
+        let mut occ_tiles = [0usize; TILE_COUNT];
+        let mut occ_len = 0;
+        for other in BitIndexes(occupied) {
+            occ_tiles[occ_len] = other;
+            occ_len += 1;
+        }
+        for tile in BitIndexes(free_init) {
+            let row = &self.board.distance[tile];
+            let mut sum = 0u16;
+            for &other in &occ_tiles[..occ_len] {
+                sum += u16::from(row[other]);
+            }
+            dist_sum[tile] = sum;
+        }
         let mut wave_len = 0;
         for _ in 0..self.minions_per_turn {
-            let free = ((1 << TILE_COUNT) - 1) & !(occupied | self.blocked);
-            let mut best = None;
+            let free = all_tiles & !(occupied | self.blocked);
+            let mut best_deg = 0u32;
+            let mut best_dist = u16::MAX;
             let mut ties = 0u32;
             for tile in BitIndexes(free) {
                 let degree = (self.board.neighbors[tile] & free).count_ones();
-                let distance_sum: u32 = BitIndexes(occupied)
-                    .map(|other| u32::from(self.board.distance[tile][other]))
-                    .sum();
-                let score = (degree, std::cmp::Reverse(distance_sum));
-                if best.is_none_or(|current| score > current) {
-                    best = Some(score);
-                    ties = 0;
-                }
-                if best == Some(score) {
+                let d = dist_sum[tile];
+                if ties == 0 || degree > best_deg || (degree == best_deg && d < best_dist) {
+                    best_deg = degree;
+                    best_dist = d;
+                    ties = 1 << tile;
+                } else if degree == best_deg && d == best_dist {
                     ties |= 1 << tile;
                 }
             }
@@ -3135,11 +3150,14 @@ impl LegendBattle {
             wave[wave_len] = self.spawn(minion_job, tile, hp);
             wave_len += 1;
             occupied |= 1 << tile;
+            let new_tile = usize::from(tile);
+            for t in BitIndexes(all_tiles & !(occupied | self.blocked)) {
+                dist_sum[t] += u16::from(self.board.distance[t][new_tile]);
+            }
         }
         if minion_job == Job::EarthMinion {
             self.update_earth_health();
         }
-        let spawned = wave[..wave_len].to_vec();
         if wave_len != 0 {
             for i in PARTY_SIZE..self.units.len() {
                 let unit = self.units[i];
@@ -3158,14 +3176,16 @@ impl LegendBattle {
                     _ => unreachable!(),
                 }
             }
-            upgrades::dispatch(
-                self,
-                &UpgradeEvent::MinionWave {
-                    spawned: spawned.clone(),
-                },
-            );
+            if self.upgrades.wants(EVT_MINION_WAVE) {
+                upgrades::dispatch(
+                    self,
+                    &UpgradeEvent::MinionWave {
+                        spawned: wave[..wave_len].to_vec(),
+                    },
+                );
+            }
         }
-        spawned
+        (wave, wave_len)
     }
 
     fn start_turn(&mut self) {
@@ -3241,7 +3261,7 @@ impl LegendBattle {
         if self.minion_job.is_none() {
             self.lich_wave();
         } else {
-            self.spawn_minion_wave();
+            self.spawn_minion_wave_inline();
         }
         self.emit_protect_changes(protect_before);
         self.emit_engine_modifier_changes(debuffs_before);
@@ -3477,20 +3497,30 @@ impl LegendBattle {
         if self.outcome != Outcome::Ongoing {
             return;
         }
-        let mut attackers: Vec<_> = self
-            .units
-            .iter()
-            .enumerate()
-            .filter(|(_, unit)| unit.health != 0 && unit.job.attack_order() != u8::MAX)
-            .map(|(i, _)| i)
-            .collect();
-        attackers.sort_by_key(|&i| self.units[i].job.attack_order());
+        let mut attackers = [(0u8, 0u8); 64];
+        let mut attacker_len = 0usize;
+        for (i, unit) in self.units.iter().enumerate() {
+            if unit.health != 0 {
+                let ord = unit.job.attack_order();
+                if ord != u8::MAX && attacker_len < attackers.len() {
+                    // Insertion sort preserves stable creation order on ties (exact match to sort_by_key).
+                    let mut pos = attacker_len;
+                    while pos > 0 && attackers[pos - 1].0 > ord {
+                        attackers[pos] = attackers[pos - 1];
+                        pos -= 1;
+                    }
+                    attackers[pos] = (ord, i as u8);
+                    attacker_len += 1;
+                }
+            }
+        }
         let fire_buff = u16::from(
             self.units
                 .iter()
                 .any(|u| u.health != 0 && u.job == Job::FireMinion),
         );
-        for i in attackers {
+        for &(_, idx) in &attackers[..attacker_len] {
+            let i = usize::from(idx);
             self.damage_cause = DamageSource::Astral(i);
             let previous_health = self.living_champions();
             let mut revived = 0;

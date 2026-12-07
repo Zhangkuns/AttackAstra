@@ -51,27 +51,77 @@ use super::battle::Job;
 pub(super) use super::camp;
 use crate::TILE_COUNT;
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 /// Party size. Champion role slots are knight/mage/rogue in that order.
 const PARTY_SIZE: usize = 3;
 
-/// Guards against a responder re-entering its own event chain forever. The
-/// original prunes nested `PassiveResponse` nodes from an outer listener; a
-/// flat dispatcher cannot, so responders get an explicit depth.
+/// Maximum equipped selectable upgrades tracked inline per battle (max level 7 -> <= 6 in play;
+/// 16 leaves plenty of headroom for fixtures and multi-upgrade tests).
+pub(in crate::legend) const MAX_EQUIPPED_UPGRADES: usize = 16;
+
+/// Guards against a responder re-entering its own event chain forever.
 const MAX_EVENT_DEPTH: u8 = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::legend) const EVT_BATTLE_START: u32 = 1 << 0;
+pub(in crate::legend) const EVT_TURN_START: u32 = 1 << 1;
+pub(in crate::legend) const EVT_TURN_END: u32 = 1 << 2;
+pub(in crate::legend) const EVT_PRE_MINION_SPAWN: u32 = 1 << 3;
+pub(in crate::legend) const EVT_MINION_WAVE: u32 = 1 << 4;
+pub(in crate::legend) const EVT_SPELL_CAST: u32 = 1 << 5;
+pub(in crate::legend) const EVT_SPELL_GAIN: u32 = 1 << 6;
+pub(in crate::legend) const EVT_SKILL_EXECUTION: u32 = 1 << 7;
+pub(in crate::legend) const EVT_DAMAGE: u32 = 1 << 8;
+pub(in crate::legend) const EVT_DEATH: u32 = 1 << 9;
+pub(in crate::legend) const EVT_MINION_AGGREGATE: u32 = 1 << 10;
+pub(in crate::legend) const EVT_HEAL_BATCH: u32 = 1 << 11;
+pub(in crate::legend) const EVT_MODIFIER_BATCH: u32 = 1 << 12;
+pub(in crate::legend) const EVT_BATTLE_END: u32 = 1 << 13;
+pub(in crate::legend) const EVT_ENEMY_SPAWN: u32 = 1 << 14;
+pub(in crate::legend) const EVT_UNIT_EXECUTION: u32 = 1 << 15;
+pub(in crate::legend) const EVT_HEAL: u32 = 1 << 16;
+pub(in crate::legend) const EVT_MODIFIER_CHANGE: u32 = 1 << 17;
+pub(in crate::legend) const EVT_OBSTACLE_DESTRUCTION: u32 = 1 << 18;
+pub(in crate::legend) const EVT_REVIVAL: u32 = 1 << 19;
+const EVT_ALL: u32 = (1 << 20) - 1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct UpgradeEntry {
     /// Party slot of the owning champion (0 = knight, 1 = mage, 2 = rogue).
-    pub(super) owner: usize,
-    pub(super) id: &'static str,
+    pub(super) owner: u8,
+    pub(super) meta_idx: u8,
 }
 
-#[derive(Clone, Debug, Default)]
+impl UpgradeEntry {
+    #[inline(always)]
+    pub(super) fn id(self) -> &'static str {
+        catalog().entries[usize::from(self.meta_idx)].id
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(super) struct UpgradeSet {
-    entries: Vec<UpgradeEntry>,
+    entries: [UpgradeEntry; MAX_EQUIPPED_UPGRADES],
+    len: u8,
+    event_mask: u32,
+    has_intercept: bool,
+    has_stats: bool,
+    has_abilities: bool,
+    basic_skill_override: [Option<(&'static str, &'static str)>; PARTY_SIZE],
+}
+
+impl Default for UpgradeSet {
+    fn default() -> Self {
+        Self {
+            entries: [UpgradeEntry::default(); MAX_EQUIPPED_UPGRADES],
+            len: 0,
+            event_mask: 0,
+            has_intercept: false,
+            has_stats: false,
+            has_abilities: false,
+            basic_skill_override: [None; PARTY_SIZE],
+        }
+    }
 }
 
 impl UpgradeSet {
@@ -80,28 +130,51 @@ impl UpgradeSet {
     /// [`super::battle::passives::BattlePassives`] and are not part of this set.
     pub(super) fn from_party(party: &super::LegendParty) -> Self {
         let jobs = party.jobs();
-        let mut entries = Vec::new();
+        let cat = catalog();
+        let mut set = Self::default();
         for upgrade in party.equipped() {
-            if !catalog().contains_key(upgrade.id) {
+            let Some(meta_idx) = cat.index_of(upgrade.id) else {
                 continue;
-            }
+            };
             let Some(owner) = jobs.iter().position(|job| *job == upgrade.owner) else {
                 continue;
             };
-            entries.push(UpgradeEntry {
-                owner,
-                id: upgrade.id,
-            });
+            let len = usize::from(set.len);
+            if len >= MAX_EQUIPPED_UPGRADES {
+                break;
+            }
+            let meta = &cat.entries[usize::from(meta_idx)];
+            set.entries[len] = UpgradeEntry {
+                owner: owner as u8,
+                meta_idx,
+            };
+            set.len += 1;
+            set.event_mask |= meta.event_mask;
+            set.has_intercept |= meta.has_intercept;
+            set.has_stats |= meta.has_stats;
+            set.has_abilities |= meta.has_abilities;
+            if set.basic_skill_override[owner].is_none()
+                && let Some(skill_id) = meta.skill_replacement
+            {
+                set.basic_skill_override[owner] = Some((meta.id, skill_id));
+            }
         }
-        Self { entries }
+        set
     }
 
+    #[inline(always)]
     pub(super) fn entries(&self) -> &[UpgradeEntry] {
-        &self.entries
+        &self.entries[..usize::from(self.len)]
     }
 
+    #[inline(always)]
     pub(super) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len == 0
+    }
+
+    #[inline(always)]
+    pub(in crate::legend) fn wants(&self, event_bit: u32) -> bool {
+        (self.event_mask & event_bit) != 0
     }
 }
 
@@ -229,28 +302,197 @@ impl UpgradeData {
     }
 }
 
-fn catalog() -> &'static BTreeMap<String, UpgradeData> {
-    static CATALOG: OnceLock<BTreeMap<String, UpgradeData>> = OnceLock::new();
+struct UpgradeCatalog {
+    entries: Box<[UpgradeMeta]>,
+    by_id: Vec<(&'static str, u8)>,
+}
+
+impl UpgradeCatalog {
+    #[inline]
+    fn index_of(&self, id: &str) -> Option<u8> {
+        self.by_id
+            .binary_search_by_key(&id, |&(k, _)| k)
+            .ok()
+            .map(|pos| self.by_id[pos].1)
+    }
+
+    #[cfg(test)]
+    fn values(&self) -> impl Iterator<Item = &UpgradeData> {
+        self.entries.iter().map(|m| &m.data)
+    }
+}
+
+struct UpgradeMeta {
+    id: &'static str,
+    route: Route,
+    skill_replacement: Option<&'static str>,
+    event_mask: u32,
+    has_intercept: bool,
+    has_stats: bool,
+    has_abilities: bool,
+    data: UpgradeData,
+}
+
+fn static_event_mask(id: &str) -> u32 {
+    match id {
+        // Pure non-event upgrades (passives.rs / pool-only / stat-only / skill-replace-only / intercept-only).
+        "AXE_BOOMERANG"
+        | "LAST_RITES"
+        | "CONQUEST"
+        | "PATHOS"
+        | "ICONOCLAST"
+        | "BIFOCALS"
+        | "CHANT"
+        | "COLD_SNAP"
+        | "COVER"
+        | "EIDETIC_MEMORY"
+        | "GALE"
+        | "MEDKIT"
+        | "NATURES_REBUKE"
+        | "ONE_TWO_PUNCH"
+        | "STORM_CALL"
+        | "TITANIC_STRENGTH"
+        | "SPEAKER_OF_THE_FLAME"
+        | "DRYAD"
+        | "RABBIT_FOOT"
+        | "FORGOTTEN_CIPHER"
+        | "ABOMINATION"
+        | "STYGIAN_SHACKLE"
+        | "CARRION_FEEDER"
+        | "GLOOM"
+        | "OBSIDIAN"
+        | "PERFECT_BLACK"
+        | "CRUMPLE"
+        | "FLAMETONGUE"
+        | "SHIELDMASTER"
+        | "PROPHECY"
+        | "OPTIMIZE"
+        | "USURPER"
+        | "ENLIGHTENMENT"
+        | "DYNAMITE"
+        | "DARK_AURA"
+        | "SALTED_EARTH"
+        | "TOTAL_WAR"
+        | "SCRIMSHAW"
+        | "FOLK_HERO" => 0,
+        "PEARLESCENT_ARMOR" => EVT_TURN_START,
+        _ => EVT_ALL,
+    }
+}
+
+fn static_has_intercept(id: &str) -> bool {
+    matches!(
+        id,
+        "PERFECT_BLACK"
+            | "CRUMPLE"
+            | "COUNTERSPELL"
+            | "FLICKER"
+            | "OVERWATCH"
+            | "STATIC_DISCHARGE"
+            | "SCRIMSHAW"
+            | "CONSTITUTION"
+    )
+}
+
+fn static_has_stats(id: &str) -> bool {
+    matches!(
+        id,
+        "HEAVYWEIGHT"
+            | "BRAND"
+            | "DRYAD"
+            | "RABBIT_FOOT"
+            | "DREAMCATCHER"
+            | "FORGOTTEN_CIPHER"
+            | "TITANIC_STRENGTH"
+            | "ABOMINATION"
+            | "STYGIAN_SHACKLE"
+            | "RELENTLESS"
+    )
+}
+
+fn static_has_abilities(id: &str) -> bool {
+    matches!(
+        id,
+        "HEAVYWEIGHT"
+            | "MUNITIONS_CACHE"
+            | "SABOTAGE"
+            | "SHORT_FUSE"
+            | "DRYAD"
+            | "REFORESTATION"
+            | "DREAMCATCHER"
+            | "FORGOTTEN_CIPHER"
+            | "ABOMINATION"
+            | "CAMOUFLAGE"
+            | "GLOOM"
+            | "STYGIAN_SHACKLE"
+            | "FIST_WRAPS"
+            | "FOLK_HERO"
+    )
+}
+
+fn compute_route(id: &str, owner: &str) -> Route {
+    if p0::owns(id) {
+        return Route::P0;
+    }
+    match owner {
+        "TEMPLAR_JOB" | "BASTION_JOB" => Route::KnightTemplarBastion,
+        "BOMBARD_JOB" | "TYRANT_JOB" => Route::KnightBombardTyrant,
+        "ACOLYTE_JOB" | "DRUID_JOB" => Route::MageAcolyteDruid,
+        "ORACLE_JOB" | "SORCERER_JOB" => Route::MageOracleSorcerer,
+        "GLADIATOR_JOB" | "ARCHITECT_JOB" => Route::RogueGladiatorArchitect,
+        "BUTCHER_JOB" | "HUNTER_JOB" => Route::RogueButcherHunter,
+        _ => Route::P0,
+    }
+}
+
+fn catalog() -> &'static UpgradeCatalog {
+    static CATALOG: OnceLock<UpgradeCatalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let entries: Vec<UpgradeData> = serde_json::from_str(include_str!(
+        let raw: Vec<UpgradeData> = serde_json::from_str(include_str!(
             "../../../data/legend-upgrade-catalog-dump.json"
         ))
         .expect("valid embedded upgrade catalogue");
-        assert_eq!(entries.len(), 216, "216 selectable camp upgrades");
-        entries
+        assert_eq!(raw.len(), 216, "216 selectable camp upgrades");
+        let entries: Box<[UpgradeMeta]> = raw
             .into_iter()
-            .map(|entry| (entry.id.clone(), entry))
-            .collect()
+            .map(|data| {
+                let id: &'static str = Box::leak(data.id.clone().into_boxed_str());
+                let skill_replacement = data
+                    .skill_replacement
+                    .as_deref()
+                    .map(|s| Box::leak(s.to_string().into_boxed_str()) as &'static str);
+                let route = compute_route(id, &data.owner);
+                UpgradeMeta {
+                    id,
+                    route,
+                    skill_replacement,
+                    event_mask: static_event_mask(id),
+                    has_intercept: static_has_intercept(id),
+                    has_stats: static_has_stats(id),
+                    has_abilities: static_has_abilities(id),
+                    data,
+                }
+            })
+            .collect();
+        let mut by_id: Vec<(&'static str, u8)> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.id, i as u8))
+            .collect();
+        by_id.sort_unstable_by_key(|&(k, _)| k);
+        UpgradeCatalog { entries, by_id }
     })
 }
 
 pub(super) fn catalog_entry(id: &str) -> Option<&'static UpgradeData> {
-    catalog().get(id)
+    let cat = catalog();
+    cat.index_of(id)
+        .map(|idx| &cat.entries[usize::from(idx)].data)
 }
 
 #[cfg(test)]
 fn catalog_ids() -> impl Iterator<Item = &'static str> {
-    catalog().keys().map(String::as_str)
+    catalog().entries.iter().map(|m| m.id)
 }
 
 /// Where a damage event came from. The engine tags the current action/cast so
@@ -381,6 +623,34 @@ pub(super) enum UpgradeEvent {
     Revival { unit: usize },
 }
 
+impl UpgradeEvent {
+    #[inline(always)]
+    pub(super) fn bit(&self) -> u32 {
+        match self {
+            Self::BattleStart => EVT_BATTLE_START,
+            Self::TurnStart => EVT_TURN_START,
+            Self::TurnEnd => EVT_TURN_END,
+            Self::PreMinionSpawn => EVT_PRE_MINION_SPAWN,
+            Self::MinionWave { .. } => EVT_MINION_WAVE,
+            Self::SpellCast { .. } => EVT_SPELL_CAST,
+            Self::SpellGain { .. } => EVT_SPELL_GAIN,
+            Self::SkillExecution { .. } => EVT_SKILL_EXECUTION,
+            Self::Damage { .. } => EVT_DAMAGE,
+            Self::Death { .. } => EVT_DEATH,
+            Self::MinionActionAggregate { .. } => EVT_MINION_AGGREGATE,
+            Self::HealBatch { .. } => EVT_HEAL_BATCH,
+            Self::ModifierChangeBatch { .. } => EVT_MODIFIER_BATCH,
+            Self::BattleEnd { .. } => EVT_BATTLE_END,
+            Self::EnemySpawn { .. } => EVT_ENEMY_SPAWN,
+            Self::UnitExecution { .. } => EVT_UNIT_EXECUTION,
+            Self::Heal { .. } => EVT_HEAL,
+            Self::ModifierChange { .. } => EVT_MODIFIER_CHANGE,
+            Self::ObstacleDestruction { .. } => EVT_OBSTACLE_DESTRUCTION,
+            Self::Revival { .. } => EVT_REVIVAL,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SkillKind {
     Basic(BasicSkill),
@@ -460,19 +730,21 @@ pub(super) struct UpgradeCtx<'a> {
     /// Party slot of the owning champion.
     pub(super) owner: usize,
     id: &'static str,
-    data: &'static UpgradeData,
+    meta: &'static UpgradeMeta,
     depth: u8,
     /// Position in `LegendBattle::upgrade_set`, used for upgrade memory.
     slot: usize,
 }
 
 impl<'a> UpgradeCtx<'a> {
+    #[inline]
     fn new(battle: &'a mut LegendBattle, entry: UpgradeEntry, depth: u8, slot: usize) -> Self {
+        let meta = &catalog().entries[usize::from(entry.meta_idx)];
         Self {
             battle,
-            owner: entry.owner,
-            id: entry.id,
-            data: catalog_entry(entry.id).expect("equipped upgrade is in the catalogue"),
+            owner: usize::from(entry.owner),
+            id: meta.id,
+            meta,
             depth,
             slot,
         }
@@ -755,19 +1027,19 @@ impl<'a> UpgradeCtx<'a> {
     }
 
     pub(super) fn damage_template(&self, slot: usize) -> Option<u16> {
-        self.data.damage(slot)
+        self.meta.data.damage(slot)
     }
 
     pub(super) fn health_template(&self, slot: usize) -> Option<u16> {
-        self.data.health(slot)
+        self.meta.data.health(slot)
     }
 
     pub(super) fn modifier_template(&self, slot: usize) -> Option<ModifierTemplate> {
-        self.data.modifier(slot)
+        self.meta.data.modifier(slot)
     }
 
     pub(super) fn resource_template(&self, slot: usize) -> Option<ResourceTemplate> {
-        self.data.resource(slot)
+        self.meta.data.resource(slot)
     }
 
     /// Original `unit.max_health += delta` (TITANIC_STRENGTH, HEAVYWEIGHT, ...).
@@ -910,48 +1182,37 @@ enum Route {
     RogueButcherHunter,
 }
 
-fn route(id: &str) -> Route {
-    if p0::owns(id) {
-        return Route::P0;
-    }
-    let owner = catalog_entry(id)
-        .map(|data| data.owner.as_str())
-        .unwrap_or_default();
-    match owner {
-        "TEMPLAR_JOB" | "BASTION_JOB" => Route::KnightTemplarBastion,
-        "BOMBARD_JOB" | "TYRANT_JOB" => Route::KnightBombardTyrant,
-        "ACOLYTE_JOB" | "DRUID_JOB" => Route::MageAcolyteDruid,
-        "ORACLE_JOB" | "SORCERER_JOB" => Route::MageOracleSorcerer,
-        "GLADIATOR_JOB" | "ARCHITECT_JOB" => Route::RogueGladiatorArchitect,
-        "BUTCHER_JOB" | "HUNTER_JOB" => Route::RogueButcherHunter,
-        _ => Route::P0,
-    }
+fn route_by_id(id: &str) -> Route {
+    let cat = catalog();
+    cat.index_of(id)
+        .map_or(Route::P0, |idx| cat.entries[usize::from(idx)].route)
 }
 
 /// Resolves the effective basic skill for a champion from the equipped set.
+#[inline]
 pub(super) fn basic_skill(battle: &LegendBattle, actor: usize) -> BasicSkill {
     let job = battle.units()[actor].job();
-    for entry in battle.upgrade_set().entries() {
-        if entry.owner != actor {
-            continue;
-        }
-        if let Some(data) = catalog_entry(entry.id)
-            && let Some(skill_id) = data.skill_replacement.as_deref()
-        {
-            return BasicSkill {
-                job,
-                upgrade: Some(entry.id),
-                skill_id: Some(skill_id),
-            };
-        }
+    if let Some((upgrade, skill_id)) = battle.upgrade_set().basic_skill_override[actor] {
+        return BasicSkill {
+            job,
+            upgrade: Some(upgrade),
+            skill_id: Some(skill_id),
+        };
     }
     BasicSkill::base(job)
 }
 
 /// Stat pass (`_alter_unit_stats`), all upgrades first, in equipment order.
 pub(super) fn apply_stats(battle: &mut LegendBattle) {
-    let entries = battle.upgrade_set().entries().to_vec();
-    for (slot, entry) in entries.into_iter().enumerate() {
+    if !battle.upgrade_set().has_stats {
+        return;
+    }
+    let set = *battle.upgrade_set();
+    for (slot, &entry) in set.entries().iter().enumerate() {
+        let meta = &catalog().entries[usize::from(entry.meta_idx)];
+        if !meta.has_stats {
+            continue;
+        }
         let mut ctx = UpgradeCtx::new(battle, entry, 0, slot);
         dispatch_stats(&mut ctx);
     }
@@ -960,15 +1221,22 @@ pub(super) fn apply_stats(battle: &mut LegendBattle) {
 /// Ability pass (`_alter_abilities`), after every stat pass entry, matching
 /// `EventBus.recalculate_unit_stats_and_abilities`.
 pub(super) fn apply_abilities(battle: &mut LegendBattle) {
-    let entries = battle.upgrade_set().entries().to_vec();
-    for (slot, entry) in entries.into_iter().enumerate() {
+    if !battle.upgrade_set().has_abilities {
+        return;
+    }
+    let set = *battle.upgrade_set();
+    for (slot, &entry) in set.entries().iter().enumerate() {
+        let meta = &catalog().entries[usize::from(entry.meta_idx)];
+        if !meta.has_abilities {
+            continue;
+        }
         let mut ctx = UpgradeCtx::new(battle, entry, 0, slot);
         dispatch_abilities(&mut ctx);
     }
 }
 
 fn dispatch_stats(ctx: &mut UpgradeCtx<'_>) {
-    match route(ctx.id) {
+    match ctx.meta.route {
         Route::P0 => p0::apply_stats(ctx),
         Route::KnightTemplarBastion => knight_templar_bastion::apply_stats(ctx),
         Route::KnightBombardTyrant => knight_bombard_tyrant::apply_stats(ctx),
@@ -980,7 +1248,7 @@ fn dispatch_stats(ctx: &mut UpgradeCtx<'_>) {
 }
 
 fn dispatch_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match route(ctx.id) {
+    match ctx.meta.route {
         Route::P0 => p0::apply_abilities(ctx),
         Route::KnightTemplarBastion => knight_templar_bastion::apply_abilities(ctx),
         Route::KnightBombardTyrant => knight_bombard_tyrant::apply_abilities(ctx),
@@ -993,15 +1261,29 @@ fn dispatch_abilities(ctx: &mut UpgradeCtx<'_>) {
 
 /// Dispatches one event to every equipped upgrade. Returns true when at least
 /// one responder claimed the event (informational; the engine does not prune).
+#[inline(always)]
 pub(super) fn dispatch(battle: &mut LegendBattle, event: &UpgradeEvent) -> bool {
-    if battle.upgrade_set().is_empty() || battle.upgrade_event_depth() >= MAX_EVENT_DEPTH {
+    let bit = event.bit();
+    if (battle.upgrade_set().event_mask & bit) == 0
+        || battle.upgrade_event_depth() >= MAX_EVENT_DEPTH
+    {
         return false;
     }
+    dispatch_slow(battle, event, bit)
+}
+
+#[cold]
+fn dispatch_slow(battle: &mut LegendBattle, event: &UpgradeEvent, bit: u32) -> bool {
+    let len = usize::from(battle.upgrade_set().len);
+    let entries = battle.upgrade_set().entries;
     let depth = battle.upgrade_event_depth() + 1;
     battle.set_upgrade_event_depth(depth);
-    let entries = battle.upgrade_set().entries().to_vec();
     let mut handled = false;
-    for (slot, entry) in entries.into_iter().enumerate() {
+    let cat = catalog();
+    for (slot, &entry) in entries[..len].iter().enumerate() {
+        if (cat.entries[usize::from(entry.meta_idx)].event_mask & bit) == 0 {
+            continue;
+        }
         let mut ctx = UpgradeCtx::new(battle, entry, depth, slot);
         handled |= dispatch_response(&mut ctx, event);
     }
@@ -1012,15 +1294,26 @@ pub(super) fn dispatch(battle: &mut LegendBattle, event: &UpgradeEvent) -> bool 
 /// Interception pass. Returns true when the event must be cancelled. Callers
 /// are the damage/heal primitives; no interception is wired for events that the
 /// engine resolves imperatively.
+#[inline(always)]
 pub(super) fn intercept(battle: &mut LegendBattle, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    if battle.upgrade_set().is_empty() || battle.upgrade_event_depth() >= MAX_EVENT_DEPTH {
+    if !battle.upgrade_set().has_intercept || battle.upgrade_event_depth() >= MAX_EVENT_DEPTH {
         return false;
     }
+    intercept_slow(battle, event, amount)
+}
+
+#[cold]
+fn intercept_slow(battle: &mut LegendBattle, event: &UpgradeEvent, amount: &mut u16) -> bool {
+    let len = usize::from(battle.upgrade_set().len);
+    let entries = battle.upgrade_set().entries;
     let depth = battle.upgrade_event_depth() + 1;
     battle.set_upgrade_event_depth(depth);
-    let entries = battle.upgrade_set().entries().to_vec();
     let mut consumed = false;
-    for (slot, entry) in entries.into_iter().enumerate() {
+    let cat = catalog();
+    for (slot, &entry) in entries[..len].iter().enumerate() {
+        if !cat.entries[usize::from(entry.meta_idx)].has_intercept {
+            continue;
+        }
         let mut ctx = UpgradeCtx::new(battle, entry, depth, slot);
         consumed |= dispatch_intercept(&mut ctx, event, amount);
         if consumed {
@@ -1032,7 +1325,7 @@ pub(super) fn intercept(battle: &mut LegendBattle, event: &UpgradeEvent, amount:
 }
 
 fn dispatch_response(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
-    match route(ctx.id) {
+    match ctx.meta.route {
         Route::P0 => p0::respond(ctx, event),
         Route::KnightTemplarBastion => knight_templar_bastion::respond(ctx, event),
         Route::KnightBombardTyrant => knight_bombard_tyrant::respond(ctx, event),
@@ -1044,7 +1337,7 @@ fn dispatch_response(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
 }
 
 fn dispatch_intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    match route(ctx.id) {
+    match ctx.meta.route {
         Route::P0 => p0::intercept(ctx, event, amount),
         Route::KnightTemplarBastion => knight_templar_bastion::intercept(ctx, event, amount),
         Route::KnightBombardTyrant => knight_bombard_tyrant::intercept(ctx, event, amount),
@@ -1055,42 +1348,14 @@ fn dispatch_intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &m
     }
 }
 
-/// Filters the movement tiles of a champion whose basic skill was replaced.
-/// The default is the identity, which is correct for every current replacement
-/// (they all extend their base `Skill_*` targeting).
-pub(super) fn basic_skill_tiles(battle: &LegendBattle, actor: usize, tiles: u32) -> u32 {
-    let basic = basic_skill(battle, actor);
-    let Some(upgrade) = basic.upgrade else {
-        return tiles;
-    };
-    match route(upgrade) {
-        Route::P0 => p0::basic_tiles(battle, actor, upgrade, tiles),
-        Route::KnightTemplarBastion => {
-            knight_templar_bastion::basic_tiles(battle, actor, upgrade, tiles)
-        }
-        Route::KnightBombardTyrant => {
-            knight_bombard_tyrant::basic_tiles(battle, actor, upgrade, tiles)
-        }
-        Route::MageAcolyteDruid => mage_acolyte_druid::basic_tiles(battle, actor, upgrade, tiles),
-        Route::MageOracleSorcerer => {
-            mage_oracle_sorcerer::basic_tiles(battle, actor, upgrade, tiles)
-        }
-        Route::RogueGladiatorArchitect => {
-            rogue_gladiator_architect::basic_tiles(battle, actor, upgrade, tiles)
-        }
-        Route::RogueButcherHunter => {
-            rogue_butcher_hunter::basic_tiles(battle, actor, upgrade, tiles)
-        }
-    }
-}
-
 /// Applies a replacement skill's effect to the base damage array. Called from
 /// `LegendBattle::basic_skill_damage` after the ordinary champion formula.
+#[inline]
 pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
     let Some(upgrade) = ctx.upgrade else {
         return;
     };
-    match route(upgrade) {
+    match route_by_id(upgrade) {
         Route::P0 => p0::adjust_basic_damage(ctx),
         Route::KnightTemplarBastion => knight_templar_bastion::adjust_basic_damage(ctx),
         Route::KnightBombardTyrant => knight_bombard_tyrant::adjust_basic_damage(ctx),
@@ -1288,7 +1553,7 @@ mod tests {
         {
             let entry = UpgradeEntry {
                 owner: 0,
-                id: "PERFECT_BLACK",
+                meta_idx: catalog().index_of("PERFECT_BLACK").unwrap(),
             };
             let mut ctx = UpgradeCtx::new(&mut battle, entry, 1, 0);
             ctx.request_piercing(true);
@@ -1304,7 +1569,7 @@ mod tests {
         {
             let entry = UpgradeEntry {
                 owner: 0,
-                id: "POLYMATH",
+                meta_idx: catalog().index_of("POLYMATH").unwrap(),
             };
             let mut ctx = UpgradeCtx::new(&mut battle, entry, 0, 0);
             ctx.add_modifier_batch(&[
@@ -1326,7 +1591,7 @@ mod tests {
         {
             let entry = UpgradeEntry {
                 owner: 0,
-                id: "FOLK_HERO",
+                meta_idx: catalog().index_of("FOLK_HERO").unwrap(),
             };
             let mut ctx = UpgradeCtx::new(&mut battle, entry, 0, 0);
             ctx.add_player_template_bonus(1);
@@ -1354,7 +1619,7 @@ mod tests {
         {
             let entry = UpgradeEntry {
                 owner: 0,
-                id: "REVISION",
+                meta_idx: catalog().index_of("REVISION").unwrap(),
             };
             let mut ctx = UpgradeCtx::new(&mut battle, entry, 0, 0);
             assert!(ctx.cast_party_scroll(0));
@@ -1379,7 +1644,9 @@ mod tests {
             z ^ (z >> 31)
         };
 
-        for (idx, (id, data)) in catalog().iter().enumerate() {
+        for (idx, meta) in catalog().entries.iter().enumerate() {
+            let id = meta.id;
+            let data = &meta.data;
             let owner_champ = champs.iter().find(|c| c.id == data.owner).unwrap();
             let mut roster = ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"];
             roster[owner_champ.role] = owner_champ.id.as_str();
@@ -1391,7 +1658,7 @@ mod tests {
             let seed = 42 + idx as u64;
             let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
             let mut party = LegendParty::new(seed, roster, owner_champ.role, true).unwrap();
-            party.equip_for_fixture(owner_champ.id.as_str(), id.as_str());
+            party.equip_for_fixture(owner_champ.id.as_str(), id);
             let mut battle =
                 LegendBattle::from_party(setup, Pcg32::new(seed), Pcg32::new(seed), &mut party)
                     .unwrap();

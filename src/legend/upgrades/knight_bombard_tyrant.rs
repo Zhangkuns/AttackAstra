@@ -43,7 +43,7 @@ fn has_upgrade(ctx: &UpgradeCtx<'_>, id: &str) -> bool {
         .upgrade_set()
         .entries()
         .iter()
-        .any(|entry| entry.id == id)
+        .any(|entry| entry.id() == id)
 }
 
 /// `ChampionPassive_SpellReplacement.gd`: an upgrade that acquires a scroll
@@ -995,16 +995,6 @@ fn ancient_conduit_action(ctx: &mut UpgradeCtx<'_>, skill: &SkillKind) -> bool {
 // ---------------------------------------------------------------------------
 // Basic-skill replacement / damage edits
 // ---------------------------------------------------------------------------
-
-pub(super) fn basic_tiles(
-    _battle: &super::LegendBattle,
-    _actor: usize,
-    _upgrade: &'static str,
-    tiles: u32,
-) -> u32 {
-    // OPTIMIZE and USURPER keep the base targeting; only damage changes.
-    tiles
-}
 
 /// `Skill_BombardOptimize.gd`: the Bombard damage formula counts adjacent
 /// blocked tiles in addition to adjacent units. The base array already carries

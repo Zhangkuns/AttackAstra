@@ -30,6 +30,25 @@ impl Job {
             _ => None,
         }
     }
+
+    #[inline]
+    pub(in crate::legend) fn champion_code(self) -> i16 {
+        match self {
+            Self::Acolyte => 1,
+            Self::Architect => 2,
+            Self::Bastion => 3,
+            Self::Bombard => 4,
+            Self::Butcher => 5,
+            Self::Druid => 6,
+            Self::Gladiator => 7,
+            Self::Hunter => 8,
+            Self::Oracle => 9,
+            Self::Sorcerer => 10,
+            Self::Templar => 11,
+            Self::Tyrant => 12,
+            _ => 0,
+        }
+    }
 }
 
 impl LegendBattle {
