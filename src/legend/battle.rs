@@ -129,6 +129,37 @@ impl Job {
         }
     }
 
+    pub(in crate::legend) fn enemy_for_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "TROLL_JOB" => Self::Troll,
+            "SIREN_JOB" => Self::Siren,
+            "ZOMBIE_JOB" => Self::Zombie,
+            "BASILISK_JOB" => Self::Basilisk,
+            "UNICORN_JOB" => Self::Unicorn,
+            "MANTICORE_JOB" => Self::Manticore,
+            "DWARF_JOB" => Self::Dwarf,
+            "ELF_JOB" => Self::Elf,
+            "COCKATRICE_JOB" => Self::Cockatrice,
+            "GIANT_JOB" => Self::Giant,
+            "IMP_JOB" => Self::Imp,
+            "FAIRY_JOB" => Self::Fairy,
+            "GARGOYLE_JOB" => Self::Gargoyle,
+            "OOZE_JOB" => Self::Ooze,
+            "GOLEM_JOB" => Self::Golem,
+            "WURM_JOB" => Self::Wurm,
+            "BEHEMOTH_JOB" => Self::Behemoth,
+            "TREANT_JOB" => Self::Treant,
+            "BANSHEE_JOB" => Self::Banshee,
+            "ANGEL_JOB" => Self::Angel,
+            "DEVIL_JOB" => Self::Devil,
+            "GOBLIN_JOB" => Self::Goblin,
+            "CERBERUS_JOB" => Self::Cerberus,
+            "LICH_JOB" => Self::Lich,
+            "OGRE_JOB" => Self::Ogre,
+            _ => return None,
+        })
+    }
+
     pub(in crate::legend) fn is_astral(self) -> bool {
         !self.is_minion() && self.champion_role().is_none()
     }
@@ -495,6 +526,127 @@ impl LegendBattle {
         roster: [&str; 3],
     ) -> Option<Self> {
         Self::build(setup, rng, global_rng, roster, BattlePassives::default())
+    }
+
+    pub(super) fn from_party_inline(
+        setup: super::InlineEncounter,
+        rng: Pcg32,
+        global_rng: Pcg32,
+        party: &mut LegendParty,
+    ) -> Option<Self> {
+        let mut rng = rng;
+        if setup.encounter == 0 {
+            party.discover_opening_scroll(&mut rng);
+        }
+        let summons = BattleSummons::from_party(party, &mut rng);
+        let mut battle = Self::construct_inline(
+            setup,
+            rng,
+            global_rng,
+            party.jobs(),
+            BattlePassives::from_party(party),
+        )?;
+        battle.summons = summons;
+        battle.equipped_upgrades = party.equipped().len() as u16;
+        battle.upgrades = UpgradeSet::from_party(party);
+        battle.reset_upgrade_memory();
+        battle.sync_scroll_inventory(party);
+        battle.party_level = party.level();
+        upgrades::apply_stats(&mut battle);
+        upgrades::apply_abilities(&mut battle);
+        battle.start_turn();
+        Some(battle)
+    }
+
+    pub(super) fn from_setup_inline(
+        setup: super::InlineEncounter,
+        rng: Pcg32,
+        global_rng: Pcg32,
+    ) -> Option<Self> {
+        let mut battle = Self::construct_inline(
+            setup,
+            rng,
+            global_rng,
+            ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
+            BattlePassives::default(),
+        )?;
+        battle.start_turn();
+        Some(battle)
+    }
+
+    fn construct_inline(
+        setup: super::InlineEncounter,
+        rng: Pcg32,
+        global_rng: Pcg32,
+        roster: [&str; 3],
+        passives: BattlePassives,
+    ) -> Option<Self> {
+        let minion_job = match setup.biome_id {
+            "RUINS_BIOME" => Some(Job::FireMinion),
+            "HARBOR_BIOME" => Some(Job::IceMinion),
+            "MOUNTAIN_BIOME" => Some(Job::EarthMinion),
+            "SWAMP_BIOME" => Some(Job::DarkMinion),
+            "FOREST_BIOME" => Some(Job::LightMinion),
+            "DESERT_BIOME" => Some(Job::AirMinion),
+            "BOSS_BIOME" => None,
+            _ => return None,
+        };
+        let board = legend_board(setup.scenario_index)?;
+        let mut units = Vec::with_capacity(TILE_COUNT);
+        for (role, id) in roster.into_iter().enumerate() {
+            let job = Job::champion_for_id(id)?;
+            if job.champion_role() != Some(role) {
+                return None;
+            }
+            let mut champion =
+                LegendUnit::new(job, board.initial_pos[role], board.max_hp[role].into());
+            champion.rebirth = passives.shibboleth;
+            units.push(champion);
+        }
+        for &(job, tile, health) in &setup.enemies[..setup.enemy_len] {
+            units.push(LegendUnit::new(job, tile, health));
+        }
+        Some(Self {
+            board,
+            blocked: board.blocked,
+            units,
+            rng,
+            global_rng,
+            minion_job,
+            minions_per_turn: setup.minions_per_turn,
+            turn: 0,
+            actions: 0,
+            overkill: 0,
+            minions_killed: 0,
+            extra_xp: 0,
+            last_scroll: None,
+            last_scroll_code: 0,
+            pending_skill_scrolls: (0, 1),
+            equipped_upgrades: 0,
+            outcome: Outcome::Ongoing,
+            recent_movers: [None; PARTY_SIZE],
+            turn_start_health: [0; PARTY_SIZE],
+            passives,
+            summons: BattleSummons::default(),
+            upgrades: UpgradeSet::default(),
+            upgrade_event_depth: 0,
+            upgrade_scrolls: Vec::new(),
+            upgrade_memory: [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES],
+            scroll_inventory: [None; 4],
+            bomb_damage_bonus: 0,
+            damage_cause: DamageSource::Other,
+            party_level: 1,
+            upgrade_scroll_levels: Vec::new(),
+            upgrade_heal_log: Vec::new(),
+            protect_loss_dispatched: 0,
+            intercept_piercing: None,
+            battle_end_dispatched: false,
+            level3_scroll_damage_bonus: 0,
+            execute_death_responses: false,
+            player_template_bonus: 0,
+            scroll_cast_requests: Vec::new(),
+            engine_modifier_dispatched: [0; 4],
+        })
     }
 
     pub(super) fn from_party(
@@ -2241,16 +2393,18 @@ impl LegendBattle {
                 damage
             }
         };
-        let mut revenge_targets = Vec::new();
+        let mut revenge_targets = [0u8; 32];
+        let mut revenge_len = 0usize;
+        let mut revenge_mask = 0u128;
         let mut friendly_fire = false;
         let mut champion_deaths = 0;
         let mut dead_ooze = 0u32;
-        let mut astral_hits = Vec::new();
+        let mut astral_hits = 0u128;
         let mut damaged_tiles = 0u32;
         let mut dealt_damage = false;
         let mut killed_ice_minions = 0;
         let mut killed_earth_minion = false;
-        let mut reborn = Vec::new();
+        let mut reborn = 0u128;
         let mut astral_deaths = 0;
         let mut dead_air_tiles = 0;
         let mut dead_bomb_tiles = 0;
@@ -2391,10 +2545,13 @@ impl LegendBattle {
                 if !execute
                     && !steal
                     && unit.revenge != 0
-                    && i >= PARTY_SIZE
-                    && !revenge_targets.contains(&i)
+                    && (PARTY_SIZE..128).contains(&i)
+                    && (revenge_mask & (1u128 << i)) == 0
+                    && revenge_len < revenge_targets.len()
                 {
-                    revenge_targets.push(i);
+                    revenge_mask |= 1u128 << i;
+                    revenge_targets[revenge_len] = i as u8;
+                    revenge_len += 1;
                 }
                 // Rebirth responds to the death event without removing it from the aggregate.
                 if self.units[i].health == 0 {
@@ -2406,16 +2563,13 @@ impl LegendBattle {
                     killed_minions += u16::from(unit.job.is_minion());
                     astral_deaths += u16::from(unit.job.is_astral());
                 }
-                if self.units[i].health == 0 && unit.rebirth && i >= PARTY_SIZE {
-                    // Rebirth revives at max health afterwards, but the Death
-                    // event stays in the minion action aggregate: its death
-                    // passives (air/soul/bomb/earth/ooze) still respond.
-                    reborn.push(i);
+                if self.units[i].health == 0 && unit.rebirth && (PARTY_SIZE..128).contains(&i) {
+                    reborn |= 1u128 << i;
                 }
                 killed_ice_minions +=
                     u16::from(unit.job == Job::IceMinion && self.units[i].health == 0);
-                if dealt > 0 && matches!(unit.job, Job::Fairy | Job::Wurm) {
-                    astral_hits.push(i);
+                if dealt > 0 && matches!(unit.job, Job::Fairy | Job::Wurm) && i < 128 {
+                    astral_hits |= 1u128 << i;
                 }
                 if self.units[i].health == 0 {
                     if unit.job == Job::SoulMinion {
@@ -2437,7 +2591,9 @@ impl LegendBattle {
                 self.heal_living(stealer, std::mem::take(&mut stolen_health));
             }
             self.resolve_champion_rebirth(true);
-            for i in reborn.drain(..) {
+            while reborn != 0 {
+                let i = reborn.trailing_zeros() as usize;
+                reborn &= reborn - 1;
                 self.revive(i);
             }
             // Ooze intercepts its death before the battle checks for victory.
@@ -2760,10 +2916,10 @@ impl LegendBattle {
         if self.outcome != Outcome::Ongoing {
             return;
         }
-        if self.units[actor].health != 0 {
+        if self.units[actor].health != 0 && revenge_len != 0 {
             let mut counter = 0u16;
-            for i in revenge_targets {
-                let unit = &mut self.units[i];
+            for &idx in &revenge_targets[..revenge_len] {
+                let unit = &mut self.units[usize::from(idx)];
                 counter = counter.saturating_add(unit.revenge);
                 unit.revenge = if unit.health == 0 {
                     0
@@ -2785,7 +2941,7 @@ impl LegendBattle {
             minion_damage.merge(self.soul_death_damage(soul_death_damage));
         }
         astral_deaths += minion_damage.astral_deaths;
-        astral_hits.extend(minion_damage.hits);
+        astral_hits |= minion_damage.hits;
         if self.outcome != Outcome::Ongoing {
             return;
         }
@@ -2867,7 +3023,7 @@ impl LegendBattle {
         passive_damage.merge(self.skill_passive_damage(actor, &swaps, friendly_fire));
         passive_damage.merge(self.react_to_captain_action(dealt_damage, killed_minions));
         astral_deaths += passive_damage.astral_deaths;
-        astral_hits.extend(passive_damage.hits);
+        astral_hits |= passive_damage.hits;
         if self.outcome != Outcome::Ongoing {
             return;
         }
@@ -3723,21 +3879,35 @@ impl LegendBattle {
     }
 
     fn best_teleport_tiles(&self, available: u32) -> u32 {
+        let mut champ_tiles = [0usize; PARTY_SIZE];
+        let mut count = 0usize;
+        for champion in &self.units[..PARTY_SIZE] {
+            if champion.health != 0 {
+                champ_tiles[count] = usize::from(champion.tile);
+                count += 1;
+            }
+        }
+        let default_blocked = self.blocked == self.board.blocked;
         let mut best = u32::MAX;
         let mut ties = 0;
         for tile in BitIndexes(available) {
-            let mut distance = 0;
-            let mut count = 0;
-            for champion in self.units[..PARTY_SIZE].iter().filter(|u| u.health != 0) {
-                distance += u32::from(self.board.distance[tile][champion.tile as usize]);
-                count += 1;
-            }
-            let average = if count == 0 {
-                0
-            } else {
-                distance.div_ceil(count)
+            let row = &self.board.distance[tile];
+            let average = match count {
+                0 => 0,
+                1 => u32::from(row[champ_tiles[0]]),
+                2 => (u32::from(row[champ_tiles[0]]) + u32::from(row[champ_tiles[1]]) + 1) >> 1,
+                _ => {
+                    let d = u32::from(row[champ_tiles[0]])
+                        + u32::from(row[champ_tiles[1]])
+                        + u32::from(row[champ_tiles[2]]);
+                    ((d + 2) * 0x5556) >> 16
+                }
             };
-            let degree = (self.board.neighbors[tile] & !self.blocked).count_ones();
+            let degree = if default_blocked {
+                u32::from(self.board.free_degree[tile])
+            } else {
+                (self.board.neighbors[tile] & !self.blocked).count_ones()
+            };
             let score = average + 4u32.saturating_sub(degree);
             if score < best {
                 best = score;
@@ -3752,39 +3922,43 @@ impl LegendBattle {
 
     fn teleport_astrals(&mut self) {
         let occupied = self.occupancy();
-        let mut pending: Vec<_> = self
-            .units
-            .iter()
-            .enumerate()
-            .filter(|(_, u)| u.health != 0 && u.job.is_astral())
-            .map(|(i, _)| i)
-            .collect();
-        pending.sort_by_key(|&i| {
-            (self.board.neighbors[self.units[i].tile as usize] & !(occupied | self.blocked))
-                .count_ones()
-        });
+        let free_init = !(occupied | self.blocked);
+        let mut pending = [(0u8, 0u8); 32];
+        let mut pend_len = 0usize;
+        for (i, u) in self.units.iter().enumerate() {
+            if u.health != 0 && u.job.is_astral() && pend_len < pending.len() {
+                let deg =
+                    (self.board.neighbors[usize::from(u.tile)] & free_init).count_ones() as u8;
+                let mut pos = pend_len;
+                while pos > 0 && pending[pos - 1].0 > deg {
+                    pending[pos] = pending[pos - 1];
+                    pos -= 1;
+                }
+                pending[pos] = (deg, i as u8);
+                pend_len += 1;
+            }
+        }
         let mut claimed = 0u32;
         let mut freed = 0u32;
-        while !pending.is_empty() {
-            let previous_count = pending.len();
+        while pend_len != 0 {
+            let previous_count = pend_len;
             let mut cursor = 0;
-            while cursor < pending.len() {
-                let i = pending[cursor];
+            while cursor < pend_len {
+                let i = usize::from(pending[cursor].1);
                 let from = self.units[i].tile;
-                let available = self.board.neighbors[from as usize]
-                    & (freed | !(occupied | self.blocked))
-                    & !claimed;
+                let available =
+                    self.board.neighbors[usize::from(from)] & (freed | free_init) & !claimed;
                 let ties = self.best_teleport_tiles(available);
                 if let Some(to) = self.pick_tile(ties) {
                     self.units[i].tile = to;
                     claimed |= 1 << to;
                     freed |= 1 << from;
-                    pending.remove(cursor);
+                    pending.copy_within(cursor + 1..pend_len, cursor);
+                    pend_len -= 1;
                 }
-                // Erase while iterating advances past the element that shifted into this slot.
                 cursor += 1;
             }
-            if pending.len() == previous_count {
+            if pend_len == previous_count {
                 break;
             }
         }

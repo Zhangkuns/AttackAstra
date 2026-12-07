@@ -19,44 +19,40 @@ pub(super) struct BattlePassives {
 
 impl BattlePassives {
     pub(super) fn from_party(party: &LegendParty) -> Self {
-        let has = |owner, id| {
-            party
-                .equipped()
-                .iter()
-                .any(|u| u.owner == owner && u.id == id)
-        };
-        Self {
-            shibboleth: has("ACOLYTE_JOB", "SHIBBOLETH"),
-            pathos: has("ACOLYTE_JOB", "PATHOS"),
-            last_rites: has("ACOLYTE_JOB", "LAST_RITES"),
-            axe_boomerang: has("GLADIATOR_JOB", "AXE_BOOMERANG"),
-            war_cry: has("GLADIATOR_JOB", "WARCRY"),
-            inquisition: has("TEMPLAR_JOB", "INQUISITION"),
-            conquest: has("TEMPLAR_JOB", "CONQUEST"),
-            arsenal: has("BOMBARD_JOB", "ARSENAL"),
-            longshot: has("HUNTER_JOB", "LONGSHOT"),
-            abattoir: has("BUTCHER_JOB", "ABATTOIR"),
-            dominance: has("TYRANT_JOB", "DOMINANCE"),
-            one_with_nature: has("DRUID_JOB", "ONE_WITH_NATURE"),
-            flow: has("SORCERER_JOB", "FLOW"),
+        let mut p = Self::default();
+        for u in party.equipped() {
+            match (u.owner, u.id) {
+                ("ACOLYTE_JOB", "SHIBBOLETH") => p.shibboleth = true,
+                ("ACOLYTE_JOB", "PATHOS") => p.pathos = true,
+                ("ACOLYTE_JOB", "LAST_RITES") => p.last_rites = true,
+                ("GLADIATOR_JOB", "AXE_BOOMERANG") => p.axe_boomerang = true,
+                ("GLADIATOR_JOB", "WARCRY") => p.war_cry = true,
+                ("TEMPLAR_JOB", "INQUISITION") => p.inquisition = true,
+                ("TEMPLAR_JOB", "CONQUEST") => p.conquest = true,
+                ("BOMBARD_JOB", "ARSENAL") => p.arsenal = true,
+                ("HUNTER_JOB", "LONGSHOT") => p.longshot = true,
+                ("BUTCHER_JOB", "ABATTOIR") => p.abattoir = true,
+                ("TYRANT_JOB", "DOMINANCE") => p.dominance = true,
+                ("DRUID_JOB", "ONE_WITH_NATURE") => p.one_with_nature = true,
+                ("SORCERER_JOB", "FLOW") => p.flow = true,
+                _ => {}
+            }
         }
+        p
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct PassiveDamage {
     pub(super) astral_deaths: u16,
-    pub(super) hits: Vec<usize>,
+    pub(super) hits: u128,
 }
 
 impl PassiveDamage {
+    #[inline(always)]
     pub(super) fn merge(&mut self, other: Self) {
         self.astral_deaths += other.astral_deaths;
-        for index in other.hits {
-            if !self.hits.contains(&index) {
-                self.hits.push(index);
-            }
-        }
+        self.hits |= other.hits;
     }
 }
 
@@ -80,15 +76,18 @@ impl LegendBattle {
             if !active || self.outcome != Outcome::Ongoing {
                 continue;
             }
-            let targets = self
-                .units
-                .iter()
-                .enumerate()
-                .filter_map(|(index, unit)| {
-                    (unit.health != 0 && unit.job.is_astral()).then_some((index, 1))
-                })
-                .collect::<Vec<_>>();
-            result.merge(self.apply_event_damage(targets, piercing).0);
+            let mut targets = [(0usize, 1u16); 32];
+            let mut len = 0;
+            for (index, unit) in self.units.iter().enumerate() {
+                if unit.health != 0 && unit.job.is_astral() && len < targets.len() {
+                    targets[len] = (index, 1);
+                    len += 1;
+                }
+            }
+            result.merge(
+                self.apply_event_damage(targets[..len].iter().copied(), piercing)
+                    .0,
+            );
         }
         result
     }
@@ -102,7 +101,8 @@ impl LegendBattle {
         }
         let origin = usize::from(self.units[2].tile);
         let mut furthest = 0;
-        let mut targets = Vec::new();
+        let mut targets = [0usize; 32];
+        let mut len = 0;
         for (index, unit) in self.units.iter().enumerate().skip(PARTY_SIZE) {
             if unit.health == 0 || !unit.job.is_astral() {
                 continue;
@@ -110,13 +110,14 @@ impl LegendBattle {
             let distance = self.board.distance[origin][usize::from(unit.tile)];
             if distance > furthest {
                 furthest = distance;
-                targets.clear();
+                len = 0;
             }
-            if distance == furthest {
-                targets.push(index);
+            if distance == furthest && len < targets.len() {
+                targets[len] = index;
+                len += 1;
             }
         }
-        let target = match targets.as_slice() {
+        let target = match &targets[..len] {
             [] => return,
             [only] => *only,
             tied => tied[self.rng.bounded(tied.len() as u32) as usize],
@@ -128,14 +129,15 @@ impl LegendBattle {
         if !self.passives.abattoir || self.units[2].health == 0 {
             return;
         }
-        let targets = self
-            .units
-            .iter()
-            .enumerate()
-            .skip(PARTY_SIZE)
-            .filter_map(|(index, unit)| (unit.health == 1).then_some((index, 0)))
-            .collect::<Vec<_>>();
-        self.execute_enemies(targets);
+        let mut targets = [(0usize, 0u16); 32];
+        let mut len = 0;
+        for (index, unit) in self.units.iter().enumerate().skip(PARTY_SIZE) {
+            if unit.health == 1 && len < targets.len() {
+                targets[len] = (index, 0);
+                len += 1;
+            }
+        }
+        self.execute_enemies(targets[..len].iter().copied());
     }
 
     pub(super) fn apply_war_cry(&mut self, astral_deaths: u16) {
@@ -208,15 +210,18 @@ impl LegendBattle {
             return damage;
         }
         for _ in 0..deaths {
-            let targets = self
-                .units
-                .iter()
-                .enumerate()
-                .filter_map(|(index, unit)| {
-                    (unit.health != 0 && unit.job.is_astral()).then_some((index, 4))
-                })
-                .collect::<Vec<_>>();
-            damage.merge(self.apply_event_damage(targets, false).0);
+            let mut targets = [(0usize, 4u16); 32];
+            let mut len = 0;
+            for (index, unit) in self.units.iter().enumerate() {
+                if unit.health != 0 && unit.job.is_astral() && len < targets.len() {
+                    targets[len] = (index, 4);
+                    len += 1;
+                }
+            }
+            damage.merge(
+                self.apply_event_damage(targets[..len].iter().copied(), false)
+                    .0,
+            );
             if self.outcome != Outcome::Ongoing {
                 break;
             }
@@ -239,11 +244,14 @@ impl LegendBattle {
         }
     }
 
-    pub(super) fn astral_hit_responses(&mut self, mut hits: Vec<usize>) {
-        hits.sort_unstable();
-        hits.dedup();
+    pub(super) fn astral_hit_responses(&mut self, mut hits: u128) {
+        if hits == 0 {
+            return;
+        }
         let mut wurm = None;
-        for index in hits {
+        while hits != 0 {
+            let index = hits.trailing_zeros() as usize;
+            hits &= hits - 1;
             let unit = self.units[index];
             if unit.health == 0 {
                 continue;
@@ -285,14 +293,14 @@ impl LegendBattle {
                 if index == usize::MAX
                     || index < PARTY_SIZE
                     || self.units[index].health == 0
-                    || result.hits.contains(&index)
+                    || (index < 128 && (result.hits & (1u128 << index)) != 0)
                 {
                     continue;
                 }
                 let unit = self.units[index];
                 // A damage event can be intercepted or reduced to zero.
-                if self.damage(index, 1) != 0 {
-                    result.hits.push(index);
+                if self.damage(index, 1) != 0 && index < 128 {
+                    result.hits |= 1u128 << index;
                 }
                 if self.units[index].health == 0 {
                     // The champion passive's kills are their own minion-action
@@ -339,8 +347,8 @@ impl LegendBattle {
                 count => self.rng.bounded(count as u32) as usize,
             };
             if let Some((index, _)) = targets().nth(choice) {
-                if self.damage(index, 2) != 0 && !result.hits.contains(&index) {
-                    result.hits.push(index);
+                if self.damage(index, 2) != 0 && index < 128 {
+                    result.hits |= 1u128 << index;
                 }
                 if self.units[index].health == 0 {
                     self.finish_passive_astral_death(index, &mut result);

@@ -76,8 +76,10 @@ pub struct LegendCampaign {
 impl LegendCampaign {
     pub fn new(seed: u64) -> Self {
         let setup = LegendSetup::from_seed(seed);
-        let battle = LegendBattle::from_setup(
-            setup.encounter(0, 0).expect("first Legend encounter"),
+        let battle = LegendBattle::from_setup_inline(
+            setup
+                .encounter_inline(0, 0)
+                .expect("first Legend encounter"),
             Pcg32::new(seed),
             Pcg32::new(seed),
         )
@@ -517,17 +519,15 @@ impl LegendCampaign {
         let (region, encounter) = self.location();
         let setup = self
             .setup
-            .encounter(region, encounter)
+            .encounter_inline(region, encounter)
             .expect("Legend encounter");
         let battle = if let Some(party) = &mut self.party {
-            LegendBattle::from_party(setup, rng, global_rng, party)
+            LegendBattle::from_party_inline(setup, rng, global_rng, party)
         } else {
-            LegendBattle::from_setup(setup, rng, global_rng)
+            LegendBattle::from_setup_inline(setup, rng, global_rng)
         };
         self.battle = Some(battle.expect("supported Legend encounter"));
         self.phase = LegendPhase::Battle;
-        // REVISION can queue a cast during the TurnStart that `from_party` runs;
-        // resolve it before the first action of this battle.
         self.drain_battle_upgrade_scrolls();
         self.settle_battle_outcome();
     }

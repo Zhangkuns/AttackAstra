@@ -885,14 +885,27 @@ pub(super) fn intercept(
 /// from `impacted_units`, so they take no damage; `_execute_post_damage_logic`
 /// then heals each assisted unit by `health_template_1`.
 pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
-    if ctx.upgrade != Some("POLLINATION") {
-        return;
-    }
-    for index in 0..PARTY_SIZE {
-        let unit = ctx.battle.units()[index];
-        if unit.health != 0 && ctx.area & (1 << unit.tile) != 0 {
-            ctx.damage[usize::from(unit.tile)] = 0;
+    match ctx.upgrade {
+        Some("POLLINATION") => {
+            for index in 0..PARTY_SIZE {
+                let unit = ctx.battle.units()[index];
+                if unit.health != 0 && ctx.area & (1 << unit.tile) != 0 {
+                    ctx.damage[usize::from(unit.tile)] = 0;
+                }
+            }
         }
+        Some("SPEAKER_OF_THE_FLAME") => {
+            const DAMAGE_TEMPLATE_2: u16 = 1;
+            let actor_tile = usize::from(ctx.battle.units()[ctx.actor].tile);
+            for unit in &ctx.battle.units()[PARTY_SIZE..] {
+                if unit.health != 0 && ctx.area & (1 << unit.tile) != 0 {
+                    let tile = usize::from(unit.tile);
+                    ctx.damage[tile] = ctx.damage[tile].saturating_add(DAMAGE_TEMPLATE_2);
+                }
+            }
+            ctx.damage[actor_tile] = ctx.damage[actor_tile].saturating_add(DAMAGE_TEMPLATE_2);
+        }
+        _ => {}
     }
 }
 

@@ -288,13 +288,18 @@ fn summon_family(skill: &str) -> Option<&'static str> {
 // ---------------------------------------------------------------------------
 
 pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    // ChampionPassive_Brand.gd: every PLAYER unit loses health_template_1 max
-    // health (`_alter_unit_stats` runs for every unit on the board).
-    if ctx.id() == "BRAND" {
-        let loss = ctx.health_template(1).unwrap_or(0) as i16;
-        for index in 0..PARTY_SIZE {
-            ctx.add_max_health(index, -loss);
+    match ctx.id() {
+        "BRAND" => {
+            let loss = ctx.health_template(1).unwrap_or(0) as i16;
+            for index in 0..PARTY_SIZE {
+                ctx.add_max_health(index, -loss);
+            }
         }
+        "TITANIC_STRENGTH" => {
+            let amount = ctx.health_template(1).unwrap_or(0) as i16;
+            ctx.add_max_health(ctx.owner, amount);
+        }
+        _ => {}
     }
 }
 
@@ -329,6 +334,24 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         "MITHRIL_MAIL" => mithril_mail(ctx, event),
         "NIGHT_WATCH" => night_watch(ctx, event),
         "OASIS_CRYSTAL" => oasis_crystal(ctx, event),
+        "PEARLESCENT_ARMOR" => {
+            if !matches!(event, UpgradeEvent::TurnStart) {
+                return false;
+            }
+            let first = ctx.health_template(1).unwrap_or(0);
+            let bonus = ctx.health_template(2).unwrap_or(0);
+            let threshold = ctx.mod_template(1).map_or(0, |(_, v)| v.max(0) as u16);
+            let mut healed = false;
+            for i in 0..PARTY_SIZE {
+                let u = ctx.unit(i);
+                if u.health() != 0 && u.revenge() != 0 {
+                    let amt = first + if u.revenge() >= threshold { bonus } else { 0 };
+                    ctx.heal(i, amt);
+                    healed = true;
+                }
+            }
+            healed
+        }
         "RUBY_VINTAGE" => ruby_vintage(ctx, event),
         "RUNE_OF_RESONANCE" => rune_of_resonance(ctx, event),
         "RUNIC_HAMMER" => runic_hammer(ctx, event),

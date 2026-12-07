@@ -305,8 +305,9 @@ impl LegendBattle {
             }
             if matches!(impact, EventImpact::Damage { .. })
                 && matches!(unit.job, Job::Fairy | Job::Wurm)
+                && index < 128
             {
-                result.hits.push(index);
+                result.hits |= 1u128 << index;
             }
             if killed {
                 result.astral_deaths += u16::from(unit.job.is_astral());
@@ -557,9 +558,10 @@ impl LegendBattle {
         summary
     }
 
-    pub(super) fn execute_enemies(&mut self, targets: Vec<(usize, u16)>) {
-        if !targets.is_empty() {
-            self.apply_scroll_impact(targets, EventImpact::Execute);
+    pub(super) fn execute_enemies(&mut self, targets: impl IntoIterator<Item = (usize, u16)>) {
+        let mut iter = targets.into_iter().peekable();
+        if iter.peek().is_some() {
+            self.apply_scroll_impact(iter, EventImpact::Execute);
         }
     }
 

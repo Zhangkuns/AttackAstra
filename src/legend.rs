@@ -45,6 +45,7 @@ const SINGLES: [&str; 5] = [
 const GLOBALS: [&str; 3] = ["FAIRY_JOB", "GARGOYLE_JOB", "OOZE_JOB"];
 
 type SpawnSlots = [Vec<[i16; 2]>; 3];
+type SpawnTileSlots = [Vec<u8>; 3];
 
 #[derive(Deserialize)]
 struct SpawnCandidates(u16, SpawnSlots);
@@ -64,6 +65,31 @@ fn spawn_candidates(scenario: u16) -> &'static SpawnSlots {
     table[usize::from(scenario)]
         .as_ref()
         .expect("every Legend scenario has spawn candidates")
+}
+
+fn spawn_tile_candidates(scenario: u16) -> &'static SpawnTileSlots {
+    static TILES: OnceLock<[Option<SpawnTileSlots>; 64]> = OnceLock::new();
+    let table = TILES.get_or_init(|| {
+        std::array::from_fn(|sc| {
+            let board = legend_board(sc as u16)?;
+            let slots = spawn_candidates(sc as u16);
+            Some(std::array::from_fn(|s| {
+                slots[s]
+                    .iter()
+                    .map(|&c| {
+                        board
+                            .coords
+                            .iter()
+                            .position(|p| p.map(i16::from) == c)
+                            .expect("spawn tile on board") as u8
+                    })
+                    .collect()
+            }))
+        })
+    });
+    table[usize::from(scenario)]
+        .as_ref()
+        .expect("every Legend scenario has board tiles")
 }
 
 pub fn legend_board(scenario: u16) -> Option<&'static crate::Board> {
@@ -138,7 +164,92 @@ pub struct LegendSetup {
     first_enemy_ids: [&'static str; 3],
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::legend) struct InlineEncounter {
+    pub(in crate::legend) encounter: usize,
+    pub(in crate::legend) biome_id: &'static str,
+    pub(in crate::legend) scenario_index: u16,
+    pub(in crate::legend) minions_per_turn: u8,
+    pub(in crate::legend) enemies: [(battle::Job, u8, u16); 3],
+    pub(in crate::legend) enemy_len: usize,
+}
+
 impl LegendSetup {
+    pub(in crate::legend) fn encounter_inline(
+        &self,
+        region: usize,
+        encounter: usize,
+    ) -> Option<InlineEncounter> {
+        let current = self.regions.get(region)?;
+        let scenario_index = *current.scenario_indices.get(encounter)?;
+        let regional: [_; 3] = std::array::from_fn(|i| {
+            let route = &self.regions[i];
+            REGIONAL
+                .iter()
+                .find(|entry| entry.0 == route.biome_id)
+                .unwrap()
+        });
+        let small = |i: usize| regional[i].1;
+        let large = |i: usize| regional[i].2;
+        let common = self.common_enemy_ids;
+        let (minions_per_turn, jobs): (u8, &[_]) = match (region, encounter) {
+            (0, 0) => (2, &self.first_enemy_ids),
+            (0, 1) => (2, &[small(0), common[5], common[1]]),
+            (0, 2) => (3, &[small(0), common[2], large(0)]),
+            (1, 0) => (2, &[small(1), common[3], common[0]]),
+            (1, 1) => (2, &[small(1), common[4], common[5]]),
+            (1, 2) => (3, &[large(1), small(1), common[4]]),
+            (2, 0) => (2, &[small(2), common[5], common[4]]),
+            (2, 1) => (2, &[large(2), common[1], small(2)]),
+            (2, 2) => (2, &[large(2), small(2), common[5]]),
+            (3, 0) => (0, &[small(0), small(1), small(2)]),
+            (3, 1) => (0, &[large(0), large(1), large(2)]),
+            (3, 2) => (
+                0,
+                match self.boss_indices[0] {
+                    0 => &["ANGEL_JOB", "DEVIL_JOB", "GOBLIN_JOB"],
+                    1 => &["LICH_JOB"],
+                    2 => &["CERBERUS_JOB"; 3],
+                    _ => unreachable!(),
+                },
+            ),
+            _ => unreachable!(),
+        };
+        let tile_candidates = spawn_tile_candidates(scenario_index);
+        let offset =
+            (self.seed as i64).wrapping_sub(999).unsigned_abs() + (3 * region + encounter) as u64;
+        let reg16 = region as u16;
+        let mut ranked = [(0u8, battle::Job::Goblin, 0u8, 0u16); 3];
+        let enemy_len = jobs.len();
+        for (slot, &job_id) in jobs.iter().enumerate() {
+            let (base, factor, rank) = enemy_stats(job_id);
+            let scaling = match factor {
+                1 => 1 + reg16 + u16::from(reg16 >= 1),
+                2 => 2 + 2 * reg16,
+                3 => 1 + 2 * reg16 + u16::from(reg16 >= 2),
+                _ => unreachable!(),
+            };
+            let tile =
+                tile_candidates[slot][(offset % tile_candidates[slot].len() as u64) as usize];
+            let job = battle::Job::enemy_for_id(job_id)?;
+            let mut pos = slot;
+            while pos > 0 && ranked[pos - 1].0 > rank {
+                ranked[pos] = ranked[pos - 1];
+                pos -= 1;
+            }
+            ranked[pos] = (rank, job, tile, base + scaling);
+        }
+        let enemies = std::array::from_fn(|i| (ranked[i].1, ranked[i].2, ranked[i].3));
+        Some(InlineEncounter {
+            encounter,
+            biome_id: current.biome_id,
+            scenario_index,
+            minions_per_turn,
+            enemies,
+            enemy_len,
+        })
+    }
+
     pub fn from_seed(seed: u64) -> Self {
         let mut world = Pcg32::new(seed);
         let mut biomes = REGIONAL;
