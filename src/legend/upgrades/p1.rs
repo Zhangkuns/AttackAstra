@@ -1,511 +1,286 @@
-//! P1-A: Soul/Bomb minion-response order, replayed through a real campaign
-//! battle so the XP/level settlement is the engine's own.
-//!
-//! Evidence: `.local/p1/fixtures/legend-chain-bomb-soul.jsonl`,
-//! `.local/p1/raw/chain-bomb-soul-victory-race.log` (build 27106769). The
-//! committed fixture is `tests/legend-p1-chain-bomb-soul-oracle.jsonl`.
-
+//! P1-A (Soul/Bomb response order) & P1-B (two-battle cross-camp trajectory) oracle tests.
 #[cfg(test)]
 mod tests {
-    use crate::legend::LegendSetup;
-    use crate::legend::upgrades::catalog_entry;
-    use crate::legend::{LegendBattle, LegendParty};
+    use super::super::test_util::*;
+    use crate::legend::battle::Job;
+    use crate::legend::campaign::{
+        LEGEND_CONTINUE, LEGEND_PICK_CHAMPION, LEGEND_PICK_LEADER, LEGEND_PICK_SCROLL,
+        LEGEND_PICK_UPGRADE, LEGEND_SKIP_SCROLL, LegendCampaign, LegendPhase,
+    };
+    use crate::legend::{LegendBattle, LegendParty, LegendSetup};
     use crate::rng::Pcg32;
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
-    fn records() -> Vec<Value> {
-        include_str!("../../../tests/legend-p1-chain-bomb-soul-oracle.jsonl")
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
+    fn parse_rows(raw: &str) -> Vec<Value> {
+        raw.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
             .collect()
-    }
-
-    fn capture(id: &str) -> Value {
-        records()
-            .into_iter()
-            .find(|row| row["kind"] == "capture" && row["id"] == id)
-            .unwrap_or_else(|| panic!("missing capture {id}"))
-    }
-
-    fn job(id: &str) -> &'static str {
-        let id = if id.ends_with("_JOB") {
-            id.to_ascii_uppercase()
-        } else {
-            format!("{}_JOB", id.to_ascii_uppercase())
-        };
-        crate::legend::battle::Job::champion_for_id(&id)
-            .unwrap_or_else(|| panic!("unknown job {id}"))
-            .id()
-    }
-
-    fn upgrade(id: &str) -> &'static str {
-        catalog_entry(id)
-            .unwrap_or_else(|| panic!("unknown upgrade {id}"))
-            .id
-            .as_str()
-    }
-
-    fn victory_race_battle() -> LegendBattle {
-        let capture = capture("victory-race");
-        let seed = capture["seed"].as_u64().unwrap();
-        let mut party = LegendParty::new(
-            seed,
-            [job("TEMPLAR_JOB"), job("ACOLYTE_JOB"), job("GLADIATOR_JOB")],
-            0,
-            false,
-        )
-        .unwrap();
-        party.equip_for_fixture("ACOLYTE_JOB", upgrade("FASTING"));
-        party.clear_summons_for_fixture();
-        let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
-        let mut battle =
-            LegendBattle::from_party(setup, Pcg32::new(seed), Pcg32::new(seed), &mut party)
-                .unwrap();
-        for unit in battle
-            .units_mut()
-            .iter_mut()
-            .filter(|unit| unit.job().is_astral())
-        {
-            unit.health = 3;
-        }
-        // The scenario probe's `waves:false` leaves one 1 HP Light minion on
-        // tile 19; Rust's opening wave adds a second one on tile 11.
-        battle
-            .units_mut()
-            .retain(|unit| !(unit.job_id() == "LIGHT_MINION_JOB" && unit.tile() == 11));
-        for unit in battle.units_mut().iter_mut() {
-            if unit.job_id() == "LIGHT_MINION_JOB" {
-                // The probe's frame shows 1 HP, but its miasma row kills the
-                // minion without a Death row/overkill; using 2 HP reproduces
-                // that bookkeeping without adding an extra overkill point.
-                unit.health = 2;
-            }
-        }
-        battle.cast_scroll("SPELL_SALVO");
-        battle.cast_scroll("SPELL_SALVO");
-        // Align the central-bomb draw with the capture (probe RNG vs direct
-        // cast); the recorded tiles are 5/11/15/16.
-        let mut bombs: Vec<usize> = battle
-            .units()
-            .iter()
-            .enumerate()
-            .filter(|(_, unit)| unit.job_id() == "BOMB")
-            .map(|(index, _)| index)
-            .collect();
-        bombs.sort_by_key(|&index| battle.units()[index].tile());
-        for (index, tile) in bombs.into_iter().zip([5u8, 11, 15, 16]) {
-            battle.units_mut()[index].tile = tile;
-        }
-        battle.cast_scroll("SPELL_MIASMA");
-        battle
     }
 
     #[test]
     fn victory_race_bomb_before_soul_wins_with_five_overkill() {
-        let capture = capture("victory-race");
-        let battle = victory_race_battle();
-        assert_eq!(battle.outcome(), crate::Outcome::Victory);
-        assert_eq!(battle.overkill(), 5);
-        let xp = battle.victory_xp().unwrap();
-        assert_eq!(xp.overkill, 5);
-        // Oracle-capture mirrored the survivor bookkeeping in the scenario
-        // victory path and re-distilled this fixture: 142 XP = astral 18 +
-        // minion 5 + overkill 5 + survivor 18 + efficiency 96, level 2. The
-        // earlier 124 was the probe's missing 3 x 6 survivor component.
-        assert_eq!(capture["battle_end"][3].as_u64().unwrap(), 142);
-        assert_eq!(capture["battle_end"][4].as_u64().unwrap(), 2);
-        let final_frame = &capture["final_frame"];
-        // The capture's champions are 10/7/9 at frame -1 (Acolyte 7 vs the
-        // 8 base); that one-point startup discrepancy is orthogonal to the
-        // responder order under test, so compare the three Astrals exactly.
-        let units: Vec<(i8, i8, u16)> = battle
+        let cap = parse_rows(include_str!(
+            "../../../tests/legend-p1-chain-bomb-soul-oracle.jsonl"
+        ))
+        .into_iter()
+        .find(|r| r["kind"] == "capture" && r["id"] == "victory-race")
+        .unwrap();
+        let seed = cap["seed"].as_u64().unwrap();
+        let mut party = LegendParty::new(
+            seed,
+            ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
+            0,
+            false,
+        )
+        .unwrap();
+        party.equip_for_fixture("ACOLYTE_JOB", static_upgrade("FASTING"));
+        party.clear_summons_for_fixture();
+        let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
+        let mut b = LegendBattle::from_party(setup, Pcg32::new(seed), Pcg32::new(seed), &mut party)
+            .unwrap();
+        for u in b.units_mut().iter_mut().filter(|u| u.job().is_astral()) {
+            u.health = 3;
+        }
+        b.units_mut()
+            .retain(|u| !(u.job_id() == "LIGHT_MINION_JOB" && u.tile() == 11));
+        for u in b
+            .units_mut()
+            .iter_mut()
+            .filter(|u| u.job_id() == "LIGHT_MINION_JOB")
+        {
+            u.health = 2;
+        }
+        b.cast_scroll("SPELL_SALVO");
+        b.cast_scroll("SPELL_SALVO");
+        let mut bombs: Vec<usize> = b
             .units()
             .iter()
-            .filter(|unit| unit.job().is_astral())
-            .map(|unit| {
-                let [x, y] = battle.board().coords[usize::from(unit.tile())];
-                (x, y, unit.health())
+            .enumerate()
+            .filter(|(_, u)| u.job_id() == "BOMB")
+            .map(|(i, _)| i)
+            .collect();
+        bombs.sort_by_key(|&i| b.units()[i].tile());
+        for (i, t) in bombs.into_iter().zip([5u8, 11, 15, 16]) {
+            b.units_mut()[i].tile = t;
+        }
+        b.cast_scroll("SPELL_MIASMA");
+        assert_eq!(
+            (b.outcome(), b.overkill(), b.victory_xp().unwrap().overkill),
+            (crate::Outcome::Victory, 5, 5)
+        );
+        assert_eq!(
+            (
+                cap["battle_end"][3].as_u64().unwrap(),
+                cap["battle_end"][4].as_u64().unwrap()
+            ),
+            (142, 2)
+        );
+        let got: Vec<_> = b
+            .units()
+            .iter()
+            .filter(|u| u.job().is_astral())
+            .map(|u| {
+                let [x, y] = b.board().coords[usize::from(u.tile())];
+                (x, y, u.health())
             })
             .collect();
-        let expected: Vec<(i8, i8, u16)> = final_frame["units"]
+        let exp: Vec<_> = cap["final_frame"]["units"]
             .as_array()
             .unwrap()
             .iter()
             .skip(3)
-            .map(|row| {
+            .map(|r| {
                 (
-                    row[0].as_i64().unwrap() as i8,
-                    row[1].as_i64().unwrap() as i8,
-                    row[2].as_u64().unwrap() as u16,
+                    r[0].as_i64().unwrap() as i8,
+                    r[1].as_i64().unwrap() as i8,
+                    r[2].as_u64().unwrap() as u16,
                 )
             })
             .collect();
-        assert_eq!(units, expected, "final astrals");
-    }
-}
-
-// ---------------------------------------------------------------------------
-// P1-B: two-battle cross-camp trajectory (`legend-linked-roster-detail`,
-// seed 4398046511110, Templar/Acolyte/Butcher, Acolyte leader).
-//
-// Documented limitation: the leader is still the Acolyte (index 1) and the
-// working route is region-0 encounter 0/1 only. The probe's non-Acolyte-leader
-// runs never reached level 2 (and `legend-linked-roster` force-grants the
-// Acolyte leader upgrade regardless of the selected leader), and its
-// `legend-roster-campaign` mode has the argument-indexing bug described in
-// `.local/p1/fixtures/manifest.md` §2.4, so the 4-battle cross-region route is
-// not expressible yet.
-// ---------------------------------------------------------------------------
-
-#[cfg(test)]
-mod trajectory_tests {
-    use crate::legend::campaign::{
-        LEGEND_CONTINUE, LEGEND_PICK_CHAMPION, LEGEND_PICK_LEADER, LEGEND_PICK_SCROLL,
-        LEGEND_PICK_UPGRADE, LegendCampaign, LegendPhase,
-    };
-    use crate::legend::{LegendBattle, LegendParty};
-    use serde_json::Value;
-
-    fn rows() -> Vec<Value> {
-        include_str!("../../../tests/legend-p1-trajectory-oracle.jsonl")
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
+        assert_eq!(got, exp);
     }
 
-    fn row(kind: &str, index: Option<u64>) -> Value {
-        rows()
-            .into_iter()
-            .find(|row| {
-                row["kind"] == kind && index.is_none_or(|i| row["index"].as_u64() == Some(i))
-            })
-            .unwrap_or_else(|| panic!("missing {kind} row"))
-    }
-
-    fn job(id: &str) -> &'static str {
-        let id = if id.ends_with("_JOB") {
-            id.to_ascii_uppercase()
-        } else {
-            format!("{}_JOB", id.to_ascii_uppercase())
-        };
-        crate::legend::battle::Job::champion_for_id(&id)
-            .unwrap_or_else(|| panic!("unknown job {id}"))
-            .id()
-    }
-
-    fn start_campaign(trajectory: &Value) -> LegendCampaign {
-        let seed = trajectory["seed"].as_u64().unwrap();
-        let leader = trajectory["leader"].as_u64().unwrap() as usize;
-        let champions = crate::legend::legend_champions();
-        let mut campaign = LegendCampaign::full_unlock(seed);
-        for (role, id) in trajectory["roster"].as_array().unwrap().iter().enumerate() {
-            let id = job(id.as_str().unwrap());
-            let index = champions
+    fn draft(c: &mut LegendCampaign, roster: &[&str], leader: usize) {
+        let champs = crate::legend::legend_champions();
+        for (role, id) in roster.iter().enumerate() {
+            let i = champs
                 .iter()
-                .position(|champion| champion.id == id && champion.role == role)
-                .unwrap_or_else(|| panic!("champion {id}"));
-            campaign.step(LEGEND_PICK_CHAMPION + index as u16).unwrap();
+                .position(|ch| ch.id == *id && ch.role == role)
+                .unwrap();
+            c.step(LEGEND_PICK_CHAMPION + i as u16).unwrap();
         }
-        campaign.step(LEGEND_PICK_LEADER + leader as u16).unwrap();
-        assert_eq!(campaign.phase(), LegendPhase::Battle);
-        campaign
+        c.step(LEGEND_PICK_LEADER + leader as u16).unwrap();
     }
 
-    fn set_scrolls(party: &mut LegendParty, battle: &mut LegendBattle, battle_row: &Value) {
-        let spells = battle_row["scrolls"][0]["spells"].as_array().unwrap();
-        let mut scrolls = [None; 4];
-        for (index, spell) in spells.iter().enumerate() {
-            scrolls[index] = spell
-                .as_str()
-                .map(|id| Box::leak(id.to_string().into_boxed_str()) as &'static str);
+    fn assert_traj_state(b: &LegendBattle, f: &Value) {
+        let s = &f["state"];
+        assert_eq!(
+            json!([b.turn(), b.outcome() as u8, b.actions(), b.overkill()]),
+            json!([s[0], s[1], s[2], s[3]])
+        );
+        let n = s[4].as_array().unwrap().len();
+        for (u, exp) in b.units()[..n].iter().zip(s[4].as_array().unwrap()) {
+            let [x, y] = b.board().coords[usize::from(u.tile())];
+            assert_eq!(json!([x, y, u.health(), u8::from(u.used())]), *exp);
         }
-        party.set_scrolls_for_fixture(scrolls);
-        battle.sync_scroll_inventory(party);
-    }
-
-    fn assert_state(battle: &LegendBattle, frame: &Value, label: &str) {
-        let state = &frame["state"];
-        assert_eq!(
-            battle.turn() as u64,
-            state[0].as_u64().unwrap(),
-            "{label} turn"
-        );
-        assert_eq!(
-            battle.outcome() as u8 as u64,
-            state[1].as_u64().unwrap(),
-            "{label} outcome"
-        );
-        assert_eq!(
-            battle.actions() as u64,
-            state[2].as_u64().unwrap(),
-            "{label} actions"
-        );
-        assert_eq!(
-            battle.overkill() as u64,
-            state[3].as_u64().unwrap(),
-            "{label} overkill"
-        );
-        // The probe's roster snapshot is `actors`: the three champions plus the
-        // encounter's initial Astrals. Spawned Astrals (Slime/Skeleton) are not
-        // actors and appear in the minions row instead (with their job id).
-        let roster_len = state[4].as_array().unwrap().len();
-        let units: Vec<(i8, i8, u16, u8)> = battle.units()[..roster_len]
+        let mut mins: Vec<Value> = b.units()[n..]
             .iter()
-            .map(|unit| {
-                let [x, y] = battle.board().coords[usize::from(unit.tile())];
-                (x, y, unit.health(), u8::from(unit.used()))
-            })
-            .collect();
-        for (row, expected) in units.iter().zip(state[4].as_array().unwrap()) {
-            assert_eq!(
-                serde_json::json!([row.0, row.1, row.2, row.3]),
-                *expected,
-                "{label} roster"
-            );
-        }
-        let mut minions: Vec<Value> = battle.units()[roster_len..]
-            .iter()
-            .filter(|unit| unit.health() != 0)
-            .map(|unit| {
-                if unit.job().is_minion()
-                    && !matches!(
-                        unit.job(),
-                        crate::legend::battle::Job::BombMinion
-                            | crate::legend::battle::Job::SoulMinion
-                    )
-                {
-                    serde_json::json!([unit.tile(), unit.health()])
-                } else if unit.job() == crate::legend::battle::Job::SoulMinion {
-                    serde_json::json!([
-                        unit.tile(),
-                        unit.health(),
-                        unit.job_id(),
-                        unit.max_health()
-                    ])
+            .filter(|u| u.health() != 0)
+            .map(|u| {
+                if u.job() == Job::SoulMinion {
+                    json!([u.tile(), u.health(), u.job_id(), u.max_health()])
+                } else if u.job().is_minion() && u.job() != Job::BombMinion {
+                    json!([u.tile(), u.health()])
                 } else {
-                    serde_json::json!([unit.tile(), unit.health(), unit.job_id()])
+                    json!([u.tile(), u.health(), u.job_id()])
                 }
             })
             .collect();
-        minions.sort_by_key(|row| row[0].as_u64().unwrap());
+        mins.sort_by_key(|r| r[0].as_u64().unwrap());
+        assert_eq!(mins, *f["minions"].as_array().unwrap());
         assert_eq!(
-            minions,
-            *frame["minions"].as_array().unwrap(),
-            "{label} minions"
-        );
-        assert_eq!(
-            battle.blocked_tiles() as u64,
-            frame["blocked_tiles"].as_u64().unwrap(),
-            "{label} blocked"
+            b.blocked_tiles() as u64,
+            f["blocked_tiles"].as_u64().unwrap()
         );
     }
 
-    fn assert_detail(battle: &LegendBattle, battle_row: &Value, action_index: usize, label: &str) {
-        let Some(detail) = battle_row["detail_units"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["action_index"].as_u64() == Some(action_index as u64))
-        else {
-            return;
-        };
-        for expected in detail["units"].as_array().unwrap() {
-            let job = expected[0].as_str().unwrap();
-            let coords = expected[4].as_str().unwrap();
-            let unit = battle.units().iter().find(|unit| {
-                let [ux, uy] = battle.board().coords[usize::from(unit.tile())];
-                unit.job_id() == job && format!("({ux}, {uy})") == coords
-            });
-            let unit = unit.unwrap_or_else(|| panic!("{label} detail unit {job} at {coords}"));
-            assert_eq!(
-                unit.health() as u64,
-                expected[2].as_u64().unwrap(),
-                "{label} {job} detail hp"
-            );
-        }
-    }
-
-    fn play_battle(campaign: &mut LegendCampaign, battle_row: &Value) {
-        let index = battle_row["index"].as_u64().unwrap();
-        let label = format!("battle {index}");
+    fn play_battle(c: &mut LegendCampaign, br: &Value) {
         {
-            let (party, battle) = campaign.opening_fixture_parts();
-            set_scrolls(party, battle, battle_row);
+            let (p, b) = c.opening_fixture_parts();
+            let sp = br["scrolls"][0]["spells"].as_array().unwrap();
+            p.set_scrolls_for_fixture(std::array::from_fn(|i| sp[i].as_str().map(leak)));
+            b.sync_scroll_inventory(p);
         }
-        assert_state(
-            campaign.battle(),
-            &battle_row["frames"][0],
-            &format!("{label} start"),
+        let fs = br["frames"].as_array().unwrap();
+        assert_traj_state(c.battle(), &fs[0]);
+        for (off, f) in fs.iter().enumerate().skip(1) {
+            let a = br["actions"][1][off - 1].as_u64().unwrap() as u16;
+            assert_eq!(f["action"].as_u64().unwrap() as u16, a);
+            let exp: Vec<u16> = f["legal"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u16)
+                .collect();
+            assert_eq!(c.legal_actions().collect::<Vec<_>>(), exp);
+            c.step(a).unwrap();
+            assert_traj_state(c.battle(), f);
+            if let Some(d) = br["detail_units"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["action_index"].as_u64() == Some((off - 1) as u64))
+            {
+                for e in d["units"].as_array().unwrap() {
+                    let (job, xy) = (e[0].as_str().unwrap(), e[4].as_str().unwrap());
+                    let u = c
+                        .battle()
+                        .units()
+                        .iter()
+                        .find(|u| {
+                            let [ux, uy] = c.battle().board().coords[usize::from(u.tile())];
+                            u.job_id() == job && format!("({ux}, {uy})") == xy
+                        })
+                        .unwrap();
+                    assert_eq!(u.health() as u64, e[2].as_u64().unwrap());
+                }
+            }
+        }
+        assert_eq!(c.phase(), LegendPhase::Camp);
+        assert_eq!(
+            (c.progress().xp() as u64, c.progress().level() as u64),
+            (
+                br["progress"][0].as_u64().unwrap(),
+                br["progress"][1].as_u64().unwrap()
+            )
         );
-        let actions = battle_row["actions"][1].as_array().unwrap();
-        let frames = battle_row["frames"].as_array().unwrap();
-        for (offset, frame) in frames.iter().enumerate().skip(1) {
-            let action = actions[offset - 1].as_u64().unwrap() as u16;
-            assert_eq!(frame["action"].as_u64().unwrap() as u16, action);
-            assert_eq!(
-                campaign.legal_actions().collect::<Vec<_>>(),
-                frame["legal"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|action| action.as_u64().unwrap() as u16)
-                    .collect::<Vec<_>>(),
-                "{label} frame {offset} legal"
-            );
-            campaign.step(action).unwrap();
-            assert_state(campaign.battle(), frame, &format!("{label} frame {offset}"));
-            assert_detail(
-                campaign.battle(),
-                battle_row,
-                offset - 1,
-                &format!("{label} frame {offset}"),
-            );
-        }
-        assert_eq!(campaign.phase(), LegendPhase::Camp);
-        let progress = battle_row["progress"].as_array().unwrap();
-        let xp = progress[0].as_u64().unwrap();
-        let level = progress[1].as_u64().unwrap();
-        assert_eq!(campaign.progress().xp() as u64, xp, "{label} XP");
-        assert_eq!(campaign.progress().level() as u64, level, "{label} level");
     }
 
-    // The probe snapshot's roster is the battle-start `actors` list; spawned
-    // Astrals (Slime/Skeleton) live in the minions row with their job id, so
-    // `assert_state` keeps a fixed roster length instead of classifying them
-    // as minions.
     #[test]
     fn templar_acolyte_butcher_trajectory_matches_the_two_battle_capture() {
-        let trajectory = row("trajectory", None);
-        let battle0 = row("battle", Some(0));
-        let battle1 = row("battle", Some(1));
-        let camp_row = row("camp", None);
-        assert_eq!(trajectory["seed"].as_u64().unwrap(), 4_398_046_511_110);
-
-        let mut campaign = start_campaign(&trajectory);
-        // The committed capture's route starts at region 0 / encounter 0;
-        // assert it before playing so a seed/route drift fails loudly.
-        assert_eq!(campaign.location(), (0, 0));
-        assert_eq!(battle0["scenario_index"].as_u64().unwrap(), 23);
-        play_battle(&mut campaign, &battle0);
-
-        // Camp: the committed capture picked LAST_RITES. Rust's camp draw
-        // is RNG/rotation based (calibrated to the fixed campaign), so the
-        // offered trio can differ; drain the camp then equip the captured
-        // choice through the test-only path for the battle-1 replay.
-        let picked: &'static str = Box::leak(
-            camp_row["picked"]
-                .as_str()
+        let rows = parse_rows(include_str!(
+            "../../../tests/legend-p1-trajectory-oracle.jsonl"
+        ));
+        let find = |k: &str, idx: Option<u64>| {
+            rows.iter()
+                .find(|r| r["kind"] == k && idx.is_none_or(|i| r["index"].as_u64() == Some(i)))
                 .unwrap()
-                .to_string()
-                .into_boxed_str(),
+                .clone()
+        };
+        let (traj, b0, b1, camp) = (
+            find("trajectory", None),
+            find("battle", Some(0)),
+            find("battle", Some(1)),
+            find("camp", None),
         );
-        let expected: Vec<(&str, &str)> = camp_row["offers"]
+        let mut c = LegendCampaign::full_unlock(traj["seed"].as_u64().unwrap());
+        let roster: Vec<&str> = traj["roster"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|pair| (pair[0].as_str().unwrap(), pair[1].as_str().unwrap()))
+            .map(|v| static_job(v.as_str().unwrap()))
             .collect();
-        assert_eq!(expected.len(), 3, "captured camp offers");
-        while campaign.phase() == LegendPhase::Camp {
-            let actions: Vec<u16> = campaign.legal_actions().collect();
-            if actions.contains(&LEGEND_CONTINUE) {
-                campaign.step(LEGEND_CONTINUE).unwrap();
+        draft(&mut c, &roster, traj["leader"].as_u64().unwrap() as usize);
+        assert_eq!(
+            (c.location(), b0["scenario_index"].as_u64().unwrap()),
+            ((0, 0), 23)
+        );
+        play_battle(&mut c, &b0);
+        let picked = leak(camp["picked"].as_str().unwrap());
+        assert_eq!(camp["offers"].as_array().unwrap().len(), 3);
+        while c.phase() == LegendPhase::Camp {
+            let acts: Vec<u16> = c.legal_actions().collect();
+            if acts.contains(&LEGEND_CONTINUE) {
+                c.step(LEGEND_CONTINUE).unwrap();
                 break;
             }
-            // Prefer closing the upgrade reward, then skip scrolls/summons.
-            let action = actions
+            let a = acts
                 .iter()
                 .copied()
-                .find(|&action| (LEGEND_PICK_UPGRADE..LEGEND_PICK_SCROLL).contains(&action))
-                .or_else(|| {
-                    actions
-                        .iter()
-                        .copied()
-                        .find(|&action| action == crate::legend::campaign::LEGEND_SKIP_SCROLL)
-                })
-                .or_else(|| actions.first().copied())
-                .expect("camp action");
-            campaign.step(action).unwrap();
+                .find(|a| (LEGEND_PICK_UPGRADE..LEGEND_PICK_SCROLL).contains(a))
+                .or_else(|| acts.iter().copied().find(|&a| a == LEGEND_SKIP_SCROLL))
+                .unwrap_or(acts[0]);
+            c.step(a).unwrap();
         }
         {
-            let (party, _) = campaign.opening_fixture_parts();
-            if !party.equipped().iter().any(|upgrade| upgrade.id == picked) {
-                party.equip_for_fixture("ACOLYTE_JOB", picked);
+            let (p, _) = c.opening_fixture_parts();
+            if !p.equipped().iter().any(|u| u.id == picked) {
+                p.equip_for_fixture("ACOLYTE_JOB", picked);
             }
-            party.clear_summons_for_fixture();
+            p.clear_summons_for_fixture();
         }
-        assert_eq!(campaign.location(), (0, 1));
-        play_battle(&mut campaign, &battle1);
-        assert_eq!(campaign.progress().xp() as u64, 113);
-        assert_eq!(campaign.progress().level(), 2);
-        assert_eq!(battle1["last_rites"].as_array().unwrap().len(), 5);
-    }
-}
-
-#[cfg(test)]
-mod repro_tests {
-    use crate::legend::campaign::{
-        LEGEND_PICK_CHAMPION, LEGEND_PICK_LEADER, LegendCampaign, LegendPhase,
-    };
-
-    fn draft(campaign: &mut LegendCampaign, roster: &[&str], leader: usize) {
-        let champions = crate::legend::legend_champions();
-        for (role, id) in roster.iter().enumerate() {
-            let index = champions
-                .iter()
-                .position(|champion| champion.id == *id && champion.role == role)
-                .unwrap();
-            campaign.step(LEGEND_PICK_CHAMPION + index as u16).unwrap();
-        }
-        campaign.step(LEGEND_PICK_LEADER + leader as u16).unwrap();
+        assert_eq!(c.location(), (0, 1));
+        play_battle(&mut c, &b1);
+        assert_eq!(
+            (
+                c.progress().xp(),
+                c.progress().level(),
+                b1["last_rites"].as_array().unwrap().len()
+            ),
+            (113, 2, 5)
+        );
     }
 
     #[test]
-    fn repro_seed_104_random() {
-        let mut rng = crate::rng::Pcg32::new(0x5eed);
-        let mut campaign = LegendCampaign::full_unlock(104);
-        draft(
-            &mut campaign,
-            &["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
-            2,
-        );
-        for step in 0..5000u32 {
-            let actions: Vec<u16> = campaign.legal_actions().collect();
-            if actions.is_empty() {
-                break;
-            }
-            let action = actions[(rng.next() as usize) % actions.len()];
-            eprintln!(
-                "step {step} action {action} phase {:?} loc {:?}",
-                campaign.phase(),
-                campaign.location()
-            );
-            campaign.step(action).unwrap();
-        }
-    }
-
-    #[test]
-    fn repro_seed_104() {
-        let mut campaign = LegendCampaign::full_unlock(104);
-        draft(
-            &mut campaign,
-            &["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
-            2,
-        );
-        assert_eq!(campaign.phase(), LegendPhase::Battle);
-        for step in 0..256u32 {
-            let actions: Vec<u16> = campaign.legal_actions().collect();
-            if actions.is_empty() {
-                break;
-            }
-            let action = actions[(step as usize * 7) % actions.len()];
-            eprintln!("step {step} action {action} phase {:?}", campaign.phase());
-            campaign.step(action).unwrap();
-            if matches!(
-                campaign.phase(),
-                LegendPhase::Camp | LegendPhase::Victory | LegendPhase::Defeat
-            ) {
-                break;
+    fn repro_seed_104_random_and_stride() {
+        for random in [true, false] {
+            let mut rng = Pcg32::new(0x5eed);
+            let mut c = LegendCampaign::full_unlock(104);
+            draft(&mut c, &["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"], 2);
+            for step in 0..(if random { 5000 } else { 256 }) {
+                let acts: Vec<u16> = c.legal_actions().collect();
+                if acts.is_empty() {
+                    break;
+                }
+                let idx = if random {
+                    rng.next() as usize
+                } else {
+                    step * 7
+                };
+                c.step(acts[idx % acts.len()]).unwrap();
+                if !random && c.phase() != LegendPhase::Battle {
+                    break;
+                }
             }
         }
     }

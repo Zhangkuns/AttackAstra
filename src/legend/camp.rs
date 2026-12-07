@@ -333,6 +333,20 @@ pub(super) fn summon_code(id: &str) -> i16 {
     cat.summons[usize::from(cat.summon_idx(id).expect("catalog summon"))].code
 }
 
+#[inline]
+pub(super) fn summon_unit_idx(id: &str) -> Option<u8> {
+    let cat = index();
+    Some(cat.summons[usize::from(cat.summon_idx(id)?)].unit_idx)
+}
+
+pub(super) fn draftable_summons_for_role(role: usize) -> impl Iterator<Item = &'static str> {
+    index()
+        .summons
+        .iter()
+        .filter(move |s| s.draftable && usize::from(s.role) == role)
+        .map(|s| s.id)
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Ring<const CAP: usize> {
     buf: [u8; CAP],
