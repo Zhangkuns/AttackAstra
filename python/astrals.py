@@ -1,0 +1,248 @@
+"""NumPy interface for the CPU-only Astrals environments."""
+
+import ctypes as C
+from enum import IntEnum
+from functools import lru_cache
+import os
+from pathlib import Path
+import sys
+from threading import Lock
+
+import numpy as np
+
+OBS_SIZE = 20
+FIRE_OBS_SIZE = 24
+LEGEND_BATTLE_OBS = 225
+LEGEND_PARTY_OBS = 42
+LEGEND_HASTE = slice(267, 270)
+LEGEND_LUNGE = slice(270, 273)
+LEGEND_RECENT_MOVERS = slice(273, 276)
+LEGEND_SUMMON_SPENT = slice(276, 288)
+LEGEND_TILE_MODIFIERS = slice(288, 443)  # 31 rows of mark, revenge, damage up/down, activated
+LEGEND_PREVIOUS_SKILL = 443
+LEGEND_OVERKILL = 444
+LEGEND_EXTRA_XP = 445
+LEGEND_MINIONS_KILLED = 446
+LEGEND_LAST_SCROLL = 447
+# Squire v1 keeps the Fire Waves row and exposes static terrain separately.
+SCENARIOS = {"simple-arena": OBS_SIZE, "fire-waves": FIRE_OBS_SIZE,
+             "camp-arena": 29, "squire-ruins": FIRE_OBS_SIZE, "legend": LEGEND_BATTLE_OBS, "legend-full": LEGEND_LAST_SCROLL + 1}
+ACTION_COUNT = 94
+ACTION_COUNTS = {name: ACTION_COUNT + 3 * (name == "camp-arena") + (name == "legend")
+                 for name in SCENARIOS}
+LEGEND_CAST_SCROLL = 216
+LEGEND_CAST_SUMMON = LEGEND_CAST_SCROLL + 4
+TILE_COUNT = (ACTION_COUNT - 1) // 3
+ACTION_COUNTS["legend-full"] = LEGEND_CAST_SUMMON + 3 * 4 * TILE_COUNT
+_RESULT_SIZE = 4
+
+
+class Status(IntEnum):
+    OK = 0
+    SKIPPED = 1
+    ILLEGAL_ACTION = 2
+    EPISODE_OVER = 3
+
+
+@lru_cache
+def _library(camp=False, squire=False, legend=False):
+    name = {"win32": "astrals_sim.dll", "darwin": "libastrals_sim.dylib"}.get(
+        sys.platform, "libastrals_sim.so"
+    )
+    default = Path(__file__).resolve().parents[1] / "target" / "release" / name
+    path = Path(os.environ.get("ASTRALS_SIM_LIBRARY", default)).resolve()
+    lib = C.CDLL(str(path))
+    ptr, count = C.c_void_p, C.c_size_t
+    full = legend == "legend-full"
+    signatures = {
+        "layout": (C.c_uint64 if full else C.c_uint32, []),
+        "create": (ptr, [ptr, count, count]),
+        "destroy": (None, [ptr]),
+        "reset": (C.c_int32, [ptr, count, ptr, ptr]),
+        "observe": (C.c_int32, [ptr, count, ptr, ptr]),
+        "step": (C.c_int32, [ptr, count, ptr, ptr, ptr, ptr]),
+    }
+    if not camp and not legend:
+        signatures.update(create_fire=(ptr, [ptr, count, count]), fire_obs_size=(count, []))
+    if squire:
+        signatures.update(create_squire=(ptr, [ptr, ptr, count, count]),
+                          squire_map_count=(count, []), squire_tiles=(C.c_int32, [count, ptr]))
+    prefix = "astrals_v1_legend_" if legend else ("astrals_v1_camp_" if camp else "astrals_v1_")
+    for name, (result, args) in signatures.items():
+        symbol_prefix = "astrals_v6_legend_" if full and name in ("layout", "create") else prefix
+        symbol = getattr(lib, symbol_prefix + name)
+        symbol.argtypes, symbol.restype = args, result
+        setattr(lib, name, symbol)
+    scenario = legend or ("camp-arena" if camp else "simple-arena")
+    width = 16 if full else 8
+    expected = ((6 if full else 1) << (3 * width) | SCENARIOS[scenario] << (2 * width)
+                | ACTION_COUNTS[scenario] << width | _RESULT_SIZE)
+    if (lib.layout() != expected
+            or (not camp and not legend and lib.fire_obs_size() != FIRE_OBS_SIZE)):
+        raise RuntimeError("incompatible astrals environment schema")
+    return lib
+
+
+def squire_map_count():
+    """Number of selectable first-encounter Ruins maps in the v1 catalog."""
+    return _library(squire=True).squire_map_count()
+
+
+def _readonly(array):
+    view = array.view()
+    view.flags.writeable = False
+    return view
+
+
+def _integers(value, shape, dtype):
+    # Object sequences preserve exact Python integers, notably full-width u64 seeds.
+    a = value if isinstance(value, np.ndarray) else np.asarray(value, dtype=object)
+    if a.shape != shape:
+        raise ValueError(f"expected shape {shape}, got {a.shape}")
+    if a.dtype == dtype:
+        return a
+    limits = np.iinfo(dtype)
+    if a.dtype.kind == "O":
+        if any(not isinstance(x, (int, np.integer)) for x in a.flat):
+            raise ValueError("expected integers")
+        if any(not limits.min <= int(x) <= limits.max for x in a.flat):
+            raise ValueError(f"integer outside {dtype} range")
+    elif a.dtype.kind not in "iu" or np.any(a < limits.min) or np.any(a > limits.max):
+        raise ValueError(f"expected integers within {dtype} range")
+    return a.astype(dtype)
+
+
+class Batch:
+    """Slots are independent. Views are reused; copy them before the next mutation.
+
+    obs: [N,20] int16 for simple-arena, columns turn/outcome/actions/overkill
+    then 4 x (x,y,hp,used). Fire-waves and squire-ruins add two (tile ID, hp)
+    pairs, padded (-1, 0). Camp-arena adds those and five fields: phase, XP,
+    level, equipped upgrade, next-wave flag. Legend uses the 225-field battle
+    row (ABI v1); legend-full uses 448 fields (ABI v6), where field 447 is the
+    last scroll cast in the current battle (0 none, 1-based catalog code).
+    Squire-ruins also exposes static map indices per slot; its `tiles` table
+    is [N,31,3] int8 (x, y, blocked), in action order.
+    mask: [N,94] bool for simple-arena/fire-waves/squire-ruins, [N,97] for
+    camp-arena, [N,95] for legend, [N,592] for legend-full; empty for
+    finished slots. Legend action ids: 0..93 battle, 94 continue, 95..119
+    draft/camp choices, 120..215 scroll picks, 216..219 scroll casts,
+    220..591 summon casts (README.md has the exact encodings).
+    result: [N,4] int8, columns
+    reward/terminated/truncated/status. There is no auto-reset.
+    Do not share borrowed result views across concurrent calls on the same Batch.
+    """
+
+    def __init__(self, seeds, workers=1, *, scenario="simple-arena", maps=None):
+        self._lock = Lock()
+        self._handle = None
+        self._n = len(seeds)
+        if scenario not in SCENARIOS:
+            raise ValueError(f"unknown scenario: {scenario}")
+        if type(workers) is not int or not 0 < workers <= sys.maxsize or not self._n:
+            raise ValueError("a nonempty batch and a positive worker count are required")
+        squire = scenario == "squire-ruins"
+        if (maps is not None) != squire:
+            raise ValueError("provide one map per slot only for squire-ruins")
+        self._seeds = np.empty(self._n, dtype=np.uint64)
+        self._actions = np.empty(self._n, dtype=np.int32)
+        self._reset_mask = np.ones(self._n, dtype=np.bool_)
+        obs = np.empty((self._n, SCENARIOS[scenario]), dtype=np.int16)
+        mask = np.empty((self._n, ACTION_COUNTS[scenario]), dtype=np.bool_)
+        result = np.empty((self._n, _RESULT_SIZE), dtype=np.int8)
+        self._seeds[:] = _integers(seeds, (self._n,), np.dtype(np.uint64))
+        self._reset_args = (self._reset_mask.ctypes.data, self._seeds.ctypes.data)
+        self._observe_args = (obs.ctypes.data, mask.ctypes.data)
+        self._step_args = (self._actions.ctypes.data, result.ctypes.data, *self._observe_args)
+        self._observation = (_readonly(obs), _readonly(mask))
+        self._transition = (*self._observation, _readonly(result))
+        self._lib = _library(scenario == "camp-arena", squire, scenario if scenario in ("legend", "legend-full") else False)
+        create_args = (self._seeds.ctypes.data, self._n, min(workers, self._n))
+        self._maps = self._tiles = None
+        if squire:
+            indices = np.array(_integers(maps, (self._n,), np.dtype(np.uint8)), copy=True, order="C")
+            if np.any(indices >= self._lib.squire_map_count()):
+                raise ValueError("unknown Squire Ruins map index")
+            unique, inverse = np.unique(indices, return_inverse=True)
+            tiles = np.empty((len(unique), TILE_COUNT, 3), dtype=np.int8)
+            for row, index in zip(tiles, unique):
+                if self._lib.squire_tiles(int(index), row.ctypes.data):
+                    raise RuntimeError(f"could not read Squire Ruins map {int(index)}")
+            indices.flags.writeable = False
+            self._maps = _readonly(indices)
+            terrain = tiles[inverse]
+            terrain.flags.writeable = False
+            self._tiles = _readonly(terrain)
+            self._handle = self._lib.create_squire(create_args[0], indices.ctypes.data, *create_args[1:])
+        else:
+            create = self._lib.create_fire if scenario == "fire-waves" else self._lib.create
+            self._handle = create(*create_args)
+        if not self._handle:
+            raise RuntimeError("could not construct the native batch")
+
+    @property
+    def maps(self):
+        """Read-only map indices for Squire Ruins; None for existing fixtures."""
+        return self._maps
+
+    @property
+    def tiles(self):
+        """Static terrain for Squire Ruins; None for existing fixtures."""
+        return self._tiles
+
+    def _call(self, function, args):
+        if not self._handle:
+            raise RuntimeError("batch is closed")
+        code = function(self._handle, self._n, *args)
+        if code:
+            self._close_handle()
+            raise RuntimeError(f"native batch interface failed ({code})")
+
+    def _reset(self, seeds, where):
+        self._seeds[:] = _integers(seeds, (self._n,), np.dtype(np.uint64))
+        if where is None:
+            self._reset_mask.fill(True)
+        else:
+            where = np.asarray(where)
+            if where.shape != (self._n,) or where.dtype != np.bool_:
+                raise ValueError("where must be a boolean vector with one entry per slot")
+            self._reset_mask[:] = where
+        self._call(self._lib.reset, self._reset_args)
+
+    def reset(self, seeds, where=None):
+        """Reset slots selected by `where` (all by default); return current observations."""
+        with self._lock:
+            self._reset(seeds, where)
+            self._call(self._lib.observe, self._observe_args)
+            return self._observation
+
+    def observe(self):
+        with self._lock:
+            self._call(self._lib.observe, self._observe_args)
+            return self._observation
+
+    def step(self, actions):
+        """Return observations, legal masks, and per-slot transition rows; -1 skips."""
+        with self._lock:
+            self._actions[:] = _integers(actions, (self._n,), np.dtype(np.int32))
+            self._call(self._lib.step, self._step_args)
+            return self._transition
+
+    def _close_handle(self):
+        if self._handle:
+            self._lib.destroy(self._handle)
+            self._handle = None
+
+    def close(self):
+        with self._lock:
+            self._close_handle()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def __del__(self):
+        if hasattr(self, "_lock"):
+            self.close()

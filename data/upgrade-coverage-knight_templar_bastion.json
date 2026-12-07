@@ -1,0 +1,288 @@
+{
+  "batch": "knight_templar_bastion",
+  "owner": "batch-knight-templar-bastion",
+  "module": "src/legend/upgrades/knight_templar_bastion.rs",
+  "fixture": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "captures": ".local/legend-upgrades/knight_templar_bastion/{scenarios,logs}",
+  "upgrades": [
+    {
+      "id": "TITANIC_STRENGTH",
+      "status": "implemented",
+      "mechanic": "_alter_unit_stats: Bastion max health +4",
+      "evidence": "tests/legend-upgrade-p0-oracle.jsonl",
+      "test": "titanic_strength_stat_and_health_pass_matches_original (src/legend/upgrades/p0.rs)",
+      "notes": "P0 exemplar implemented in src/legend/upgrades/p0.rs; not re-implemented here."
+    },
+    {
+      "id": "PEARLESCENT_ARMOR",
+      "status": "implemented",
+      "mechanic": "TurnStart heal champions with REVENGE (+1 at REVENGE >= 4)",
+      "evidence": "tests/legend-upgrade-p0-oracle.jsonl",
+      "test": "pearlescent_armor_turn_start_heal_matches_original (src/legend/upgrades/p0.rs)",
+      "notes": "P0 exemplar implemented in src/legend/upgrades/p0.rs; not re-implemented here."
+    },
+    {
+      "id": "CONQUEST",
+      "status": "implemented",
+      "mechanic": "TurnEnd: Templar gains SPEED_UP 1 per adjacent Astral",
+      "evidence": null,
+      "test": null,
+      "notes": "Framework id that predates the batches: src/legend/battle/passives.rs apply_conquest, exercised by the existing campaign/passive fixtures."
+    },
+    {
+      "id": "COVER",
+      "status": "implemented",
+      "mechanic": "camp pool: GUARD -> GUARD_2, grants the upgraded scroll",
+      "evidence": null,
+      "test": null,
+      "notes": "Pool-only by design (ChampionPassive_SpellReplacement.gd). camp.rs apply_scroll_pool_upgrades/equip performs the replacement and scroll.rs already implements SPELL_GUARD_2; no battle-side code belongs to this batch."
+    },
+    {
+      "id": "ICONOCLAST",
+      "status": "implemented",
+      "mechanic": "camp pool: INTIMIDATE -> INTIMIDATE_2, grants the upgraded scroll",
+      "evidence": null,
+      "test": null,
+      "notes": "Pool-only by design. camp.rs performs the replacement; scroll.rs implements SPELL_INTIMIDATE_2 (bonus Revenge when an original Astral is dead). No battle-side code belongs to this batch."
+    },
+    {
+      "id": "RUBY_VINTAGE",
+      "status": "implemented",
+      "mechanic": "camp pool merge (INTIMIDATE+SNEAK -> INNER_FIRE) + gain INNER_FIRE after a 5-tile move",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "ruby_vintage_grants_inner_fire_after_a_five_tile_move",
+      "notes": "Captured with a HASTE 2 preset on the Gladiator (seed 1, encounter 2, action 77): the 5-tile move gains SPELL_INNER_FIRE in the free slot. The pool merge is camp-level (INTIMIDATE+SNEAK -> INNER_FIRE)."
+    },
+    {
+      "id": "BARRIER_BURST",
+      "status": "implemented",
+      "mechanic": "Astral hit consumes a champion's Protect -> 2 damage to that Astral",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "barrier_burst_damages_the_astral_that_breaks_protect",
+      "notes": "Uses the ModifierChange source (DamageSource::Astral) added by the framework; the original Event.RevengeResponse branch has no engine analogue."
+    },
+    {
+      "id": "BATTLEFIELD_MEMORIAL",
+      "status": "implemented",
+      "mechanic": "champion death -> Protect all living champions + gain a random level-3 scroll",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "battlefield_memorial_protects_and_grants_a_level_three_scroll",
+      "notes": "Listens to Death (the engine dispatches no MinionActionAggregate for end-of-turn Astral attacks); the random scroll is resolved by the camp layer through ctx.gain_random_scroll(3)."
+    },
+    {
+      "id": "BRAND",
+      "status": "implemented",
+      "mechanic": "_alter_unit_stats -1 max health to every champion; BattleStart Revenge 2",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "brand_lowers_max_health_and_grants_revenge_at_battle_start"
+    },
+    {
+      "id": "CENSOR",
+      "status": "implemented",
+      "mechanic": "casting a scroll outside the Templar job pool grants Revenge 1",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "censor_grants_revenge_for_non_templar_scrolls_only"
+    },
+    {
+      "id": "CRUMPLE",
+      "status": "implemented",
+      "mechanic": "_intercept_event: Bastion basic-skill damage += target MARK",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "crumple_adds_mark_to_the_bastion_skill_damage",
+      "notes": "Uses the intercept amount hook and Damage.source/cause (Basic)."
+    },
+    {
+      "id": "DANCE_OF_DEATH",
+      "status": "implemented",
+      "mechanic": "Templar kills 3+ targets in one action -> may move again (used flag + action refund)",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "dance_of_death_rearms_the_templar_after_three_kills",
+      "notes": "Positive branch captured (seed 1, encounter 0, turn 2 action 11 kills two Dark minions + the Fairy): the original clears used and refunds the action. The below-threshold and control variants stay in the fixture."
+    },
+    {
+      "id": "DAWN_MIRROR",
+      "status": "implemented",
+      "mechanic": "adjacent champion loses Protect -> 3 damage to every living Astral",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "dawn_mirror_damages_all_astrals_when_an_adjacent_champion_loses_protect",
+      "notes": "Trigger is the framework's Protect-loss ModifierChange (single dispatch after upgrade-core's protect_loss_dispatched fix); control fixture shows no damage."
+    },
+    {
+      "id": "DEUS_EX_MACHINA",
+      "status": "implemented",
+      "mechanic": "TurnStart while every champion has <=4 health -> gain INFERNO",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "deus_ex_machina_grants_inferno_below_four_health",
+      "notes": "Control gains it at the next TurnStart once the astrals have damaged the party below the threshold; the fixture records both branches."
+    },
+    {
+      "id": "DISPEL",
+      "status": "implemented",
+      "mechanic": "champion gains Protect -> execute its adjacent minions",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "dispel_executes_minions_when_a_champion_gains_protect",
+      "notes": "Trigger is the framework's Protect-gain ModifierChange (fixed by upgrade-core). The test asserts the executed minion; the capture also shows the executed Air minion exploding into the Bastion, which the Rust execution path does not model."
+    },
+    {
+      "id": "EN_GARDE",
+      "status": "implemented",
+      "mechanic": "Templar ends a move adjacent to 2+ Astrals without killing one -> gain INTIMIDATE",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "en_garde_grants_intimidate_when_two_astrals_are_adjacent",
+      "notes": "Captured (seed 1, encounter 1, action 15): the Templar ends adjacent to the Basilisk and Imp without killing one and gains SPELL_INTIMIDATE."
+    },
+    {
+      "id": "FLAMETONGUE",
+      "status": "implemented",
+      "mechanic": "Templar skill replacement: d1=3 and displaced targets take d1 + path length",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "flametongue_deals_three_base_damage",
+      "notes": "Base +1 is oracle-verified (Acolyte 2 -> 3). The displaced template uses BasicDamageCtx.moved + path_len (Skill_Templar returns d1 + d2 with d2 = path size); no fixture move displaces a high-HP unit on a short path, so that half is source-derived."
+    },
+    {
+      "id": "FORMATION",
+      "status": "implemented",
+      "mechanic": "TurnEnd with 1 adjacent champion -> random level-1 scroll; 2 -> level-3",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "formation_grants_a_level_one_or_three_scroll_at_turn_end",
+      "notes": "Both branches captured (SPELL_CALM level 1, SPELL_INSPIRE level 3); the draw uses the camp layer's party pool + reward RNG."
+    },
+    {
+      "id": "FRENZY",
+      "status": "implemented",
+      "mechanic": "Templar's own action kills an Astral -> gain LUNGE per kill",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "frenzy_grants_lunge_per_astral_kill"
+    },
+    {
+      "id": "GLEAM",
+      "status": "implemented",
+      "mechanic": "each debuff inflicted on the Templar grants Haste 1 + Revenge 1",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "gleam_grants_haste_and_revenge_for_each_engine_debuff",
+      "notes": "Captured with SPELL_FORESIGHT on the moved Templar (seed 42): the engine writes Fatigue 1 + Confuse 1 and GLEAM answers with Haste 1 + Revenge 1 per debuff (fixture: equipped Haste 2 / Revenge 2, control only Fatigue/Confuse). The engine debuff dispatch landed as battle.rs emit_engine_modifier_changes (engine_debuff_mask per phase, fatigue/poison/curse/confuse), so the replay drives the same path."
+    },
+    {
+      "id": "HELPING_HAND",
+      "status": "implemented",
+      "mechanic": "TurnEnd with no champion Protect -> gain GUARD",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "helping_hand_grants_guard_when_nobody_has_protect"
+    },
+    {
+      "id": "INDIGNATION",
+      "status": "implemented",
+      "mechanic": "acting champion gains Revenge 1 per minion its action killed",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "indignation_grants_revenge_per_minion_kill"
+    },
+    {
+      "id": "MEDITATION",
+      "status": "implemented",
+      "mechanic": "heal the final champion left to move by 2, once per turn",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "meditation_heals_the_last_champion_to_move",
+      "notes": "Once-per-turn latch uses the framework's turn flags."
+    },
+    {
+      "id": "MITHRIL_MAIL",
+      "status": "implemented",
+      "mechanic": "TurnStart while every Astral (including dead) is alive -> Protect 1 + Haste 1",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "mithril_mail_needs_every_astral_alive_at_turn_start",
+      "notes": "Equipped and no-dead-astral branches captured; the dead-astral branch is replayed from the same deferred battle (the engine cannot inject a dead enemy between the wave and TurnStart)."
+    },
+    {
+      "id": "NIGHT_WATCH",
+      "status": "implemented",
+      "mechanic": "BattleStart: Bastion gains one random knight-role summon skill per distinct summon family of the other champions",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "night_watch_grants_the_bastion_a_summon_per_other_champion_family",
+      "notes": "Verified through the captured legal masks (Bastion summon slots appear); the family table is generated from data/legend-camp-catalog.json."
+    },
+    {
+      "id": "OASIS_CRYSTAL",
+      "status": "implemented",
+      "mechanic": "first champion to end a move adjacent to the Bastion each turn gains Protect 1",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "oasis_crystal_protects_the_first_adjacent_mover"
+    },
+    {
+      "id": "RUNE_OF_RESONANCE",
+      "status": "implemented",
+      "mechanic": "scroll damages an Astral -> 2 damage per hit to the Bastion's adjacent enemies",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "rune_of_resonance_damages_adjacent_enemies_per_astral_hit",
+      "notes": "Uses SpellCast.astral_hits and re-fetches the adjacent enemies each iteration like the original."
+    },
+    {
+      "id": "RUNIC_HAMMER",
+      "status": "implemented",
+      "mechanic": "scroll gained during battle -> 2 damage to the Bastion's adjacent enemies",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "runic_hammer_damages_adjacent_enemies_when_a_scroll_is_gained"
+    },
+    {
+      "id": "SADISM",
+      "status": "implemented",
+      "mechanic": "Templar gains Speed Up 1 per enemy killed by an execution",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "sadism_grants_speed_up_for_an_execution_kill"
+    },
+    {
+      "id": "SAINTHOOD",
+      "status": "implemented",
+      "mechanic": "first Astral death sets the Templar's health to 2 and grants Rebirth",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "sainthood_sets_health_and_rebirth_on_the_first_astral_death",
+      "notes": "The per-battle latch is ctx.scratch (original _last_known_death_count)."
+    },
+    {
+      "id": "SHIELDMASTER",
+      "status": "implemented",
+      "mechanic": "Bastion skill replacement: +2 damage while any champion has Protect",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "shieldmaster_adds_two_damage_while_a_champion_has_protect",
+      "notes": "The Gargoyle halves the wave (4 -> 2, 6 -> 3), matching the capture."
+    },
+    {
+      "id": "SHIELD_TOSS",
+      "status": "implemented",
+      "mechanic": "BattleStart Protect 1; a champion removing another champion's Protect gains Protect 1",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "shield_toss_grants_the_bastion_protect_at_battle_start",
+      "notes": "BattleStart half is oracle-verified (Bastion 9 HP vs 7 control after the turn-end attack); the reaction half uses the ModifierChange source."
+    },
+    {
+      "id": "SPELLBLADE",
+      "status": "implemented",
+      "mechanic": "scroll kills an Astral while a scroll slot is empty -> all champions gain Revenge 3 per kill",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "spellblade_grants_revenge_when_a_scroll_kills_an_astral",
+      "notes": "Counts Astrals among SpellCast.damaged whose health is now zero (the original counts Astral deaths, not hits)."
+    },
+    {
+      "id": "STATIC_SHIELD",
+      "status": "implemented",
+      "mechanic": "champion gains Protect -> 2 damage to its adjacent Astrals",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "static_shield_damages_astrals_when_a_champion_gains_protect"
+    },
+    {
+      "id": "VENGEANCE",
+      "status": "implemented",
+      "mechanic": "a champion hit for >=3 raw damage gains Revenge 3",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "vengeance_grants_revenge_after_a_three_damage_hit",
+      "notes": "Threshold test uses Damage.raw_amount (the original Event.Damage.amount). The capture's end-of-turn value also includes the engine's revenge response, which is not asserted here (the engine currently damages every Astral, the original only the attacker)."
+    },
+    {
+      "id": "ZEAL",
+      "status": "implemented",
+      "mechanic": "while one champion is left to move, deal 1 non-lethal damage and grant Haste 2, once per turn",
+      "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+      "test": "zeal_damages_and_haste_the_last_champion_to_move",
+      "notes": "Once-per-turn latch uses the framework's turn flags."
+    }
+  ]
+}

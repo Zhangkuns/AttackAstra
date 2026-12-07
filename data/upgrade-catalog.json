@@ -1,0 +1,621 @@
+[
+  {
+    "entries": [
+      {
+        "id": "INDIGNATION",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "VENGEANCE",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "PEARLESCENT_ARMOR",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "EN_GARDE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "ICONOCLAST",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [
+          "SPELL_INTIMIDATE"
+        ],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CONQUEST",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "ZEAL",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "BRAND",
+        "max": 0,
+        "min": 5,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "DEUS_EX_MACHINA",
+        "max": 0,
+        "min": 5,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "FLAMETONGUE",
+        "max": 0,
+        "min": 5,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SPELLBLADE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "SORCERER_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "DANCE_OF_DEATH",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "DRUID_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SAINTHOOD",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "ACOLYTE_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "GLEAM",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "ORACLE_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "FRENZY",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "GLADIATOR_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SADISM",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "BUTCHER_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "RUBY_VINTAGE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "HUNTER_JOB",
+        "removed_spells": [
+          "SPELL_INTIMIDATE",
+          "SPELL_SNEAK"
+        ],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CENSOR",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "ARCHITECT_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      }
+    ],
+    "job": "TEMPLAR_JOB"
+  },
+  {
+    "entries": [
+      {
+        "id": "DEMAGOGUE",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "PATHOS",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "LAST_RITES",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "FASTING",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "MAUSOLEUM_TORCH",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CONGREGATION",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CHANT",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [
+          "SPELL_EVOKE"
+        ],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "ASH_KEY",
+        "max": 0,
+        "min": 5,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SPEAKER_OF_THE_FLAME",
+        "max": 0,
+        "min": 5,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "OATHBOUND",
+        "max": 0,
+        "min": 5,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SERVITUDE",
+        "max": 3,
+        "min": 0,
+        "open": true,
+        "pair": "TYRANT_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SILVER_TONGUE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "BASTION_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "IMMOLATE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "TEMPLAR_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "PYROKINESIS",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "BOMBARD_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CANONIZE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "GLADIATOR_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "OFFERING",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "BUTCHER_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CORTEGE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "HUNTER_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "NECRONOMICON",
+        "max": 0,
+        "min": 3,
+        "open": true,
+        "pair": "ARCHITECT_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      }
+    ],
+    "job": "ACOLYTE_JOB"
+  },
+  {
+    "entries": [
+      {
+        "id": "AXE_BOOMERANG",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "BATTLE_BOOTS",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "BATON_PASS",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "ADRENALINE",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SCRAPPY",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "AGAINST_THE_ODDS",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "FIST_WRAPS",
+        "max": 0,
+        "min": 0,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "JADE_TOMAHAWK",
+        "max": 0,
+        "min": 5,
+        "open": true,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "FOLK_HERO",
+        "max": 0,
+        "min": 5,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CALISTHENICS",
+        "max": 0,
+        "min": 5,
+        "open": false,
+        "pair": null,
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "ACROBATICS",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "TYRANT_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "DODGE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "BASTION_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "COUNTER",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "TEMPLAR_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "ONE_TWO_PUNCH",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "BOMBARD_JOB",
+        "removed_spells": [
+          "SPELL_EARTHQUAKE",
+          "SPELL_DETONATE"
+        ],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "SHOCKWAVE",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "SORCERER_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "BERSERKER_ROOT",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "DRUID_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "RELENTLESS",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "ACOLYTE_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      },
+      {
+        "id": "CONSTITUTION",
+        "max": 0,
+        "min": 0,
+        "open": true,
+        "pair": "ORACLE_JOB",
+        "removed_spells": [],
+        "replace": null,
+        "replacement": null,
+        "requires": []
+      }
+    ],
+    "job": "GLADIATOR_JOB"
+  }
+]

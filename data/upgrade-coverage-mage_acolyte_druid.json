@@ -1,0 +1,346 @@
+{
+  "batch": "mage_acolyte_druid",
+  "owner": "batch-mage-acolyte-druid",
+  "module": "src/legend/upgrades/mage_acolyte_druid.rs",
+  "captures": ".local/legend-upgrades/mage_acolyte_druid/",
+  "upgrades": [
+    {
+      "id": "ASH_KEY",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "turn-end execute of THE_SOUL",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "ash_key_executes_the_soul_at_turn_end"
+    },
+    {
+      "id": "BLACK_ROSE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "heal-batch health steal from the furthest Astral",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "heal_batch_upgrades_match_the_original"
+    },
+    {
+      "id": "BUTTERFLY_WING",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "first no-damage move -> allow_move_again (per-turn actor flag)",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Templar's first move to (4,-2) deals no damage -> used stays false (control: true)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "move_again_upgrades_match_the_original"
+    },
+    {
+      "id": "CANONIZE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "execute a REBIRTH champion that killed an Astral",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "A REBIRTH Gladiator kills a 1 HP Manticore (action 81), is executed and revives immediately (UnitExecution + Revival, REBIRTH consumed, used refunded); the responder mirrors Command_ExecuteUnit + the Rebirth death response",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "canonize_executes_a_rebirth_champion_that_kills_an_astral"
+    },
+    {
+      "id": "CHANT",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "SPELL_EVOKE -> SPELL_EVOKE_2 pool substitution + granted spell",
+      "evidence": "",
+      "notes": "pool swap lives in camp.rs apply_scroll_pool_upgrades and the upgraded scroll in scroll.rs (shared, pre-existing); no per-id capture in this batch"
+    },
+    {
+      "id": "CONGREGATION",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "turn-1 TurnEnd adjacency -> gain SPELL_EVOKE",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "congregation_grants_evoke_on_turn_one"
+    },
+    {
+      "id": "CORNUCOPIA",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "copy a buff gained by the Druid to one other champion",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "heal_batch_upgrades_match_the_original"
+    },
+    {
+      "id": "CORTEGE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "soul killed with OVERKILL 3+ -> allow_move_again",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Evoke channels a 2 HP soul, the Acolyte acts (action 43), then Tempest Coil displaces the soul for overkill 4 -> Acolyte used 0 (control 1); action count 0 vs 1",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "cortege_refunds_the_acolyte_after_an_overkill_soul_kill"
+    },
+    {
+      "id": "DEMAGOGUE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "friendly fire in a champion action -> channel THE_SOUL",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "the Acolyte's own ray damages the Gladiator (action 43) -> channel 1, 1 HP soul at (2,1)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "soul_channel_upgrades_match_the_original"
+    },
+    {
+      "id": "DRYAD",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "move_range -1 and basic skill damage_1 +2",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "stat_and_ability_templates_match_the_original"
+    },
+    {
+      "id": "FASTING",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "TurnStart self 1 piercing + channel THE_SOUL",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "TurnStart self 1 piercing + channel 1: Acolyte 8->7 and a 1 HP soul in the frame -1 capture",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "soul_channel_upgrades_match_the_original"
+    },
+    {
+      "id": "FERTILIZER",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "Astral death adjacent to the Druid/surviving Astral -> SPELL_REGENERATE",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "the Druid stands at (4,1); Distortion kills the Giant at (4,2) -> SPELL_REGENERATE queued (control: none)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "kill_triggered_upgrades_match_the_original"
+    },
+    {
+      "id": "GREEN_THUMB",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "5+ champion healing in one action -> level-3 scroll",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Distortion restores 4+4+4 in one action -> gain_random_scroll(3) (control: no request)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "green_thumb_requests_a_level_three_scroll"
+    },
+    {
+      "id": "IMMOLATE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "champion that killed THE_SOUL executes itself",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Evoke channels a 2 HP soul; the Gladiator's move kills it and the Gladiator is executed (control survives)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "kill_triggered_upgrades_match_the_original"
+    },
+    {
+      "id": "LAST_RITES",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "4 damage to all Astrals per champion death",
+      "evidence": "tests/legend-upgrades-oracle.jsonl",
+      "notes": "framework id in battle/passives.rs"
+    },
+    {
+      "id": "MAUSOLEUM_TORCH",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "TurnStart REBIRTH to the lowest-health champion",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "mausoleum_torch_grants_rebirth_to_the_lowest_champion"
+    },
+    {
+      "id": "NATURES_REBUKE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "SPELL_REGENERATE -> SPELL_REGENERATE_2 pool substitution",
+      "evidence": "",
+      "notes": "pool swap in camp.rs and the upgraded scroll in scroll.rs (shared, pre-existing); no per-id capture in this batch"
+    },
+    {
+      "id": "NECRONOMICON",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "level-3+ scroll while the soul is dead -> channel 2",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "power-5 Distortion with no soul -> channel 2, 2 HP soul (control: none)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "soul_channel_upgrades_match_the_original"
+    },
+    {
+      "id": "OATHBOUND",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "soul spawn channels 2 / soul death damages the Acolyte 1",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Evoke channels 2, the spawn channels 2 more: 4 HP soul vs 2 HP control",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "soul_channel_upgrades_match_the_original"
+    },
+    {
+      "id": "OFFERING",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "channel 1 per executed unit",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Consume executes a 1 HP Gargoyle -> channel 1, 1 HP soul (control: none)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "soul_channel_upgrades_match_the_original"
+    },
+    {
+      "id": "PATHOS",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "2 damage to a random Astral on friendly fire",
+      "evidence": "tests/legend-upgrades-oracle.jsonl",
+      "notes": "framework id in battle/passives.rs"
+    },
+    {
+      "id": "PEST_CONTROL",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "heal the acting champion 3 per Astral killed",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Gladiator kills a 1 HP Manticore -> healed 3 (5->8; control stays 5)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "kill_triggered_upgrades_match_the_original"
+    },
+    {
+      "id": "POLLINATION",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "basic skill heals champions instead of damaging them",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "action_upgrades_match_the_original",
+      "notes": "skill replacement: champion tiles zeroed in adjust_basic_damage + post-damage heal from the impacted rays"
+    },
+    {
+      "id": "PORCUPINE_QUILL",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "REVENGE per champion heal in one action",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "heal_batch_upgrades_match_the_original"
+    },
+    {
+      "id": "PYROKINESIS",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "REBIRTH on every BOMB spawn",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Bombard leader ARSENAL spawns the central BOMB; capture shows Event.ModifierChange BOMB REBIRTH and Rust asserts the bomb's rebirth flag (control: none)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "pyrokinesis_grants_rebirth_to_spawned_bombs"
+    },
+    {
+      "id": "RABBIT_FOOT",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "move_range +1",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "stat_and_ability_templates_match_the_original"
+    },
+    {
+      "id": "REFORESTATION",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "BULLDOZE pathing + obstacle destruction damage/spawn",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "action_upgrades_match_the_original",
+      "notes": "spawn models the original get_empty_edge_tiles buckets (isolated random pick; two/three-edge sorted by occupiable neighbours) with a connectivity soft-lock guard, flushed at the end of the action"
+    },
+    {
+      "id": "ROOT_OF_THE_FIRST",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "from turn 3 the first champion to move can move again",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "the swamp encounter (region 1) survives to turn 3; the first move (action 66) leaves used 0 vs 1 and the action count 0 vs 1",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "root_of_the_first_refunds_the_first_move_from_turn_three"
+    },
+    {
+      "id": "SERVITUDE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "TurnEnd least-health reward: +10 XP, or SPELL_PENANCE from level 5",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "TurnEnd with the Acolyte at the least health; the battle is then won and claimed, run exp_total 147 vs 137 (+10); Rust asserts battle extra_xp 10 (control 0)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "servitude_grants_extra_xp_at_turn_end"
+    },
+    {
+      "id": "SILVER_TONGUE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "PROTECT champions damaged by another champion's move",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "action_upgrades_match_the_original"
+    },
+    {
+      "id": "SPARROW_SONG",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "heal 1 per displaced champion",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Blink Strike teleport-swap captured at action 354: one displaced champion heals every champion 1",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "sparrow_song_heals_for_each_displaced_champion"
+    },
+    {
+      "id": "SPEAKER_OF_THE_FLAME",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "Acolyte basic skill also targets the Acolyte",
+      "evidence": "tests/legend-upgrade-p0-oracle.jsonl",
+      "notes": "P0 exemplar implemented in p0.rs; not re-implemented here"
+    },
+    {
+      "id": "SPRING_FORTH",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "5+ champion healing in one action -> allow_move_again",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "notes": "Distortion restores 4 to each champion after the Druid moved -> used false (control: true)",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "move_again_upgrades_match_the_original"
+    },
+    {
+      "id": "TOAD_SKIN",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "MARK Astrals the Druid displaces",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "action_upgrades_match_the_original"
+    },
+    {
+      "id": "VIPER_BITE",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "1 damage to highest-health Astrals per champion heal",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "heal_batch_upgrades_match_the_original"
+    },
+    {
+      "id": "WITHER",
+      "batch": "mage_acolyte_druid",
+      "status": "implemented",
+      "mechanic": "2 damage to enemies the Druid displaces",
+      "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+      "test": "action_upgrades_match_the_original"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+{"case":"cast_chain","casts":[[2,[],""],[216,["SPELL_INNER_FIRE","SPELL_INNER_FIRE"],"SPELL_INNER_FIRE"],[218,["SPELL_HUNT","SPELL_HUNT"],"SPELL_HUNT"],[0,[],"SPELL_HUNT"]]}
+{"case":"draw_chain","casts":[[216,["SPELL_EUREKA","SPELL_INSPIRE"],"SPELL_INSPIRE"],[0,[],"SPELL_INSPIRE"]]}

@@ -1,0 +1,367 @@
+{
+  "batch": "knight_bombard_tyrant",
+  "owner": "batch-knight-bombard-tyrant",
+  "module": "src/legend/upgrades/knight_bombard_tyrant.rs",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "upgrades": [
+    {
+      "id": "ANCIENT_CONDUIT",
+      "status": "implemented",
+      "test": "ancient_conduit_repeats_the_summon_self_damage",
+      "notes": "Original capture + replay test. SKILL_GAUNTLET is the leader's slot 1 (the signature summon is slot 0): action 265 executes the adjacent Air Minion and Manticore, deals 5 self-damage, and ANCIENT_CONDUIT repeats it to every Astral (Giant 1->0 overkill 4, Gargoyle 1->0 overkill 1 after its halving); the control takes the self-damage but keeps Giant/Gargoyle at 1 HP. Implementation takes the largest qualifying self-damage (the nested Air Minion blast is not a direct child of the SkillExecution) and calls check_outcome so the skill can end the battle.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "summon damage -> repeat to astrals",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "BLACK_MAGIC",
+      "status": "implemented",
+      "test": "black_magic_grants_distortion_after_a_won_battle",
+      "notes": "Original capture + replay test. Four DISTORTION casts empty the inventory and win; BattleEnd grants DISTORTION (SpellGain, scroll slot restored) while the control stays empty. Note: the battle scroll mirror is only synced by the campaign after the action, so the responder treats <=1 mirrored slot as the in-flight winning scroll.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "scroll replacement and post-victory grant",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "BLASPHEMY",
+      "status": "implemented",
+      "test": "blasphemy_heals_when_the_soul_dies",
+      "notes": "Original capture + replay test. RECKONING spawns the Soul, two Miasmata kill it (it has Rebirth) and BLASPHEMY heals the Tyrant for the Soul max health (Heal 3; Tyrant 7 vs 4). compare_health is off because this engine skips the base Soul death damage when Rebirth restores it (astral HP differs by 3); the heal and champion HP are asserted.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "Soul death heal",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "CONQUERORS_HELM",
+      "status": "implemented",
+      "test": "conquerors_helm_steals_from_adjacent_units",
+      "notes": "Original capture + replay test. TurnEnd steals 1 from every adjacent unit (Gargoyle 6 -> 5, adjacent AirMinion dies, Heal 2).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "TurnEnd health steal",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "DARK_AURA",
+      "status": "implemented",
+      "test": "dark_aura_replaces_repulse",
+      "notes": "Original capture + replay test. Equip replaces REPULSE with REPULSE_2 in the inventory; the REPULSE_2 cast damages champions' neighbours (Manticore 14 -> 13).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "scroll replacement",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "DYNAMITE",
+      "status": "implemented",
+      "test": "dynamite_replaces_detonate_and_spawns_two_bombs",
+      "notes": "Original capture + replay test. Equip replaces DETONATE with DETONATE_2; the cast spawns two Bombs instead of one.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "scroll replacement",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "FIRECRACKERS",
+      "status": "implemented",
+      "test": "firecrackers_spawn_bombs_for_bomb_kills",
+      "notes": "Original capture + replay test. A Bomb blast kills the Air Minion on tile 24 and FIRECRACKERS leaves a Bomb in its place (equipped frame has a Bomb on 24, control does not).",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "bomb kill -> bomb spawn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "FIRESTARTER",
+      "status": "implemented",
+      "test": "firestarter_spawns_a_bomb_on_a_level_three_scroll",
+      "notes": "Original capture + replay test. SpellCast power==3 spawns exactly one extra central Bomb (SMITE capture); bomb tiles are RNG-dependent.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "power-3 SpellCast -> bomb spawn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "HEAVYWEIGHT",
+      "status": "implemented",
+      "test": "heavyweight_adds_health_obstacles_and_pathing",
+      "notes": "Original capture + replay test. +2 max HP, can_path_through_obstacles, BattleStart spawns 3 edge obstacles (capture blocked mask differs; the exact random edge tiles are not asserted).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "max health, obstacle pathing, BattleStart obstacle spawn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "IMPACT_CRATER",
+      "status": "implemented",
+      "test": "impact_crater_spawns_bombs_for_a_scroll_kill",
+      "notes": "Original capture + replay test. CHILL kill of a preset 2 HP Gargoyle spawns Bombs on tiles 1, 5 and 9 (tile 0 blocked, tile 10 occupied).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "SpellCast astral death -> bombs",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "LANDMINES",
+      "status": "implemented",
+      "test": "landmines_spawns_a_bomb_on_the_departed_tile",
+      "notes": "Original capture + replay test. Bomb at the departed tile (tile 10) after the move.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "post-move bomb spawn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "MUNITIONS_CACHE",
+      "status": "implemented",
+      "test": "munitions_cache_bomb_damage_bonus",
+      "notes": "Original capture + replay test. Turn-2 spawn of 2 central Bombs and the +1 blast damage are both captured: DETONATE explodes a Bomb next to the Giant for 3 (base 2) and the final frame has two more Bombs than the control.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "bomb damage bonus, turn-2 bomb spawn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "NOXSTEEL_PLATE",
+      "status": "implemented",
+      "test": "noxsteel_plate_steals_when_haste_is_gained",
+      "notes": "Original capture + replay test. BATON_PASS (Gladiator) grants HASTE to the other champions, so the original ModifierChange HASTE on the Tyrant is replicated: Heal 2, Gargoyle 6->5, Air Minion 2->1. Control has the same HASTE event but no steal.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "HASTE gain -> health steal",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "OPTIMIZE",
+      "status": "implemented",
+      "test": "optimize_counts_adjacent_obstacles",
+      "notes": "Original capture + replay test. Adjusts the cast damage only: +1 per adjacent obstacle; capture 4 vs 3 damage on Manticore.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "basic-skill damage + adjacent obstacles",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "PERFECT_BLACK",
+      "status": "implemented",
+      "test": "perfect_black_makes_scroll_damage_pierce",
+      "notes": "Original capture + replay test. FISSURE (2 non-piercing) is halved to 1 by the Gargoyle in the control; with PERFECT_BLACK the intercept sets the piercing override and the full 2 is dealt (Gargoyle 4 vs 3).",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "interceptor piercing",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "PILLAGE",
+      "status": "implemented",
+      "test": "pillage_steals_health_next_to_the_dead_astral",
+      "notes": "Original capture + replay test. Mountain scenario 44 has a Fairy adjacent to a Gargoyle: the Fairy dies to SMITE and PILLAGE steals 1 (Gargoyle 11 -> 10; the Tyrant is already at full health so no Heal is logged). compare_modifiers is off because the engine does not model the Zombie EARTH_MINION_MODIFIER aura on the captured astrals.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "astral death -> steal and obstacle destruction",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "QUAKE_BOOTS",
+      "status": "implemented",
+      "test": "quake_boots_executes_a_displaced_minion",
+      "notes": "Original capture + replay test. Moving onto the tile behind the Air Minion swaps it to tile 10 and QUAKE_BOOTS executes it (UnitExecution + Death); the control keeps 3 living minions, equipped 2. Obstacle destruction is covered by quake_boots_destroys_adjacent_obstacles.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "post-move displaced-minion execute and obstacle destruction",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "QUIETUS",
+      "status": "implemented",
+      "test": "quietus_steals_after_two_minion_deaths",
+      "notes": "Original capture + replay test. Two minion deaths in one scroll action steal 1 from every astral (Tyrant heals 3; astrals -1 each).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "two minion deaths -> health steal",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "RECYCLE",
+      "status": "implemented",
+      "test": "recycle_spawns_bombs_for_executed_minions",
+      "notes": "Original capture + replay test. Each executed minion leaves a Bomb (2 -> 4 bombs with TERRIFY).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "UnitExecution -> bomb spawn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "REVERB",
+      "status": "implemented",
+      "test": "reverb_retaliates_after_an_astral_hit",
+      "notes": "Original capture + replay test. Astral-origin Damage to Bombard deals 3 to adjacent enemies (Gargoyle 6 -> 5 after halving).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "astral Damage response",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "SABOTAGE",
+      "status": "implemented",
+      "test": "sabotage_executes_one_minion_of_the_wave",
+      "notes": "Original capture + replay test. Executing one wave Air Minion now runs its death passive: air blast hits the Bombard (8 vs 10 HP), minion count 2 vs 3; the full frame replay matches the capture strictly.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "MinionWave execute",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "SALTED_EARTH",
+      "status": "implemented",
+      "test": "salted_earth_replaces_purify_and_quell_with_raze",
+      "notes": "Equip replaces PURIFY and QUELL with RAZE (verified in the party inventory); the RAZE engine effect already has scroll coverage, and a turn-2 capture where RAZE differs from PURIFY is not yet available.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "scroll replacement",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "SELF_DESTRUCT",
+      "status": "implemented",
+      "test": "self_destruct_damages_the_astral_killer",
+      "notes": "Original capture + replay test. Bombard killed by a Gargoyle at 1 HP deals 12 (halved to 6) back and kills it.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "Death response retaliation",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "SHADOWCLOAK",
+      "status": "implemented",
+      "test": "shadowcloak_grants_repulse_at_turn_end",
+      "notes": "Original capture + replay test. TurnEnd with an adjacent astral grants SPELL_REPULSE (and REPULSE_2 with DARK_AURA through the replacement chain).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "TurnEnd adjacent astral -> scroll gain",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "SHORT_FUSE",
+      "status": "implemented",
+      "test": "short_fuse_executes_a_bomb_for_bonus_blast_damage",
+      "notes": "Original capture + replay test. EnemySpawn of a Bomb adjacent to an astral executes it; the executed Bomb explodes with the +1 bomb damage (Manticore 10 vs 14, Giant 16 vs 19, captured Death BOMB).",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "bomb spawn adjacency -> execute, bomb damage bonus",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "SIEGE_WAGON",
+      "status": "implemented",
+      "test": "siege_wagon_damages_a_weaker_astral",
+      "notes": "Original capture + replay test. TurnEnd deals 3 to a random astral below Tyrant's health (Gargoyle 6 -> 5).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "TurnEnd damage",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "SOUL_ORB",
+      "status": "implemented",
+      "test": "soul_orb_grants_miasma_for_two_astral_deaths",
+      "notes": "Original capture + replay test. Two astral deaths in one scroll action grant SPELL_MIASMA.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "two astral deaths -> scroll gain",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "TAX",
+      "status": "implemented",
+      "test": "tax_steals_from_astrals_damaged_by_the_scroll",
+      "notes": "Original capture + replay test. Steals 1 from each astral damaged by the scroll (Tyrant 6 -> 7, Giant 16 -> 15).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "scroll-damaged astrals -> health steal",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "TINKER_TOOLS",
+      "status": "implemented",
+      "test": "tinker_tools_grants_detonate_on_first_destruction",
+      "notes": "Original capture + replay test. First ObstacleDestruction of a turn grants DETONATE (once per turn, empty slot).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "ObstacleDestruction -> scroll gain once per turn",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "TOTAL_WAR",
+      "status": "implemented",
+      "test": "total_war_boosts_health_steals",
+      "notes": "Original capture + replay test. +1 to camp-upgrade health steals: CONQUERORS_HELM steals 2 (Heal 4, Gargoyle 6 -> 4). Engine scroll/skill health steals are still hardcoded and remain a documented gap.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "health-steal template bonus",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "TRACER",
+      "status": "implemented",
+      "test": "tracer_marks_astrals_hit_by_bombs",
+      "notes": "Original capture + replay test. A Bomb blast on the Manticore raises MARK 1 (capture ModifierChange MARK on MANTICORE_JOB).",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "bomb hit -> MARK",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    },
+    {
+      "id": "USURPER",
+      "status": "implemented",
+      "test": "usurper_hits_harder_and_pierces_protect",
+      "notes": "Original capture + replay test. Skill replacement: piercing (Protect control stays at 16 HP) and +2 vs a healthier target (Manticore 11 vs 13).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "basic-skill replacement (piercing, +damage)",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "VOLCANICS",
+      "status": "implemented",
+      "test": "volcanics_destroys_obstacles_and_grants_salvo",
+      "notes": "Original capture + replay test. TurnEnd destroys obstacles adjacent to champions (tiles 15 and 27) and grants SALVO when >= 2 are destroyed.",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "TurnEnd obstacle destruction and SALVO",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "WARHORN",
+      "status": "implemented",
+      "test": "warhorn_punishes_the_first_scroll",
+      "notes": "Original capture + replay test. First root scroll with no champion action: 1 damage to every champion and a copy of the used scroll (LIGHTNING_BOLT).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "first-scroll damage and copy",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "WARLORD_BANNER",
+      "status": "implemented",
+      "test": "warlord_banner_grants_quell_after_big_overkill",
+      "notes": "Original capture + replay test. Astral Death with overkill >= 3 grants QUELL and casts it immediately (capture: overkill 6, SpellGain + UnitExecution).",
+      "verified": true,
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "overkill death -> scroll gain and immediate cast",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl"
+    },
+    {
+      "id": "WRECKING_BALL",
+      "status": "implemented",
+      "test": "wrecking_ball_allows_another_move_after_a_five_tile_path",
+      "notes": "Original capture + replay test. With SPEED_UP 2 (move range 5) the Bombard moves five tiles: the original refunds the action (actions 0, used false), applies SPEED_DOWN (-1 move range) and allows a second move; the control keeps used=true after the same move.",
+      "batch": "knight_bombard_tyrant",
+      "mechanic": "long move -> Speed Down and move again",
+      "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+      "verified": true
+    }
+  ]
+}

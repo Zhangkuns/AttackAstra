@@ -1,0 +1,21 @@
+{
+  "build": "27106769",
+  "catalog_cross_check": {
+    "catalog": "data/legend-camp-catalog.json",
+    "extra_in_dump": [],
+    "matched": true,
+    "missing_from_dump": []
+  },
+  "count": 216,
+  "dump_bytes": 403948,
+  "dump_sha256": "cfd555fc3a151f2366c33ccfb122e6623cf7db08fd1cfdfbb6dc23375ee07f1a",
+  "generated_by": "tools/oracle/probe.gd legend-upgrade-catalog-dump",
+  "ids_sha256": "94acf618868cd287120a5fd39a3229b23fca2d3d45a8d810afa6f2fe47d3fcd8",
+  "notes": [
+    "templates[].value is the effective AbilityValueTemplate.value; the engine default is 1 when a .tres omits value.",
+    "templates_detail[] carries the same effective value plus is_constant/is_contextual and type-specific flags.",
+    "kind is solo|pair as listed by the champion config; owner is the config champion job."
+  ],
+  "regeneration_command": "flock .local/oracle.lock bash tools/run-oracle.sh legend-upgrade-catalog-dump",
+  "schema": 1
+}

@@ -1,0 +1,292 @@
+{
+ "batch": "mage_oracle_sorcerer",
+ "owner": "batch-mage-oracle-sorcerer",
+ "module": "src/legend/upgrades/mage_oracle_sorcerer.rs",
+ "capture_mode": "flock .local/oracle.lock bash tools/run-oracle.sh legend-upgrade-scenario <scenario.json>",
+ "scenarios": ".local/legend-upgrades/mage_oracle_sorcerer/scenarios/",
+ "logs": ".local/legend-upgrades/mage_oracle_sorcerer/logs/",
+ "upgrades": [
+  {
+   "id": "ABSORB_ELEMENTS",
+   "status": "implemented",
+   "mechanic": "UnitExecution on an enemy non-minion queues SPELL_BARRAGE",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::absorb_elements_grants_barrage_on_enemy_astral_execution",
+   "notes": null
+  },
+  {
+   "id": "ATMOS",
+   "status": "implemented",
+   "mechanic": "SpellCast -> damage_template_1 to 3 random enemies",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::atmos_hits_three_random_enemies_for_one",
+   "notes": "Samples `units.get_enemies()` without replacement, matching `rng.pick_random` per draw."
+  },
+  {
+   "id": "AURORA",
+   "status": "implemented",
+   "mechanic": "summon SkillExecution astral_deaths -> SPELL_CHILL each",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::aurora_grants_chill_per_astral_death_from_a_summon",
+   "notes": null
+  },
+  {
+   "id": "AVALANCHE",
+   "status": "implemented",
+   "mechanic": "player summon -> one central obstacle + one BOMB minion (hp 2)",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::avalanche_spawns_obstacle_and_bomb_on_a_player_summon",
+   "notes": null
+  },
+  {
+   "id": "BLIZZARD",
+   "status": "implemented",
+   "mechanic": "scroll kill -> MARK all Astrals then damage by MARK",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::blizzard_marks_then_damages_every_astral_per_scroll_kill",
+   "notes": "Astral kills are derived from SpellCast.damaged units that are enemy non-minions at 0 HP."
+  },
+  {
+   "id": "CHAIN_LIGHTNING",
+   "status": "implemented",
+   "mechanic": "moved list containing Sorcerer -> damage_template_1 to displaced enemies",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::chain_lightning_damages_enemies_displaced_with_sorcerer",
+   "notes": null
+  },
+  {
+   "id": "CONFLUENCE",
+   "status": "implemented",
+   "mechanic": "other champion summon -> Oracle gains a copy",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::confluence_copies_another_champions_summon_to_oracle",
+   "notes": null
+  },
+  {
+   "id": "COUNTERSPELL",
+   "status": "implemented",
+   "mechanic": "intercept non-piercing DamageSource::Scroll on party champions",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::counterspell_blocks_scroll_damage_to_champions",
+   "notes": null
+  },
+  {
+   "id": "DOUBLECAST",
+   "status": "implemented",
+   "mechanic": "level-1 SpellCast with kills recasts while castable",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::doublecast_recasts_a_level_one_scroll_that_killed_an_astral",
+   "notes": "Astral kills are derived from SpellCast.damaged units that are enemy non-minions at 0 HP; a minion-only kill no longer recasts."
+  },
+  {
+   "id": "ESPERS_MARK",
+   "status": "implemented",
+   "mechanic": "Sorcerer action astral_deaths -> SPELL_LIGHTNING_BOLT each",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::espers_mark_grants_lightning_bolt_when_sorcerer_kills_an_astral",
+   "notes": null
+  },
+  {
+   "id": "FLICKER",
+   "status": "implemented",
+   "mechanic": "intercept DamageSource::Basic/Summon from another champion onto Sorcerer",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::flicker_blocks_other_champions_move_damage",
+   "notes": null
+  },
+  {
+   "id": "ICICLES",
+   "status": "implemented",
+   "mechanic": "REVENGE >= 4 after a move -> FATIGUE 1, -4 REVENGE, move again",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::icicles_fatigues_and_refunds_the_move",
+   "notes": null
+  },
+  {
+   "id": "IMPALE",
+   "status": "implemented",
+   "mechanic": "summon damages enemies to <= health_template_1 -> execute them",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::impale_executes_damaged_enemies_at_or_below_threshold",
+   "notes": null
+  },
+  {
+   "id": "LEY_LINE",
+   "status": "implemented",
+   "mechanic": "TurnStart teleport to the centre tile, swapping the occupant",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::ley_line_teleports_sorcerer_to_the_centre",
+   "notes": null
+  },
+  {
+   "id": "LIBRARY_OBELISK",
+   "status": "implemented",
+   "mechanic": "first scroll each turn -> nearest Astral takes the scroll power",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::library_obelisk_damages_the_nearest_astral_once_per_turn",
+   "notes": null
+  },
+  {
+   "id": "NIMBUS",
+   "status": "implemented",
+   "mechanic": "replacement skill: closest targets take damage_template_2 * scrolls",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::nimbus_scales_the_closest_target_bonus_by_scrolls",
+   "notes": null
+  },
+  {
+   "id": "OVERWATCH",
+   "status": "implemented",
+   "mechanic": "lethal hit on a MARKed Astral copies MARK to survivors",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::overwatch_copies_mark_from_a_dying_astral",
+   "notes": "Implemented through Damage interception (lethal prediction on the pre-hit state, MARK still attached) because the Rust Death event has already cleared death modifiers. Execute-class deaths (UnitExecution) carry no MARK, so they do not copy."
+  },
+  {
+   "id": "PROPHECY",
+   "status": "implemented",
+   "mechanic": "replacement skill: 3 in multi-target directions, 2 in single-target directions",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::prophecy_swaps_single_and_multi_target_damage",
+   "notes": null
+  },
+  {
+   "id": "RECALL",
+   "status": "implemented",
+   "mechanic": "first level-1 scroll of the battle -> copy + FATIGUE",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::recall_copies_the_first_level_one_scroll_and_fatigues_oracle",
+   "notes": null
+  },
+  {
+   "id": "SANDSTORM",
+   "status": "implemented",
+   "mechanic": "one Astral+Minion pair per destroyed obstacle tile",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::sandstorm_hits_an_astral_and_minion_per_destroyed_obstacle",
+   "notes": "One event per destroyed tile (original builds one Event.ObstacleDestruction per tile)."
+  },
+  {
+   "id": "SINGING_BOWL",
+   "status": "implemented",
+   "mechanic": "summon -> lowest-health Astrals take damage_template_1 piercing, doubled when alone",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::singing_bowl_damages_the_lowest_health_astral",
+   "notes": "Pinning: `_get_lowest_health_targets` returns every Astral tied at the lowest health."
+  },
+  {
+   "id": "STATIC_DISCHARGE",
+   "status": "implemented",
+   "mechanic": "protect consumed -> damage_template_1 to one enemy Minion and Astral",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::static_discharge_fires_when_protect_breaks",
+   "notes": "Protect loss is detected in the Damage interceptor (the engine's own protect consumption dispatches ModifierChange only after the fact); upgrade-driven Protect removal without damage does not re-trigger it."
+  },
+  {
+   "id": "THAW",
+   "status": "implemented",
+   "mechanic": "BattleStart FATIGUE random champion; FATIGUE loss -> SPEED_UP resource_template_1",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::thaw_fatigues_a_champion_and_converts_fatigue_loss_to_speed",
+   "notes": null
+  },
+  {
+   "id": "COLD_SNAP",
+   "status": "implemented",
+   "mechanic": "camp-layer pool merge: remove CHILL/COUNT_FATES, add/grant SPELL_FREEZE (no battle-time passive)",
+   "fixture": null,
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer",
+   "notes": "Pure camp-layer pool wiring from data/legend-camp-catalog.json (add/remove/grants_added_spell). Verified by legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer and src/legend/camp.rs::tests::godot_full_unlock_camp_replay; no battle-time responder by design."
+  },
+  {
+   "id": "GALE",
+   "status": "implemented",
+   "mechanic": "camp-layer pool merge: remove CHILL/RUSH, add/grant SPELL_WHITE_WIND (no battle-time passive)",
+   "fixture": null,
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer",
+   "notes": "Pure camp-layer pool wiring from data/legend-camp-catalog.json (add/remove/grants_added_spell). Verified by legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer and src/legend/camp.rs::tests::godot_full_unlock_camp_replay; no battle-time responder by design."
+  },
+  {
+   "id": "STORM_CALL",
+   "status": "implemented",
+   "mechanic": "camp-layer pool replacement: BOLT/BLAST -> BOLT_2/BLAST_2",
+   "fixture": null,
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer",
+   "notes": "Pure camp-layer pool wiring from data/legend-camp-catalog.json (add/remove/grants_added_spell). Verified by legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer and src/legend/camp.rs::tests::godot_full_unlock_camp_replay; no battle-time responder by design."
+  },
+  {
+   "id": "ASTRONOMY",
+   "status": "implemented",
+   "mechanic": "used summon is replaced in place by another summon of the same role",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::astronomy_replaces_the_used_summon_in_place"
+  },
+  {
+   "id": "CELESTIAL_BEACON",
+   "status": "implemented",
+   "mechanic": "TurnStart with exactly one original non-boss Astral -> Goblin (current 10 / max 16) and execute it",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::celestial_beacon_spawns_a_goblin_and_executes_the_last_astral",
+   "notes": "Capture shows the Goblin at current HP 10 and max 16; boss exclusion still has no Rust counterpart (the fixture has none)."
+  },
+  {
+   "id": "CONSULTATION",
+   "status": "implemented",
+   "mechanic": "2+ Astrals killed at once grant SPELL_FORESIGHT",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::consultation_grants_foresight_for_two_astral_deaths_at_once"
+  },
+  {
+   "id": "DREAMCATCHER",
+   "status": "implemented",
+   "mechanic": "same summon may be used again (spent bit cleared)",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::dreamcatcher_rearms_a_repeatable_summon"
+  },
+  {
+   "id": "FLOAT",
+   "status": "implemented",
+   "mechanic": "Sorcerer travels >= resource_template_1 (3) tiles with a move -> gain a level-1 scroll",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::float_requests_a_level_one_scroll_after_three_tiles_of_travel",
+   "notes": "The original emits SpellGain; the Rust responder queues a random-level-1 request that the camp layer resolves and dispatches back as SpellGain."
+  },
+  {
+   "id": "ICE_WITCH",
+   "status": "implemented",
+   "mechanic": "first champion moving adjacent each turn -> health := health_template_1, move again",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::ice_witch_sets_an_adjacent_movers_health_and_refunds_the_move"
+  },
+  {
+   "id": "POWER_SURGE",
+   "status": "implemented",
+   "mechanic": "impacted_units >= 6-(turn-1) lets the Sorcerer move again",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::power_surge_refunds_the_move_at_six_impacted_units",
+   "notes": "Approximation: Rust uses SkillExecution.damaged.len() as the impacted proxy; the original counts every unit on the target tile's four rays (bombs, allies and minions included). Capture reached 6 with four ERUPTIONs and Thunder Wave at [3,1]."
+  },
+  {
+   "id": "SCHISM",
+   "status": "implemented",
+   "mechanic": "3+ displaced units gain and immediately cast SPELL_CHAOS_BOLT",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::schism_grants_and_casts_chaos_bolt_after_three_displacements"
+  },
+  {
+   "id": "TIMELESS_TOTEM",
+   "status": "implemented",
+   "mechanic": "turn-3 TurnStart: extra minion wave + SPELL_CRYSTALLIZE",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::timeless_totem_spawns_an_extra_wave_and_grants_crystallize"
+  },
+  {
+   "id": "FORGOTTEN_CIPHER",
+   "status": "implemented",
+   "mechanic": "power-3 scroll damage templates +1 (is_contextual)",
+   "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+   "test": "legend::upgrades::mage_oracle_sorcerer::tests::forgotten_cipher_adds_one_to_level_three_scroll_damage",
+   "notes": "Approximation: every power-3 Scroll damage application is +1; the Rust scroll model has no is_constant flag, so constant level-3 damage templates are raised too. Capture: Barrage damage_1 1->2, contextual 1."
+  }
+ ]
+}

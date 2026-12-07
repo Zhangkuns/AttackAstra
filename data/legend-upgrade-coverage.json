@@ -1,0 +1,1908 @@
+[
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "ABACUS",
+  "mechanic": "TurnStart/SkillExecution response: HASTE +1 per scroll gained",
+  "notes": "SPELL_AGGREGATE cast in the architect capture gains SPELL_LUNGE and grants HASTE 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::abacus_grants_haste_per_scroll_gained"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "ABOMINATION",
+  "notes": "_alter_unit_stats max_health -= 2 plus the big-hit damage template +2; capture butcher-stats-equipped/control (7/7 vs 9/9, damage_2 10 vs 5).",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "ABSORB_ELEMENTS",
+  "mechanic": "UnitExecution on an enemy non-minion queues SPELL_BARRAGE",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::absorb_elements_grants_barrage_on_enemy_astral_execution"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "ACROBATICS",
+  "mechanic": "SkillExecution: steal 1 health from each displaced non-minion enemy",
+  "notes": "Gladiator at 5 HP steals 1 from the displaced Giant (5->6); control stays at 5.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::acrobatics_steals_health_from_displaced_enemies"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "ADRENALINE",
+  "mechanic": "SkillExecution: at <=4 health, first move of the turn may act again",
+  "notes": "Capture shows Gladiator used=0 in the equipped frame and used=1 in the control; the action count is refunded.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::adrenaline_allows_a_second_move_at_four_health"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "AGAINST_THE_ODDS",
+  "mechanic": "TurnStart: HASTE = astrals with more current health",
+  "notes": "Gladiator 2 HP vs Manticore 16 / Giant 19 / Gargoyle 6 -> HASTE 3.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::against_the_odds_counts_astrals_with_more_health"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "ANCIENT_CONDUIT",
+  "mechanic": "summon damage -> repeat to astrals",
+  "notes": "Original capture + replay test. SKILL_GAUNTLET is the leader's slot 1 (the signature summon is slot 0): action 265 executes the adjacent Air Minion and Manticore, deals 5 self-damage, and ANCIENT_CONDUIT repeats it to every Astral (Giant 1->0 overkill 4, Gargoyle 1->0 overkill 1 after its halving); the control takes the self-damage but keeps Giant/Gargoyle at 1 HP. Implementation takes the largest qualifying self-damage (the nested Air Minion blast is not a direct child of the SkillExecution) and calls check_outcome so the skill can end the battle.",
+  "status": "implemented",
+  "test": "ancient_conduit_repeats_the_summon_self_damage",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "APOTROPAIC_WARD",
+  "mechanic": "Death of a Soul minion with max_health >= 4 grants a free-slot SPELL_SQUARE",
+  "notes": "RECKONING channels the Soul to max 3, EVOKE grows it to 5, RAZE executes it (Death THE_SOUL 5/5); equipped run queues SPELL_SQUARE, control gains nothing. Known shared-engine gap: `execute_unit` does not apply the Soul death passive (astral HP 5 lower in the original after RAZE); reported to upgrade-core, so the Rust test asserts the Soul max/health and the queued SPELL_SQUARE instead of the full frame (champion HP is unaffected).",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::apotropaic_ward_grants_square_when_a_grown_soul_dies"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "ASH_KEY",
+  "mechanic": "turn-end execute of THE_SOUL",
+  "status": "implemented",
+  "test": "ash_key_executes_the_soul_at_turn_end"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "ASTRONOMY",
+  "mechanic": "used summon is replaced in place by another summon of the same role",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::astronomy_replaces_the_used_summon_in_place"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "ATMOS",
+  "mechanic": "SpellCast -> damage_template_1 to 3 random enemies",
+  "notes": "Samples `units.get_enemies()` without replacement, matching `rng.pick_random` per draw.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::atmos_hits_three_random_enemies_for_one"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "AURORA",
+  "mechanic": "summon SkillExecution astral_deaths -> SPELL_CHILL each",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::aurora_grants_chill_per_astral_death_from_a_summon"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "AVALANCHE",
+  "mechanic": "player summon -> one central obstacle + one BOMB minion (hp 2)",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::avalanche_spawns_obstacle_and_bomb_on_a_player_summon"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/axe-boomerang-traces.jsonl",
+  "id": "AXE_BOOMERANG",
+  "mechanic": "Movement damage on displaced units (framework passives)",
+  "notes": "Implemented in src/legend/battle/passives.rs before the batches; see tests/parity.rs.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "BAIT",
+  "notes": "ModifierChange(Protect, +) from ctx.add_modifier and engine phase diffs; marks adjacent enemy Astrals. No dedicated capture (the protector needs a real adjacent Astral).",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "BARRIER_BURST",
+  "mechanic": "Astral hit consumes a champion's Protect -> 2 damage to that Astral",
+  "notes": "Uses the ModifierChange source (DamageSource::Astral) added by the framework; the original Event.RevengeResponse branch has no engine analogue.",
+  "status": "implemented",
+  "test": "barrier_burst_damages_the_astral_that_breaks_protect"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "BATON_PASS",
+  "mechanic": "SkillExecution: other champions gain HASTE 1",
+  "notes": "Templar and Acolyte gain HASTE 1, the Gladiator does not.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::baton_pass_haste_other_champions_after_a_move"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "BATTLEFIELD_MEMORIAL",
+  "mechanic": "champion death -> Protect all living champions + gain a random level-3 scroll",
+  "notes": "Listens to Death (the engine dispatches no MinionActionAggregate for end-of-turn Astral attacks); the random scroll is resolved by the camp layer through ctx.gain_random_scroll(3).",
+  "status": "implemented",
+  "test": "battlefield_memorial_protects_and_grants_a_level_three_scroll"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "BATTLE_BOOTS",
+  "mechanic": "TurnStart: gain and immediately use SPELL_RUSH",
+  "notes": "Turn 1 casts RUSH: all champions HASTE 1 and the inventory is unchanged in the capture.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::battle_boots_casts_rush_at_turn_start"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "BERSERKER_ROOT",
+  "mechanic": "TurnStart: heal 1 to champions at <=4; level-3 scroll when Gladiator is healed",
+  "notes": "Capture: 3/10, 4/8, 4/9 -> 4, 5, 5; slot 3 gains the random level-3 SPELL_ENFLAME. Control unchanged.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::berserker_root_heals_low_health_champions_and_grants_a_level_three_scroll"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-camp-oracle.jsonl",
+  "id": "BIFOCALS",
+  "mechanic": "Scroll-pool substitution: SPELL_SQUARE/CUBE -> _2 variants",
+  "notes": "Pool swap in camp::apply_scroll_pool_upgrades; SPELL_SQUARE_2/SPELL_CUBE_2 behaviour exists in battle/scroll.rs. No upgrade-side hook.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "BLACK_MAGIC",
+  "mechanic": "scroll replacement and post-victory grant",
+  "notes": "Original capture + replay test. Four DISTORTION casts empty the inventory and win; BattleEnd grants DISTORTION (SpellGain, scroll slot restored) while the control stays empty. Note: the battle scroll mirror is only synced by the campaign after the action, so the responder treats <=1 mirrored slot as the in-flight winning scroll.",
+  "status": "implemented",
+  "test": "black_magic_grants_distortion_after_a_won_battle",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "BLACK_ROSE",
+  "mechanic": "heal-batch health steal from the furthest Astral",
+  "status": "implemented",
+  "test": "heal_batch_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "BLASPHEMY",
+  "mechanic": "Soul death heal",
+  "notes": "Original capture + replay test. RECKONING spawns the Soul, two Miasmata kill it (it has Rebirth) and BLASPHEMY heals the Tyrant for the Soul max health (Heal 3; Tyrant 7 vs 4). compare_health is off because this engine skips the base Soul death damage when Rebirth restores it (astral HP differs by 3); the heal and champion HP are asserted.",
+  "status": "implemented",
+  "test": "blasphemy_heals_when_the_soul_dies",
+  "verified": true
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "BLIZZARD",
+  "mechanic": "scroll kill -> MARK all Astrals then damage by MARK",
+  "notes": "Astral kills are derived from SpellCast.damaged units that are enemy non-minions at 0 HP.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::blizzard_marks_then_damages_every_astral_per_scroll_kill"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "BLOODHOUND",
+  "notes": "Damage amount >= 8 on an enemy Astral refreshes the Hunter; synthetic trigger test; the original also counts scroll damage.",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "BOUNTY",
+  "notes": "Death.removed_mark payload (new hook) + champion source from cause; synthetic test. No dedicated original capture with a marked kill.",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "BRAIN_SCREWS",
+  "notes": "Own SkillExecution with no deaths deals 3 piercing to the Butcher then refreshes; captured self-damage 3 (butcher-kills).",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "BRAND",
+  "mechanic": "_alter_unit_stats -1 max health to every champion; BattleStart Revenge 2",
+  "status": "implemented",
+  "test": "brand_lowers_max_health_and_grants_revenge_at_battle_start"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "BREAK",
+  "notes": "Exactly 1 damage from a player move or scroll adds MARK 2; capture hunter-triggers marks [Manticore 2, Imp 2].",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "BUTTERFLY_WING",
+  "mechanic": "first no-damage move -> allow_move_again (per-turn actor flag)",
+  "notes": "Templar's first move to (4,-2) deals no damage -> used stays false (control: true)",
+  "status": "implemented",
+  "test": "move_again_upgrades_match_the_original"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "CALISTHENICS",
+  "mechanic": "Skill replacement: +1 damage per target, SPEED_UP 1 per Astral killed",
+  "notes": "Skill_GladiatorCalisthenics.tres d1=1; the capture shows +1 damage on both swapped targets and SPEED_UP 1 after the Giant kill.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::calisthenics_adds_one_damage_and_speed_per_kill"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "CAMOUFLAGE",
+  "notes": "_alter_abilities sets Bulldoze; a move destroying an obstacle marks displaced Astrals. Capture: equipped legal mask gains 6 tiles (67,70,74,78,85,90).",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "CANONIZE",
+  "mechanic": "execute a REBIRTH champion that killed an Astral",
+  "notes": "A REBIRTH Gladiator kills a 1 HP Manticore (action 81), is executed and revives immediately (UnitExecution + Revival, REBIRTH consumed, used refunded); the responder mirrors Command_ExecuteUnit + the Rebirth death response",
+  "status": "implemented",
+  "test": "canonize_executes_a_rebirth_champion_that_kills_an_astral"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": null,
+  "id": "CARRION_FEEDER",
+  "notes": "Spell-pool replacement SPELL_CONSUME -> SPELL_CONSUME_2 plus grants_added_spell; already handled by the camp layer and scroll.rs SPELL_CONSUME_2 (execute <=3, heal champions). No battle hook needed.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "CELESTIAL_BEACON",
+  "mechanic": "TurnStart with exactly one original non-boss Astral -> Goblin (current 10 / max 16) and execute it",
+  "notes": "Capture shows the Goblin at current HP 10 and max 16; boss exclusion still has no Rust counterpart (the fixture has none).",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::celestial_beacon_spawns_a_goblin_and_executes_the_last_astral"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "CENSOR",
+  "mechanic": "casting a scroll outside the Templar job pool grants Revenge 1",
+  "status": "implemented",
+  "test": "censor_grants_revenge_for_non_templar_scrolls_only"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "CHAIN_LIGHTNING",
+  "mechanic": "moved list containing Sorcerer -> damage_template_1 to displaced enemies",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::chain_lightning_damages_enemies_displaced_with_sorcerer"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "",
+  "id": "CHANT",
+  "mechanic": "SPELL_EVOKE -> SPELL_EVOKE_2 pool substitution + granted spell",
+  "notes": "pool swap lives in camp.rs apply_scroll_pool_upgrades and the upgraded scroll in scroll.rs (shared, pre-existing); no per-id capture in this batch",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "CLAUSTROPHOBIA",
+  "notes": "TurnEnd with Protect: -PROTECT, 1 piercing damage to every enemy, +1 SPEED_UP; captured exact event order and final frame.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": null,
+  "id": "COLD_SNAP",
+  "mechanic": "camp-layer pool merge: remove CHILL/COUNT_FATES, add/grant SPELL_FREEZE (no battle-time passive)",
+  "notes": "Pure camp-layer pool wiring from data/legend-camp-catalog.json (add/remove/grants_added_spell). Verified by legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer and src/legend/camp.rs::tests::godot_full_unlock_camp_replay; no battle-time responder by design.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "CONFLUENCE",
+  "mechanic": "other champion summon -> Oracle gains a copy",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::confluence_copies_another_champions_summon_to_oracle"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "CONGREGATION",
+  "mechanic": "turn-1 TurnEnd adjacency -> gain SPELL_EVOKE",
+  "status": "implemented",
+  "test": "congregation_grants_evoke_on_turn_one"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "CONQUERORS_HELM",
+  "mechanic": "TurnEnd health steal",
+  "notes": "Original capture + replay test. TurnEnd steals 1 from every adjacent unit (Gargoyle 6 -> 5, adjacent AirMinion dies, Heal 2).",
+  "status": "implemented",
+  "test": "conquerors_helm_steals_from_adjacent_units",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": null,
+  "id": "CONQUEST",
+  "mechanic": "TurnEnd: Templar gains SPEED_UP 1 per adjacent Astral",
+  "notes": "Framework id that predates the batches: src/legend/battle/passives.rs apply_conquest, exercised by the existing campaign/passive fixtures.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "CONSTITUTION",
+  "mechanic": "Modifier-passive damage to a champion is capped at 1; inflicted FATIGUE is cleansed",
+  "notes": "Poison tick after a 4-tile Gladiator move deals 4 without the upgrade and 1 with it; PANACEA inflicts FATIGUE 1 which CONSTITUTION removes (+1 then -1), control keeps FATIGUE 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::constitution_caps_modifier_damage_to_one, legend::upgrades::rogue_gladiator_architect::tests::constitution_cleanses_fatigue_inflicted_on_the_gladiator"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "CONSULTATION",
+  "mechanic": "2+ Astrals killed at once grant SPELL_FORESIGHT",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::consultation_grants_foresight_for_two_astral_deaths_at_once"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "CORNUCOPIA",
+  "mechanic": "copy a buff gained by the Druid to one other champion",
+  "status": "implemented",
+  "test": "heal_batch_upgrades_match_the_original"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "CORTEGE",
+  "mechanic": "soul killed with OVERKILL 3+ -> allow_move_again",
+  "notes": "Evoke channels a 2 HP soul, the Acolyte acts (action 43), then Tempest Coil displaces the soul for overkill 4 -> Acolyte used 0 (control 1); action count 0 vs 1",
+  "status": "implemented",
+  "test": "cortege_refunds_the_acolyte_after_an_overkill_soul_kill"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "COUNTER",
+  "mechanic": "TurnStart: REVENGE += missing health",
+  "notes": "Gladiator 4/9 -> REVENGE 5.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::counter_gains_revenge_equal_to_missing_health"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "COUNTERSPELL",
+  "mechanic": "intercept non-piercing DamageSource::Scroll on party champions",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::counterspell_blocks_scroll_damage_to_champions"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": null,
+  "id": "COVER",
+  "mechanic": "camp pool: GUARD -> GUARD_2, grants the upgraded scroll",
+  "notes": "Pool-only by design (ChampionPassive_SpellReplacement.gd). camp.rs apply_scroll_pool_upgrades/equip performs the replacement and scroll.rs already implements SPELL_GUARD_2; no battle-side code belongs to this batch.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "CRUMPLE",
+  "mechanic": "_intercept_event: Bastion basic-skill damage += target MARK",
+  "notes": "Uses the intercept amount hook and Damage.source/cause (Basic).",
+  "status": "implemented",
+  "test": "crumple_adds_mark_to_the_bastion_skill_damage"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "DANCE_OF_DEATH",
+  "mechanic": "Templar kills 3+ targets in one action -> may move again (used flag + action refund)",
+  "notes": "Positive branch captured (seed 1, encounter 0, turn 2 action 11 kills two Dark minions + the Fairy): the original clears used and refunds the action. The below-threshold and control variants stay in the fixture.",
+  "status": "implemented",
+  "test": "dance_of_death_rearms_the_templar_after_three_kills"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "DARK_AURA",
+  "mechanic": "scroll replacement",
+  "notes": "Original capture + replay test. Equip replaces REPULSE with REPULSE_2 in the inventory; the REPULSE_2 cast damages champions' neighbours (Manticore 14 -> 13).",
+  "status": "implemented",
+  "test": "dark_aura_replaces_repulse",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "DAWN_MIRROR",
+  "mechanic": "adjacent champion loses Protect -> 3 damage to every living Astral",
+  "notes": "Trigger is the framework's Protect-loss ModifierChange (single dispatch after upgrade-core's protect_loss_dispatched fix); control fixture shows no damage.",
+  "status": "implemented",
+  "test": "dawn_mirror_damages_all_astrals_when_an_adjacent_champion_loses_protect"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "DEMAGOGUE",
+  "mechanic": "friendly fire in a champion action -> channel THE_SOUL",
+  "notes": "the Acolyte's own ray damages the Gladiator (action 43) -> channel 1, 1 HP soul at (2,1)",
+  "status": "implemented",
+  "test": "soul_channel_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "DEUS_EX_MACHINA",
+  "mechanic": "TurnStart while every champion has <=4 health -> gain INFERNO",
+  "notes": "Control gains it at the next TurnStart once the astrals have damaged the party below the threshold; the fixture records both branches.",
+  "status": "implemented",
+  "test": "deus_ex_machina_grants_inferno_below_four_health"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "DIPLOMACY",
+  "mechanic": "TurnEnd: level-3 scroll when all champions have PROTECT",
+  "notes": "PROTECT preset on all three champions; slot 3 gains a random level-3 scroll (SPELL_MIASMA). Limitation: outside-team alignment is not expressible with camp::draw_scroll_for_upgrade.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::diplomacy_grants_a_level_three_scroll_when_all_champions_are_protected"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "DISPEL",
+  "mechanic": "champion gains Protect -> execute its adjacent minions",
+  "notes": "Trigger is the framework's Protect-gain ModifierChange (fixed by upgrade-core). The test asserts the executed minion; the capture also shows the executed Air minion exploding into the Bastion, which the Rust execution path does not model.",
+  "status": "implemented",
+  "test": "dispel_executes_minions_when_a_champion_gains_protect"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "DISRUPTOR",
+  "notes": "SpellCast executes one random living minion (battle RNG); synthetic test on the seed-42 wave.",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "DODGE",
+  "mechanic": "Death of an Astral: PROTECT 1 to champions with HASTE",
+  "notes": "All three champions gained PROTECT 1 in the equipped run; none in the control.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::dodge_protects_hasted_champions_on_an_astral_death"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "DOUBLECAST",
+  "mechanic": "level-1 SpellCast with kills recasts while castable",
+  "notes": "Astral kills are derived from SpellCast.damaged units that are enemy non-minions at 0 HP; a minion-only kill no longer recasts.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::doublecast_recasts_a_level_one_scroll_that_killed_an_astral"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "DRAFTING_KIT",
+  "mechanic": "TurnStart of turn 2 with every Astral alive: gain SPELL_AGGREGATE",
+  "notes": "Slot 3 becomes SPELL_AGGREGATE after the end-turn action; control stays empty.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::drafting_kit_grants_an_aggregate_on_turn_two"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "DREAMCATCHER",
+  "mechanic": "same summon may be used again (spent bit cleared)",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::dreamcatcher_rearms_a_repeatable_summon"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "DRYAD",
+  "mechanic": "move_range -1 and basic skill damage_1 +2",
+  "status": "implemented",
+  "test": "stat_and_ability_templates_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "DYNAMITE",
+  "mechanic": "scroll replacement",
+  "notes": "Original capture + replay test. Equip replaces DETONATE with DETONATE_2; the cast spawns two Bombs instead of one.",
+  "status": "implemented",
+  "test": "dynamite_replaces_detonate_and_spawns_two_bombs",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-camp-oracle.jsonl",
+  "id": "EIDETIC_MEMORY",
+  "mechanic": "Scroll-pool substitution: SPELL_AGGREGATE -> SPELL_AGGREGATE_2",
+  "notes": "Pool swap in camp; SPELL_AGGREGATE_2 behaviour (level-3 reward on 2+ deaths) exists in battle/scroll.rs.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "ENLIGHTENMENT",
+  "mechanic": "Skill replacement: +2 per unique buff to the first/last target",
+  "notes": "Skill_ArchitectEnlightenment.tres d1=1,d2=2 with HASTE+PROTECT preset; both first/last targets take 5 instead of 4.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::enlightenment_bonus_scales_with_unique_buffs"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "EN_GARDE",
+  "mechanic": "Templar ends a move adjacent to 2+ Astrals without killing one -> gain INTIMIDATE",
+  "notes": "Captured (seed 1, encounter 1, action 15): the Templar ends adjacent to the Basilisk and Imp without killing one and gains SPELL_INTIMIDATE.",
+  "status": "implemented",
+  "test": "en_garde_grants_intimidate_when_two_astrals_are_adjacent"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "ESPERS_MARK",
+  "mechanic": "Sorcerer action astral_deaths -> SPELL_LIGHTNING_BOLT each",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::espers_mark_grants_lightning_bolt_when_sorcerer_kills_an_astral"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "EXORCISE",
+  "notes": "Damage to the Butcher from a player move or scroll channels THE_SOUL by the damage taken; synthetic 3 -> soul max 3.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "FASTING",
+  "mechanic": "TurnStart self 1 piercing + channel THE_SOUL",
+  "notes": "TurnStart self 1 piercing + channel 1: Acolyte 8->7 and a 1 HP soul in the frame -1 capture",
+  "status": "implemented",
+  "test": "soul_channel_upgrades_match_the_original"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "FERTILIZER",
+  "mechanic": "Astral death adjacent to the Druid/surviving Astral -> SPELL_REGENERATE",
+  "notes": "the Druid stands at (4,1); Distortion kills the Giant at (4,2) -> SPELL_REGENERATE queued (control: none)",
+  "status": "implemented",
+  "test": "kill_triggered_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "FIRECRACKERS",
+  "mechanic": "bomb kill -> bomb spawn",
+  "notes": "Original capture + replay test. A Bomb blast kills the Air Minion on tile 24 and FIRECRACKERS leaves a Bomb in its place (equipped frame has a Bomb on 24, control does not).",
+  "status": "implemented",
+  "test": "firecrackers_spawn_bombs_for_bomb_kills",
+  "verified": true
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "FIRESTARTER",
+  "mechanic": "power-3 SpellCast -> bomb spawn",
+  "notes": "Original capture + replay test. SpellCast power==3 spawns exactly one extra central Bomb (SMITE capture); bomb tiles are RNG-dependent.",
+  "status": "implemented",
+  "test": "firestarter_spawns_a_bomb_on_a_level_three_scroll",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "FIST_WRAPS",
+  "mechanic": "_alter_abilities obstacle pathing; SPEED_UP 1 after destroying obstacles",
+  "notes": "Equipped run paths through tile 15, clears it and gains SPEED_UP 1; the control run aborts because action 74 is illegal without the upgrade.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::fist_wraps_paths_through_obstacles_and_gains_speed"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "FLAMETONGUE",
+  "mechanic": "Templar skill replacement: d1=3 and displaced targets take d1 + path length",
+  "notes": "Base +1 is oracle-verified (Acolyte 2 -> 3). The displaced template uses BasicDamageCtx.moved + path_len (Skill_Templar returns d1 + d2 with d2 = path size); no fixture move displaces a high-HP unit on a short path, so that half is source-derived.",
+  "status": "implemented",
+  "test": "flametongue_deals_three_base_damage"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "FLICKER",
+  "mechanic": "intercept DamageSource::Basic/Summon from another champion onto Sorcerer",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::flicker_blocks_other_champions_move_damage"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "FLOAT",
+  "mechanic": "Sorcerer travels >= resource_template_1 (3) tiles with a move -> gain a level-1 scroll",
+  "notes": "The original emits SpellGain; the Rust responder queues a random-level-1 request that the camp layer resolves and dispatches back as SpellGain.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::float_requests_a_level_one_scroll_after_three_tiles_of_travel"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "FOLK_HERO",
+  "mechanic": "+1 to every HASTE modifier / SPEED resource template on player skills and spells",
+  "notes": "Spell-definition dump: SPELL_RUSH modifier template 1 -> 2 (contextual) after equipping; RUSH then grants HASTE 2 to every champion, control 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::folk_hero_raises_rush_to_two_haste"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "FORGOTTEN_CIPHER",
+  "mechanic": "power-3 scroll damage templates +1 (is_contextual)",
+  "notes": "Approximation: every power-3 Scroll damage application is +1; the Rust scroll model has no is_constant flag, so constant level-3 damage templates are raised too. Capture: Barrage damage_1 1->2, contextual 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::forgotten_cipher_adds_one_to_level_three_scroll_damage"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "FORMATION",
+  "mechanic": "TurnEnd with 1 adjacent champion -> random level-1 scroll; 2 -> level-3",
+  "notes": "Both branches captured (SPELL_CALM level 1, SPELL_INSPIRE level 3); the draw uses the camp layer's party pool + reward RNG.",
+  "status": "implemented",
+  "test": "formation_grants_a_level_one_or_three_scroll_at_turn_end"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "FRENZY",
+  "mechanic": "Templar's own action kills an Astral -> gain LUNGE per kill",
+  "status": "implemented",
+  "test": "frenzy_grants_lunge_per_astral_kill"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": null,
+  "id": "GALE",
+  "mechanic": "camp-layer pool merge: remove CHILL/RUSH, add/grant SPELL_WHITE_WIND (no battle-time passive)",
+  "notes": "Pure camp-layer pool wiring from data/legend-camp-catalog.json (add/remove/grants_added_spell). Verified by legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer and src/legend/camp.rs::tests::godot_full_unlock_camp_replay; no battle-time responder by design.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "GLEAM",
+  "mechanic": "each debuff inflicted on the Templar grants Haste 1 + Revenge 1",
+  "notes": "Captured with SPELL_FORESIGHT on the moved Templar (seed 42): the engine writes Fatigue 1 + Confuse 1 and GLEAM answers with Haste 1 + Revenge 1 per debuff (fixture: equipped Haste 2 / Revenge 2, control only Fatigue/Confuse). The engine debuff dispatch landed as battle.rs emit_engine_modifier_changes (engine_debuff_mask per phase, fatigue/poison/curse/confuse), so the replay drives the same path.",
+  "status": "implemented",
+  "test": "gleam_grants_haste_and_revenge_for_each_engine_debuff"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": null,
+  "id": "GLOOM",
+  "notes": "+1 to every player execute threshold (all party units). Consumed by SPELL_CONSUME/2 (scroll.rs now uses the party's max bonus per upgrade-core) and by TOXIC (actor-side read). Other execute skills still use fixed thresholds (documented).",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "GREEN_THUMB",
+  "mechanic": "5+ champion healing in one action -> level-3 scroll",
+  "notes": "Distortion restores 4+4+4 in one action -> gain_random_scroll(3) (control: no request)",
+  "status": "implemented",
+  "test": "green_thumb_requests_a_level_three_scroll"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "GRUDGE",
+  "notes": "Adjacent Astral that damages the Hunter is marked; end-turn astral damage now carries Damage cause Astral with the astral source. The debuff half still needs a ModifierChange source and is not implemented.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "HEAVYWEIGHT",
+  "mechanic": "max health, obstacle pathing, BattleStart obstacle spawn",
+  "notes": "Original capture + replay test. +2 max HP, can_path_through_obstacles, BattleStart spawns 3 edge obstacles (capture blocked mask differs; the exact random edge tiles are not asserted).",
+  "status": "implemented",
+  "test": "heavyweight_adds_health_obstacles_and_pathing",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "HELPING_HAND",
+  "mechanic": "TurnEnd with no champion Protect -> gain GUARD",
+  "status": "implemented",
+  "test": "helping_hand_grants_guard_when_nobody_has_protect"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "HUNGER",
+  "notes": "Astral kill by the Butcher's action grants SPELL_CONSUME; capture gained CONSUME in the fourth slot.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "ICE_WITCH",
+  "mechanic": "first champion moving adjacent each turn -> health := health_template_1, move again",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::ice_witch_sets_an_adjacent_movers_health_and_refunds_the_move"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "ICICLES",
+  "mechanic": "REVENGE >= 4 after a move -> FATIGUE 1, -4 REVENGE, move again",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::icicles_fatigues_and_refunds_the_move"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": null,
+  "id": "ICONOCLAST",
+  "mechanic": "camp pool: INTIMIDATE -> INTIMIDATE_2, grants the upgraded scroll",
+  "notes": "Pool-only by design. camp.rs performs the replacement; scroll.rs implements SPELL_INTIMIDATE_2 (bonus Revenge when an original Astral is dead). No battle-side code belongs to this batch.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "IMMOLATE",
+  "mechanic": "champion that killed THE_SOUL executes itself",
+  "notes": "Evoke channels a 2 HP soul; the Gladiator's move kills it and the Gladiator is executed (control survives)",
+  "status": "implemented",
+  "test": "kill_triggered_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "IMPACT_CRATER",
+  "mechanic": "SpellCast astral death -> bombs",
+  "notes": "Original capture + replay test. CHILL kill of a preset 2 HP Gargoyle spawns Bombs on tiles 1, 5 and 9 (tile 0 blocked, tile 10 occupied).",
+  "status": "implemented",
+  "test": "impact_crater_spawns_bombs_for_a_scroll_kill",
+  "verified": true
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "IMPALE",
+  "mechanic": "summon damages enemies to <= health_template_1 -> execute them",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::impale_executes_damaged_enemies_at_or_below_threshold"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "INDIGNATION",
+  "mechanic": "acting champion gains Revenge 1 per minion its action killed",
+  "status": "implemented",
+  "test": "indignation_grants_revenge_per_minion_kill"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "JADE_TOMAHAWK",
+  "mechanic": "Death of the first Astral: Gladiator may move again",
+  "notes": "Gladiator moves (used=1), SPELL_PENANCE kills the Gargoyle; the equipped run shows used=0, the control used=1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::jade_tomahawk_allows_a_second_move_after_the_first_astral_death"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "KINETICS",
+  "mechanic": "SpellGain: damage the nearest enemy by the scroll's power",
+  "notes": "The drawn level-1 scroll deals 1 to the nearest enemy (Manticore 16->14 with the aggregate's own 1).",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::kinetics_damages_the_nearest_enemy_for_the_gained_scroll"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "LANDMINES",
+  "mechanic": "post-move bomb spawn",
+  "notes": "Original capture + replay test. Bomb at the departed tile (tile 10) after the move.",
+  "status": "implemented",
+  "test": "landmines_spawns_a_bomb_on_the_departed_tile",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrades-oracle.jsonl",
+  "id": "LAST_RITES",
+  "mechanic": "4 damage to all Astrals per champion death",
+  "notes": "framework id in battle/passives.rs",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "LEY_LINE",
+  "mechanic": "TurnStart teleport to the centre tile, swapping the occupant",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::ley_line_teleports_sorcerer_to_the_centre"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "LIBRARY_OBELISK",
+  "mechanic": "first scroll each turn -> nearest Astral takes the scroll power",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::library_obelisk_damages_the_nearest_astral_once_per_turn"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "MASK_OF_RAGE",
+  "notes": "Astral Death with overkill >= 3 requests a level-1 scroll (camp drain); synthetic test. Execute deaths carry overkill now.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "MAUSOLEUM_TORCH",
+  "mechanic": "TurnStart REBIRTH to the lowest-health champion",
+  "status": "implemented",
+  "test": "mausoleum_torch_grants_rebirth_to_the_lowest_champion"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "MEDITATION",
+  "mechanic": "heal the final champion left to move by 2, once per turn",
+  "notes": "Once-per-turn latch uses the framework's turn flags.",
+  "status": "implemented",
+  "test": "meditation_heals_the_last_champion_to_move"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-camp-oracle.jsonl",
+  "id": "MEDKIT",
+  "mechanic": "Scroll-pool substitution: SPELL_SECOND_DRAFT -> SPELL_FINAL_DRAFT",
+  "notes": "Pool swap in camp; SPELL_FINAL_DRAFT exists in battle/scroll.rs.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "MITHRIL_MAIL",
+  "mechanic": "TurnStart while every Astral (including dead) is alive -> Protect 1 + Haste 1",
+  "notes": "Equipped and no-dead-astral branches captured; the dead-astral branch is replayed from the same deferred battle (the engine cannot inject a dead enemy between the wave and TurnStart).",
+  "status": "implemented",
+  "test": "mithril_mail_needs_every_astral_alive_at_turn_start"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "MUNITIONS_CACHE",
+  "mechanic": "bomb damage bonus, turn-2 bomb spawn",
+  "notes": "Original capture + replay test. Turn-2 spawn of 2 central Bombs and the +1 blast damage are both captured: DETONATE explodes a Bomb next to the Giant for 3 (base 2) and the final frame has two more Bombs than the control.",
+  "status": "implemented",
+  "test": "munitions_cache_bomb_damage_bonus",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "",
+  "id": "NATURES_REBUKE",
+  "mechanic": "SPELL_REGENERATE -> SPELL_REGENERATE_2 pool substitution",
+  "notes": "pool swap in camp.rs and the upgraded scroll in scroll.rs (shared, pre-existing); no per-id capture in this batch",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "NECRONOMICON",
+  "mechanic": "level-3+ scroll while the soul is dead -> channel 2",
+  "notes": "power-5 Distortion with no soul -> channel 2, 2 HP soul (control: none)",
+  "status": "implemented",
+  "test": "soul_channel_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "NIGHT_WATCH",
+  "mechanic": "BattleStart: Bastion gains one random knight-role summon skill per distinct summon family of the other champions",
+  "notes": "Verified through the captured legal masks (Bastion summon slots appear); the family table is generated from data/legend-camp-catalog.json.",
+  "status": "implemented",
+  "test": "night_watch_grants_the_bastion_a_summon_per_other_champion_family"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "NIMBUS",
+  "mechanic": "replacement skill: closest targets take damage_template_2 * scrolls",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::nimbus_scales_the_closest_target_bonus_by_scrolls"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "NOCTURNAL",
+  "notes": "TurnStart with a champion at Revenge >= 4 grants SPELL_TERRIFY; captured scroll slot change.",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "NOMAD",
+  "notes": "Player summon move deals 2 to every marked Astral; synthetic test.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "NOXSTEEL_PLATE",
+  "mechanic": "HASTE gain -> health steal",
+  "notes": "Original capture + replay test. BATON_PASS (Gladiator) grants HASTE to the other champions, so the original ModifierChange HASTE on the Tyrant is replicated: Heal 2, Gargoyle 6->5, Air Minion 2->1. Control has the same HASTE event but no steal.",
+  "status": "implemented",
+  "test": "noxsteel_plate_steals_when_haste_is_gained",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "OASIS_CRYSTAL",
+  "mechanic": "first champion to end a move adjacent to the Bastion each turn gains Protect 1",
+  "status": "implemented",
+  "test": "oasis_crystal_protects_the_first_adjacent_mover"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "OATHBOUND",
+  "mechanic": "soul spawn channels 2 / soul death damages the Acolyte 1",
+  "notes": "Evoke channels 2, the spawn channels 2 more: 4 HP soul vs 2 HP control",
+  "status": "implemented",
+  "test": "soul_channel_upgrades_match_the_original"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": null,
+  "id": "OBSIDIAN",
+  "notes": "Deaths add +1 (minion) / +3 (Astral) to the overkill this batch's observers read; captured end-to-end: paired seed-11 runs with WINDWOLF show Death overkill 3->6 and HASTE 6->12 (then 9->18), reproduced by the Rust replay. Residual scope: other batch files' overkill observers and the engine's XP overkill counter do not see the bonus until Death becomes interceptable/writable (reported to upgrade-core).",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "OFFERING",
+  "mechanic": "channel 1 per executed unit",
+  "notes": "Consume executes a 1 HP Gargoyle -> channel 1, 1 HP soul (control: none)",
+  "status": "implemented",
+  "test": "soul_channel_upgrades_match_the_original"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-camp-oracle.jsonl",
+  "id": "ONE_TWO_PUNCH",
+  "mechanic": "Scroll-pool substitution: EARTHQUAKE+DETONATE -> EARTH_SPIKE",
+  "notes": "Pool swap in camp; SPELL_EARTH_SPIKE exists in battle/scroll.rs.",
+  "status": "implemented",
+  "test": null
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "ONYX",
+  "notes": "Butcher minion kill deals the overkill to the highest-health Astrals; synthetic test.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "OPTIMIZE",
+  "mechanic": "basic-skill damage + adjacent obstacles",
+  "notes": "Original capture + replay test. Adjusts the cast damage only: +1 per adjacent obstacle; capture 4 vs 3 damage on Manticore.",
+  "status": "implemented",
+  "test": "optimize_counts_adjacent_obstacles",
+  "verified": true
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "OVERWATCH",
+  "mechanic": "lethal hit on a MARKed Astral copies MARK to survivors",
+  "notes": "Implemented through Damage interception (lethal prediction on the pre-hit state, MARK still attached) because the Rust Death event has already cleared death modifiers. Execute-class deaths (UnitExecution) carry no MARK, so they do not copy.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::overwatch_copies_mark_from_a_dying_astral"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "PACK_TACTICS",
+  "notes": "Enemy Astral takes >= 5 damage -> HASTE 1 on every champion; captured all three HASTE rows.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrades-oracle.jsonl",
+  "id": "PATHOS",
+  "mechanic": "2 damage to a random Astral on friendly fire",
+  "notes": "framework id in battle/passives.rs",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-p0-oracle.jsonl",
+  "id": "PEARLESCENT_ARMOR",
+  "mechanic": "TurnStart heal champions with REVENGE (+1 at REVENGE >= 4)",
+  "notes": "P0 exemplar implemented in src/legend/upgrades/p0.rs; not re-implemented here.",
+  "status": "implemented",
+  "test": "pearlescent_armor_turn_start_heal_matches_original (src/legend/upgrades/p0.rs)"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "PERFECT_BLACK",
+  "mechanic": "interceptor piercing",
+  "notes": "Original capture + replay test. FISSURE (2 non-piercing) is halved to 1 by the Gargoyle in the control; with PERFECT_BLACK the intercept sets the piercing override and the full 2 is dealt (Gargoyle 4 vs 3).",
+  "status": "implemented",
+  "test": "perfect_black_makes_scroll_damage_pierce",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "PEST_CONTROL",
+  "mechanic": "heal the acting champion 3 per Astral killed",
+  "notes": "Gladiator kills a 1 HP Manticore -> healed 3 (5->8; control stays 5)",
+  "status": "implemented",
+  "test": "kill_triggered_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "PILLAGE",
+  "mechanic": "astral death -> steal and obstacle destruction",
+  "notes": "Original capture + replay test. Mountain scenario 44 has a Fairy adjacent to a Gargoyle: the Fairy dies to SMITE and PILLAGE steals 1 (Gargoyle 11 -> 10; the Tyrant is already at full health so no Heal is logged). compare_modifiers is off because the engine does not model the Zombie EARTH_MINION_MODIFIER aura on the captured astrals.",
+  "status": "implemented",
+  "test": "pillage_steals_health_next_to_the_dead_astral",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "POLLINATION",
+  "mechanic": "basic skill heals champions instead of damaging them",
+  "notes": "skill replacement: champion tiles zeroed in adjust_basic_damage + post-damage heal from the impacted rays",
+  "status": "implemented",
+  "test": "action_upgrades_match_the_original"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "POLYMATH",
+  "mechanic": "Copy a buff gained by exactly one other champion; ignore multi-unit batches",
+  "notes": "RUSH on three champions emits one batch and is not copied (Architect HASTE 1, equipped == control); GUARD on the Templar emits one change and the Architect gains PROTECT 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::polymath_copies_a_buff_gained_by_one_other_champion, legend::upgrades::rogue_gladiator_architect::tests::polymath_ignores_a_buff_gained_by_several_champions"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "PORCUPINE_QUILL",
+  "mechanic": "REVENGE per champion heal in one action",
+  "status": "implemented",
+  "test": "heal_batch_upgrades_match_the_original"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "POWER_SURGE",
+  "mechanic": "impacted_units >= 6-(turn-1) lets the Sorcerer move again",
+  "notes": "Approximation: Rust uses SkillExecution.damaged.len() as the impacted proxy; the original counts every unit on the target tile's four rays (bombs, allies and minions included). Capture reached 6 with four ERUPTIONs and Thunder Wave at [3,1].",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::power_surge_refunds_the_move_at_six_impacted_units"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "PROPHECY",
+  "mechanic": "replacement skill: 3 in multi-target directions, 2 in single-target directions",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::prophecy_swaps_single_and_multi_target_damage"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "PUPPET",
+  "notes": "Summon kill confuses the Butcher and refreshes a spent move; synthetic test.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "PYROKINESIS",
+  "mechanic": "REBIRTH on every BOMB spawn",
+  "notes": "Bombard leader ARSENAL spawns the central BOMB; capture shows Event.ModifierChange BOMB REBIRTH and Rust asserts the bomb's rebirth flag (control: none)",
+  "status": "implemented",
+  "test": "pyrokinesis_grants_rebirth_to_spawned_bombs"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "QUAKE_BOOTS",
+  "mechanic": "post-move displaced-minion execute and obstacle destruction",
+  "notes": "Original capture + replay test. Moving onto the tile behind the Air Minion swaps it to tile 10 and QUAKE_BOOTS executes it (UnitExecution + Death); the control keeps 3 living minions, equipped 2. Obstacle destruction is covered by quake_boots_destroys_adjacent_obstacles.",
+  "status": "implemented",
+  "test": "quake_boots_executes_a_displaced_minion",
+  "verified": true
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "QUIETUS",
+  "mechanic": "two minion deaths -> health steal",
+  "notes": "Original capture + replay test. Two minion deaths in one scroll action steal 1 from every astral (Tyrant heals 3; astrals -1 each).",
+  "status": "implemented",
+  "test": "quietus_steals_after_two_minion_deaths",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "RABBIT_FOOT",
+  "mechanic": "move_range +1",
+  "status": "implemented",
+  "test": "stat_and_ability_templates_match_the_original"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "REALM_MAP",
+  "mechanic": "MinionActionAggregate/SpellCast: 2+ minion deaths -> PROTECT or HASTE",
+  "notes": "SPELL_AGGREGATE kills the two 1-HP wave minions; the Architect gains PROTECT 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::realm_map_grants_protect_after_two_minion_deaths"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "RECALL",
+  "mechanic": "first level-1 scroll of the battle -> copy + FATIGUE",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::recall_copies_the_first_level_one_scroll_and_fatigues_oracle"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "RECYCLE",
+  "mechanic": "UnitExecution -> bomb spawn",
+  "notes": "Original capture + replay test. Each executed minion leaves a Bomb (2 -> 4 bombs with TERRIFY).",
+  "status": "implemented",
+  "test": "recycle_spawns_bombs_for_executed_minions",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "REFORESTATION",
+  "mechanic": "BULLDOZE pathing + obstacle destruction damage/spawn",
+  "notes": "spawn models the original get_empty_edge_tiles buckets (isolated random pick; two/three-edge sorted by occupiable neighbours) with a connectivity soft-lock guard, flushed at the end of the action",
+  "status": "implemented",
+  "test": "action_upgrades_match_the_original"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "RELENTLESS",
+  "mechanic": "Stat: max health -3; TurnStart REBIRTH when not alone",
+  "notes": "9/9 -> 6/6 at build and REBIRTH 1 at TurnStart.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::relentless_loses_three_max_health_and_grants_rebirth"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "REVERB",
+  "mechanic": "astral Damage response",
+  "notes": "Original capture + replay test. Astral-origin Damage to Bombard deals 3 to adjacent enemies (Gargoyle 6 -> 5 after halving).",
+  "status": "implemented",
+  "test": "reverb_retaliates_after_an_astral_hit",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "REVISION",
+  "mechanic": "Turn 1: cast the lowest-level castable party scroll, then gain a level-3/5 replacement",
+  "notes": "LUNGE is the only level-1 castable scroll: the inventory shows it consumed and SPELL_ENFLAME (level 3) gained into the freed slot; control inventory unchanged.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::revision_casts_the_lowest_party_scroll_on_turn_one"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "ROOT_OF_THE_FIRST",
+  "mechanic": "from turn 3 the first champion to move can move again",
+  "notes": "the swamp encounter (region 1) survives to turn 3; the first move (action 66) leaves used 0 vs 1 and the action count 0 vs 1",
+  "status": "implemented",
+  "test": "root_of_the_first_refunds_the_first_move_from_turn_three"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "RUBY_VINTAGE",
+  "mechanic": "camp pool merge (INTIMIDATE+SNEAK -> INNER_FIRE) + gain INNER_FIRE after a 5-tile move",
+  "notes": "Captured with a HASTE 2 preset on the Gladiator (seed 1, encounter 2, action 77): the 5-tile move gains SPELL_INNER_FIRE in the free slot. The pool merge is camp-level (INTIMIDATE+SNEAK -> INNER_FIRE).",
+  "status": "implemented",
+  "test": "ruby_vintage_grants_inner_fire_after_a_five_tile_move"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "RUNE_OF_RESONANCE",
+  "mechanic": "scroll damages an Astral -> 2 damage per hit to the Bastion's adjacent enemies",
+  "notes": "Uses SpellCast.astral_hits and re-fetches the adjacent enemies each iteration like the original.",
+  "status": "implemented",
+  "test": "rune_of_resonance_damages_adjacent_enemies_per_astral_hit"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "RUNIC_HAMMER",
+  "mechanic": "scroll gained during battle -> 2 damage to the Bastion's adjacent enemies",
+  "status": "implemented",
+  "test": "runic_hammer_damages_adjacent_enemies_when_a_scroll_is_gained"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SABOTAGE",
+  "mechanic": "MinionWave execute",
+  "notes": "Original capture + replay test. Executing one wave Air Minion now runs its death passive: air blast hits the Bombard (8 vs 10 HP), minion count 2 vs 3; the full frame replay matches the capture strictly.",
+  "status": "implemented",
+  "test": "sabotage_executes_one_minion_of_the_wave",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "SADISM",
+  "mechanic": "Templar gains Speed Up 1 per enemy killed by an execution",
+  "status": "implemented",
+  "test": "sadism_grants_speed_up_for_an_execution_kill"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "SAINTHOOD",
+  "mechanic": "first Astral death sets the Templar's health to 2 and grants Rebirth",
+  "notes": "The per-battle latch is ctx.scratch (original _last_known_death_count).",
+  "status": "implemented",
+  "test": "sainthood_sets_health_and_rebirth_on_the_first_astral_death"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SALTED_EARTH",
+  "mechanic": "scroll replacement",
+  "notes": "Equip replaces PURIFY and QUELL with RAZE (verified in the party inventory); the RAZE engine effect already has scroll coverage, and a turn-2 capture where RAZE differs from PURIFY is not yet available.",
+  "status": "implemented",
+  "test": "salted_earth_replaces_purify_and_quell_with_raze"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "SANDSTORM",
+  "mechanic": "one Astral+Minion pair per destroyed obstacle tile",
+  "notes": "One event per destroyed tile (original builds one Event.ObstacleDestruction per tile).",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::sandstorm_hits_an_astral_and_minion_per_destroyed_obstacle"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SCARECROW",
+  "notes": "BattleStart grants REBIRTH 1 to the Butcher only; captured isolated with leader 0 (leader 1 Shibboleth also grants Rebirth, so the control used leader 0).",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SCAVENGE",
+  "notes": "Astral Death with overkill >= 3 grants SPELL_TRAP; captured slot 3.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "SCHISM",
+  "mechanic": "3+ displaced units gain and immediately cast SPELL_CHAOS_BOLT",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::schism_grants_and_casts_chaos_bolt_after_three_displacements"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "SCRAPPY",
+  "mechanic": "SkillExecution: level-1 scroll per Astral kill, level 3 at <=4 health",
+  "notes": "Capture: Gladiator kills the 1-HP Giant; at 9 health the oracle draws SPELL_LUNGE (level 1), at 4 health SPELL_ENFLAME (level 3); control gains nothing.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::scrappy_grants_level_one_or_level_three_scrolls_per_kill"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SCRIMSHAW",
+  "notes": "Intercepts scroll Damage and adds the target's MARK; test compares SPELL_CHILL total 5 vs 2 with/without.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SELF_DESTRUCT",
+  "mechanic": "Death response retaliation",
+  "notes": "Original capture + replay test. Bombard killed by a Gargoyle at 1 HP deals 12 (halved to 6) back and kills it.",
+  "status": "implemented",
+  "test": "self_destruct_damages_the_astral_killer",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "SERVITUDE",
+  "mechanic": "TurnEnd least-health reward: +10 XP, or SPELL_PENANCE from level 5",
+  "notes": "TurnEnd with the Acolyte at the least health; the battle is then won and claimed, run exp_total 147 vs 137 (+10); Rust asserts battle extra_xp 10 (control 0)",
+  "status": "implemented",
+  "test": "servitude_grants_extra_xp_at_turn_end"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SHADOWCLOAK",
+  "mechanic": "TurnEnd adjacent astral -> scroll gain",
+  "notes": "Original capture + replay test. TurnEnd with an adjacent astral grants SPELL_REPULSE (and REPULSE_2 with DARK_AURA through the replacement chain).",
+  "status": "implemented",
+  "test": "shadowcloak_grants_repulse_at_turn_end",
+  "verified": true
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SHATTER",
+  "notes": "Astral overkill is dealt to the highest-health Astrals; synthetic test with overkill 2.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "SHIELDMASTER",
+  "mechanic": "Bastion skill replacement: +2 damage while any champion has Protect",
+  "notes": "The Gargoyle halves the wave (4 -> 2, 6 -> 3), matching the capture.",
+  "status": "implemented",
+  "test": "shieldmaster_adds_two_damage_while_a_champion_has_protect"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "SHIELD_TOSS",
+  "mechanic": "BattleStart Protect 1; a champion removing another champion's Protect gains Protect 1",
+  "notes": "BattleStart half is oracle-verified (Bastion 9 HP vs 7 control after the turn-end attack); the reaction half uses the ModifierChange source.",
+  "status": "implemented",
+  "test": "shield_toss_grants_the_bastion_protect_at_battle_start"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "SHOCKWAVE",
+  "mechanic": "SkillExecution: SPELL_EARTHQUAKE per Astral kill",
+  "notes": "Slot 3 becomes SPELL_EARTHQUAKE after the Giant kill; control stays empty.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::shockwave_grants_earthquake_per_astral_kill"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SHORT_FUSE",
+  "mechanic": "bomb spawn adjacency -> execute, bomb damage bonus",
+  "notes": "Original capture + replay test. EnemySpawn of a Bomb adjacent to an astral executes it; the executed Bomb explodes with the +1 bomb damage (Manticore 10 vs 14, Giant 16 vs 19, captured Death BOMB).",
+  "status": "implemented",
+  "test": "short_fuse_executes_a_bomb_for_bonus_blast_damage",
+  "verified": true
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SIEGE_WAGON",
+  "mechanic": "TurnEnd damage",
+  "notes": "Original capture + replay test. TurnEnd deals 3 to a random astral below Tyrant's health (Gargoyle 6 -> 5).",
+  "status": "implemented",
+  "test": "siege_wagon_damages_a_weaker_astral",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "SILVER_COMPASS",
+  "mechanic": "SkillExecution: first other champion to move swaps tiles + HASTE",
+  "notes": "Templar moves first: Architect takes the destination tile, Templar the Architect's tile, Architect gains HASTE 1.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::silver_compass_swaps_with_the_first_other_mover"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "SILVER_TONGUE",
+  "mechanic": "PROTECT champions damaged by another champion's move",
+  "status": "implemented",
+  "test": "action_upgrades_match_the_original"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "SINGING_BOWL",
+  "mechanic": "summon -> lowest-health Astrals take damage_template_1 piercing, doubled when alone",
+  "notes": "Pinning: `_get_lowest_health_targets` returns every Astral tied at the lowest health.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::singing_bowl_damages_the_lowest_health_astral"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "SKEPTICISM",
+  "mechanic": "SpellGain: REVENGE +1 per scroll gained",
+  "notes": "Architect gains REVENGE 1 after the aggregate's reward scroll.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::skepticism_grants_revenge_per_scroll_gained"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SNARE",
+  "notes": "Move/scroll that dealt no damage marks the highest-health Astrals by 2; synthetic test. The 'inflicted no MARK' half is not observable in the flat payload (documented).",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SNIPER",
+  "notes": "BattleStart and each Astral Death grant SPELL_HUNT; captured slot change at battle start (battle_start:true).",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "SOUL_ORB",
+  "mechanic": "two astral deaths -> scroll gain",
+  "notes": "Original capture + replay test. Two astral deaths in one scroll action grant SPELL_MIASMA.",
+  "status": "implemented",
+  "test": "soul_orb_grants_miasma_for_two_astral_deaths",
+  "verified": true
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "SPARROW_SONG",
+  "mechanic": "heal 1 per displaced champion",
+  "notes": "Blink Strike teleport-swap captured at action 354: one displaced champion heals every champion 1",
+  "status": "implemented",
+  "test": "sparrow_song_heals_for_each_displaced_champion"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-p0-oracle.jsonl",
+  "id": "SPEAKER_OF_THE_FLAME",
+  "mechanic": "Acolyte basic skill also targets the Acolyte",
+  "notes": "P0 exemplar implemented in p0.rs; not re-implemented here",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "SPELLBLADE",
+  "mechanic": "scroll kills an Astral while a scroll slot is empty -> all champions gain Revenge 3 per kill",
+  "notes": "Counts Astrals among SpellCast.damaged whose health is now zero (the original counts Astral deaths, not hits).",
+  "status": "implemented",
+  "test": "spellblade_grants_revenge_when_a_scroll_kills_an_astral"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "SPHERECRAFT",
+  "mechanic": "SkillExecution (summon): SPEED_UP per Astral killed",
+  "notes": "SKILL_TWISTER summon (declared via scenario summons) kills the 1-HP Gargoyle; the Architect gains SPEED_UP 1, the control does not.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::spherecraft_grants_speed_for_astrals_killed_by_a_summon"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "SPRING_FORTH",
+  "mechanic": "5+ champion healing in one action -> allow_move_again",
+  "notes": "Distortion restores 4 to each champion after the Druid moved -> used false (control: true)",
+  "status": "implemented",
+  "test": "move_again_upgrades_match_the_original"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "STATIC_DISCHARGE",
+  "mechanic": "protect consumed -> damage_template_1 to one enemy Minion and Astral",
+  "notes": "Protect loss is detected in the Damage interceptor (the engine's own protect consumption dispatches ModifierChange only after the fact); upgrade-driven Protect removal without damage does not re-trigger it.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::static_discharge_fires_when_protect_breaks"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "STATIC_SHIELD",
+  "mechanic": "champion gains Protect -> 2 damage to its adjacent Astrals",
+  "status": "implemented",
+  "test": "static_shield_damages_astrals_when_a_champion_gains_protect"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": null,
+  "id": "STORM_CALL",
+  "mechanic": "camp-layer pool replacement: BOLT/BLAST -> BOLT_2/BLAST_2",
+  "notes": "Pure camp-layer pool wiring from data/legend-camp-catalog.json (add/remove/grants_added_spell). Verified by legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer and src/legend/camp.rs::tests::godot_full_unlock_camp_replay; no battle-time responder by design.",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::scroll_merges_replace_inventory_slots_in_the_camp_layer"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "STYGIAN_SHACKLE",
+  "notes": "move_range -= 1 and big-hit template +3; captured move range 3 vs 4 and damage_2 10 vs 5.",
+  "status": "implemented"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "SUPERSTITION",
+  "notes": "THE_SOUL EnemySpawn marks every Astral; EnemySpawn now also fires for reused minion slots. Synthetic test.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "TAX",
+  "mechanic": "scroll-damaged astrals -> health steal",
+  "notes": "Original capture + replay test. Steals 1 from each astral damaged by the scroll (Tyrant 6 -> 7, Giant 16 -> 15).",
+  "status": "implemented",
+  "test": "tax_steals_from_astrals_damaged_by_the_scroll",
+  "verified": true
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "THAW",
+  "mechanic": "BattleStart FATIGUE random champion; FATIGUE loss -> SPEED_UP resource_template_1",
+  "notes": null,
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::thaw_fatigues_a_champion_and_converts_fatigue_loss_to_speed"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "THROWING_DAGGERS",
+  "notes": "Damage >= 5 on an Astral deals 1 extra; captured the extra HUNTER damage row after a 6-damage hit.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_oracle_sorcerer",
+  "fixture": "tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl",
+  "id": "TIMELESS_TOTEM",
+  "mechanic": "turn-3 TurnStart: extra minion wave + SPELL_CRYSTALLIZE",
+  "status": "implemented",
+  "test": "legend::upgrades::mage_oracle_sorcerer::tests::timeless_totem_spawns_an_extra_wave_and_grants_crystallize"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "TINKER_TOOLS",
+  "mechanic": "ObstacleDestruction -> scroll gain once per turn",
+  "notes": "Original capture + replay test. First ObstacleDestruction of a turn grants DETONATE (once per turn, empty slot).",
+  "status": "implemented",
+  "test": "tinker_tools_grants_detonate_on_first_destruction",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-p0-oracle.jsonl",
+  "id": "TITANIC_STRENGTH",
+  "mechanic": "_alter_unit_stats: Bastion max health +4",
+  "notes": "P0 exemplar implemented in src/legend/upgrades/p0.rs; not re-implemented here.",
+  "status": "implemented",
+  "test": "titanic_strength_stat_and_health_pass_matches_original (src/legend/upgrades/p0.rs)"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "TOAD_SKIN",
+  "mechanic": "MARK Astrals the Druid displaces",
+  "status": "implemented",
+  "test": "action_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "TOTAL_WAR",
+  "mechanic": "health-steal template bonus",
+  "notes": "Original capture + replay test. +1 to camp-upgrade health steals: CONQUERORS_HELM steals 2 (Heal 4, Gargoyle 6 -> 4). Engine scroll/skill health steals are still hardcoded and remain a documented gap.",
+  "status": "implemented",
+  "test": "total_war_boosts_health_steals",
+  "verified": true
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "TOXIC",
+  "notes": "Displaced enemies at or below the execute threshold are executed; GLOOM raises 2 -> 3 (tested both).",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "TRACER",
+  "mechanic": "bomb hit -> MARK",
+  "notes": "Original capture + replay test. A Bomb blast on the Manticore raises MARK 1 (capture ModifierChange MARK on MANTICORE_JOB).",
+  "status": "implemented",
+  "test": "tracer_marks_astrals_hit_by_bombs",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "TRAVELERS_LOG",
+  "mechanic": "Death of the first Astral: fill empty slots with level-1 scrolls",
+  "notes": "SPELL_PENANCE kills the 1-HP Gargoyle; both freed slots fill with random level-1 scrolls. Limitation: the original draws outside-team scrolls, camp::draw_scroll_for_upgrade cannot; the mirror is pre-cast so the consumed cast slot is counted explicitly.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::travelers_log_fills_empty_slots_after_the_first_astral_death"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "UNLEASH",
+  "notes": "Once per turn, when the Butcher is the last champion with a move, HASTE 2; captured +2/-2 HASTE around the turn boundary.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "USURPER",
+  "mechanic": "basic-skill replacement (piercing, +damage)",
+  "notes": "Original capture + replay test. Skill replacement: piercing (Protect control stays at 16 HP) and +2 vs a healthier target (Manticore 11 vs 13).",
+  "status": "implemented",
+  "test": "usurper_hits_harder_and_pierces_protect",
+  "verified": true
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "VAMPIRISM",
+  "notes": "Champion kill heals that champion by the overkill; synthetic test.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "VENGEANCE",
+  "mechanic": "a champion hit for >=3 raw damage gains Revenge 3",
+  "notes": "Threshold test uses Damage.raw_amount (the original Event.Damage.amount). The capture's end-of-turn value also includes the engine's revenge response, which is not asserted here (the engine currently damages every Astral, the original only the attacker).",
+  "status": "implemented",
+  "test": "vengeance_grants_revenge_after_a_three_damage_hit"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "VIPER_BITE",
+  "mechanic": "1 damage to highest-health Astrals per champion heal",
+  "status": "implemented",
+  "test": "heal_batch_upgrades_match_the_original"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "VOLATILE",
+  "notes": "TurnStart with a living Bomb casts SPELL_SHADOW_WAVE immediately via ctx.cast_scroll_now (the original gains then casts it, net inventory unchanged); test asserts every wave minion took 1. No dedicated Godot capture (the bomb needs a summon setup).",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "VOLCANICS",
+  "mechanic": "TurnEnd obstacle destruction and SALVO",
+  "notes": "Original capture + replay test. TurnEnd destroys obstacles adjacent to champions (tiles 15 and 27) and grants SALVO when >= 2 are destroyed.",
+  "status": "implemented",
+  "test": "volcanics_destroys_obstacles_and_grants_salvo",
+  "verified": true
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "VOLLEY",
+  "notes": "TurnEnd: Astrals not adjacent to a champion take 2; a second wave when only one Astral lives; synthetic test on seed 42.",
+  "status": "implemented"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "WARHORN",
+  "mechanic": "first-scroll damage and copy",
+  "notes": "Original capture + replay test. First root scroll with no champion action: 1 damage to every champion and a copy of the used scroll (LIGHTNING_BOLT).",
+  "status": "implemented",
+  "test": "warhorn_punishes_the_first_scroll",
+  "verified": true
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "WARLORD_BANNER",
+  "mechanic": "overkill death -> scroll gain and immediate cast",
+  "notes": "Original capture + replay test. Astral Death with overkill >= 3 grants QUELL and casts it immediately (capture: overkill 6, SpellGain + UnitExecution).",
+  "status": "implemented",
+  "test": "warlord_banner_grants_quell_after_big_overkill",
+  "verified": true
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "WEATHERVANE",
+  "mechanic": "SpellCast: once per turn, level-1 scroll when the last scroll is used",
+  "notes": "Move + INTIMIDATE/AGGREGATE/PENANCE then the AGGREGATE reward as the last scroll; the final cast gains SPELL_CHALLENGE_1, control stays empty.",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::weathervane_grants_a_level_one_scroll_when_the_last_scroll_is_used"
+ },
+ {
+  "batch": "rogue_gladiator_architect",
+  "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+  "id": "WINDUP_GEARBOX",
+  "mechanic": "SpellGain: 1 + (turn-1) damage to every Astral",
+  "notes": "Manticore 16->14 and Giant 19->17 (aggregate 1 + gearbox 1 at turn 1).",
+  "status": "implemented",
+  "test": "legend::upgrades::rogue_gladiator_architect::tests::windup_gearbox_damages_every_astral_per_scroll_gained"
+ },
+ {
+  "batch": "rogue_butcher_hunter",
+  "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+  "id": "WINDWOLF",
+  "notes": "Astral Death overkill becomes Hunter HASTE; synthetic 3.",
+  "status": "implemented"
+ },
+ {
+  "batch": "mage_acolyte_druid",
+  "evidence": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "fixture": "tests/legend-upgrade-mage_acolyte_druid-oracle.jsonl",
+  "id": "WITHER",
+  "mechanic": "2 damage to enemies the Druid displaces",
+  "status": "implemented",
+  "test": "action_upgrades_match_the_original"
+ },
+ {
+  "batch": "knight_bombard_tyrant",
+  "fixture": "tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl",
+  "id": "WRECKING_BALL",
+  "mechanic": "long move -> Speed Down and move again",
+  "notes": "Original capture + replay test. With SPEED_UP 2 (move range 5) the Bombard moves five tiles: the original refunds the action (actions 0, used false), applies SPEED_DOWN (-1 move range) and allows a second move; the control keeps used=true after the same move.",
+  "status": "implemented",
+  "test": "wrecking_ball_allows_another_move_after_a_five_tile_path",
+  "verified": true
+ },
+ {
+  "batch": "knight_templar_bastion",
+  "evidence": "tests/legend-upgrade-knight_templar_bastion-oracle.jsonl",
+  "id": "ZEAL",
+  "mechanic": "while one champion is left to move, deal 1 non-lethal damage and grant Haste 2, once per turn",
+  "notes": "Once-per-turn latch uses the framework's turn flags.",
+  "status": "implemented",
+  "test": "zeal_damages_and_haste_the_last_champion_to_move"
+ }
+]

@@ -1,0 +1,223 @@
+{
+  "batch": "rogue_butcher_hunter",
+  "owner": "batch-rogue-butcher-hunter",
+  "module": "src/legend/upgrades/rogue_butcher_hunter.rs",
+  "upgrades": [
+    {
+      "id": "ABOMINATION",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "_alter_unit_stats max_health -= 2 plus the big-hit damage template +2; capture butcher-stats-equipped/control (7/7 vs 9/9, damage_2 10 vs 5)."
+    },
+    {
+      "id": "BAIT",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "ModifierChange(Protect, +) from ctx.add_modifier and engine phase diffs; marks adjacent enemy Astrals. No dedicated capture (the protector needs a real adjacent Astral)."
+    },
+    {
+      "id": "BLOODHOUND",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Damage amount >= 8 on an enemy Astral refreshes the Hunter; synthetic trigger test; the original also counts scroll damage."
+    },
+    {
+      "id": "BOUNTY",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Death.removed_mark payload (new hook) + champion source from cause; synthetic test. No dedicated original capture with a marked kill."
+    },
+    {
+      "id": "BRAIN_SCREWS",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Own SkillExecution with no deaths deals 3 piercing to the Butcher then refreshes; captured self-damage 3 (butcher-kills)."
+    },
+    {
+      "id": "BREAK",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Exactly 1 damage from a player move or scroll adds MARK 2; capture hunter-triggers marks [Manticore 2, Imp 2]."
+    },
+    {
+      "id": "CAMOUFLAGE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "_alter_abilities sets Bulldoze; a move destroying an obstacle marks displaced Astrals. Capture: equipped legal mask gains 6 tiles (67,70,74,78,85,90)."
+    },
+    {
+      "id": "CARRION_FEEDER",
+      "status": "implemented",
+      "evidence": null,
+      "notes": "Spell-pool replacement SPELL_CONSUME -> SPELL_CONSUME_2 plus grants_added_spell; already handled by the camp layer and scroll.rs SPELL_CONSUME_2 (execute <=3, heal champions). No battle hook needed."
+    },
+    {
+      "id": "CLAUSTROPHOBIA",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "TurnEnd with Protect: -PROTECT, 1 piercing damage to every enemy, +1 SPEED_UP; captured exact event order and final frame."
+    },
+    {
+      "id": "DISRUPTOR",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "SpellCast executes one random living minion (battle RNG); synthetic test on the seed-42 wave."
+    },
+    {
+      "id": "EXORCISE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Damage to the Butcher from a player move or scroll channels THE_SOUL by the damage taken; synthetic 3 -> soul max 3."
+    },
+    {
+      "id": "GLOOM",
+      "status": "implemented",
+      "evidence": null,
+      "notes": "+1 to every player execute threshold (all party units). Consumed by SPELL_CONSUME/2 (scroll.rs now uses the party's max bonus per upgrade-core) and by TOXIC (actor-side read). Other execute skills still use fixed thresholds (documented)."
+    },
+    {
+      "id": "GRUDGE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Adjacent Astral that damages the Hunter is marked; end-turn astral damage now carries Damage cause Astral with the astral source. The debuff half still needs a ModifierChange source and is not implemented."
+    },
+    {
+      "id": "HUNGER",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Astral kill by the Butcher's action grants SPELL_CONSUME; capture gained CONSUME in the fourth slot."
+    },
+    {
+      "id": "MASK_OF_RAGE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Astral Death with overkill >= 3 requests a level-1 scroll (camp drain); synthetic test. Execute deaths carry overkill now."
+    },
+    {
+      "id": "NOCTURNAL",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "TurnStart with a champion at Revenge >= 4 grants SPELL_TERRIFY; captured scroll slot change."
+    },
+    {
+      "id": "NOMAD",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Player summon move deals 2 to every marked Astral; synthetic test."
+    },
+    {
+      "id": "OBSIDIAN",
+      "status": "implemented",
+      "evidence": null,
+      "notes": "Deaths add +1 (minion) / +3 (Astral) to the overkill this batch's observers read; captured end-to-end: paired seed-11 runs with WINDWOLF show Death overkill 3->6 and HASTE 6->12 (then 9->18), reproduced by the Rust replay. Residual scope: other batch files' overkill observers and the engine's XP overkill counter do not see the bonus until Death becomes interceptable/writable (reported to upgrade-core)."
+    },
+    {
+      "id": "ONYX",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Butcher minion kill deals the overkill to the highest-health Astrals; synthetic test."
+    },
+    {
+      "id": "PACK_TACTICS",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Enemy Astral takes >= 5 damage -> HASTE 1 on every champion; captured all three HASTE rows."
+    },
+    {
+      "id": "PUPPET",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Summon kill confuses the Butcher and refreshes a spent move; synthetic test."
+    },
+    {
+      "id": "SCARECROW",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "BattleStart grants REBIRTH 1 to the Butcher only; captured isolated with leader 0 (leader 1 Shibboleth also grants Rebirth, so the control used leader 0)."
+    },
+    {
+      "id": "SCAVENGE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Astral Death with overkill >= 3 grants SPELL_TRAP; captured slot 3."
+    },
+    {
+      "id": "SCRIMSHAW",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Intercepts scroll Damage and adds the target's MARK; test compares SPELL_CHILL total 5 vs 2 with/without."
+    },
+    {
+      "id": "SHATTER",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Astral overkill is dealt to the highest-health Astrals; synthetic test with overkill 2."
+    },
+    {
+      "id": "SNARE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Move/scroll that dealt no damage marks the highest-health Astrals by 2; synthetic test. The 'inflicted no MARK' half is not observable in the flat payload (documented)."
+    },
+    {
+      "id": "SNIPER",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "BattleStart and each Astral Death grant SPELL_HUNT; captured slot change at battle start (battle_start:true)."
+    },
+    {
+      "id": "STYGIAN_SHACKLE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "move_range -= 1 and big-hit template +3; captured move range 3 vs 4 and damage_2 10 vs 5."
+    },
+    {
+      "id": "SUPERSTITION",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "THE_SOUL EnemySpawn marks every Astral; EnemySpawn now also fires for reused minion slots. Synthetic test."
+    },
+    {
+      "id": "THROWING_DAGGERS",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Damage >= 5 on an Astral deals 1 extra; captured the extra HUNTER damage row after a 6-damage hit."
+    },
+    {
+      "id": "TOXIC",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Displaced enemies at or below the execute threshold are executed; GLOOM raises 2 -> 3 (tested both)."
+    },
+    {
+      "id": "UNLEASH",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Once per turn, when the Butcher is the last champion with a move, HASTE 2; captured +2/-2 HASTE around the turn boundary."
+    },
+    {
+      "id": "VAMPIRISM",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Champion kill heals that champion by the overkill; synthetic test."
+    },
+    {
+      "id": "VOLATILE",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "TurnStart with a living Bomb casts SPELL_SHADOW_WAVE immediately via ctx.cast_scroll_now (the original gains then casts it, net inventory unchanged); test asserts every wave minion took 1. No dedicated Godot capture (the bomb needs a summon setup)."
+    },
+    {
+      "id": "VOLLEY",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "TurnEnd: Astrals not adjacent to a champion take 2; a second wave when only one Astral lives; synthetic test on seed 42."
+    },
+    {
+      "id": "WINDWOLF",
+      "status": "implemented",
+      "evidence": "tests/legend-upgrade-rogue_butcher_hunter-oracle.jsonl",
+      "notes": "Astral Death overkill becomes Hunter HASTE; synthetic 3."
+    }
+  ]
+}

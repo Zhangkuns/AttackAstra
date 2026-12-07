@@ -1,0 +1,333 @@
+{
+ "batch": "rogue_gladiator_architect",
+ "owner": "batch-rogue-gladiator-architect",
+ "module": "src/legend/upgrades/rogue_gladiator_architect.rs",
+ "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+ "capture": "flock .local/oracle.lock bash tools/run-oracle.sh legend-upgrade-scenario .local/legend-upgrades/rogue_gladiator_architect/scenarios/<case>.json",
+ "upgrades": [
+  {
+   "id": "ABACUS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnStart/SkillExecution response: HASTE +1 per scroll gained",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::abacus_grants_haste_per_scroll_gained",
+   "notes": "SPELL_AGGREGATE cast in the architect capture gains SPELL_LUNGE and grants HASTE 1."
+  },
+  {
+   "id": "ACROBATICS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution: steal 1 health from each displaced non-minion enemy",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::acrobatics_steals_health_from_displaced_enemies",
+   "notes": "Gladiator at 5 HP steals 1 from the displaced Giant (5->6); control stays at 5."
+  },
+  {
+   "id": "ADRENALINE",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution: at <=4 health, first move of the turn may act again",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::adrenaline_allows_a_second_move_at_four_health",
+   "notes": "Capture shows Gladiator used=0 in the equipped frame and used=1 in the control; the action count is refunded."
+  },
+  {
+   "id": "AGAINST_THE_ODDS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnStart: HASTE = astrals with more current health",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::against_the_odds_counts_astrals_with_more_health",
+   "notes": "Gladiator 2 HP vs Manticore 16 / Giant 19 / Gargoyle 6 -> HASTE 3."
+  },
+  {
+   "id": "APOTROPAIC_WARD",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Death of a Soul minion with max_health >= 4 grants a free-slot SPELL_SQUARE",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::apotropaic_ward_grants_square_when_a_grown_soul_dies",
+   "notes": "RECKONING channels the Soul to max 3, EVOKE grows it to 5, RAZE executes it (Death THE_SOUL 5/5); equipped run queues SPELL_SQUARE, control gains nothing. Known shared-engine gap: `execute_unit` does not apply the Soul death passive (astral HP 5 lower in the original after RAZE); reported to upgrade-core, so the Rust test asserts the Soul max/health and the queued SPELL_SQUARE instead of the full frame (champion HP is unaffected)."
+  },
+  {
+   "id": "AXE_BOOMERANG",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Movement damage on displaced units (framework passives)",
+   "fixture": "tests/axe-boomerang-traces.jsonl",
+   "test": null,
+   "notes": "Implemented in src/legend/battle/passives.rs before the batches; see tests/parity.rs."
+  },
+  {
+   "id": "BATON_PASS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution: other champions gain HASTE 1",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::baton_pass_haste_other_champions_after_a_move",
+   "notes": "Templar and Acolyte gain HASTE 1, the Gladiator does not."
+  },
+  {
+   "id": "BATTLE_BOOTS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnStart: gain and immediately use SPELL_RUSH",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::battle_boots_casts_rush_at_turn_start",
+   "notes": "Turn 1 casts RUSH: all champions HASTE 1 and the inventory is unchanged in the capture."
+  },
+  {
+   "id": "BERSERKER_ROOT",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnStart: heal 1 to champions at <=4; level-3 scroll when Gladiator is healed",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::berserker_root_heals_low_health_champions_and_grants_a_level_three_scroll",
+   "notes": "Capture: 3/10, 4/8, 4/9 -> 4, 5, 5; slot 3 gains the random level-3 SPELL_ENFLAME. Control unchanged."
+  },
+  {
+   "id": "BIFOCALS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Scroll-pool substitution: SPELL_SQUARE/CUBE -> _2 variants",
+   "fixture": "tests/legend-camp-oracle.jsonl",
+   "test": null,
+   "notes": "Pool swap in camp::apply_scroll_pool_upgrades; SPELL_SQUARE_2/SPELL_CUBE_2 behaviour exists in battle/scroll.rs. No upgrade-side hook."
+  },
+  {
+   "id": "CALISTHENICS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Skill replacement: +1 damage per target, SPEED_UP 1 per Astral killed",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::calisthenics_adds_one_damage_and_speed_per_kill",
+   "notes": "Skill_GladiatorCalisthenics.tres d1=1; the capture shows +1 damage on both swapped targets and SPEED_UP 1 after the Giant kill."
+  },
+  {
+   "id": "CONSTITUTION",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Modifier-passive damage to a champion is capped at 1; inflicted FATIGUE is cleansed",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::constitution_caps_modifier_damage_to_one, legend::upgrades::rogue_gladiator_architect::tests::constitution_cleanses_fatigue_inflicted_on_the_gladiator",
+   "notes": "Poison tick after a 4-tile Gladiator move deals 4 without the upgrade and 1 with it; PANACEA inflicts FATIGUE 1 which CONSTITUTION removes (+1 then -1), control keeps FATIGUE 1."
+  },
+  {
+   "id": "COUNTER",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnStart: REVENGE += missing health",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::counter_gains_revenge_equal_to_missing_health",
+   "notes": "Gladiator 4/9 -> REVENGE 5."
+  },
+  {
+   "id": "DIPLOMACY",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnEnd: level-3 scroll when all champions have PROTECT",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::diplomacy_grants_a_level_three_scroll_when_all_champions_are_protected",
+   "notes": "PROTECT preset on all three champions; slot 3 gains a random level-3 scroll (SPELL_MIASMA). Limitation: outside-team alignment is not expressible with camp::draw_scroll_for_upgrade."
+  },
+  {
+   "id": "DODGE",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Death of an Astral: PROTECT 1 to champions with HASTE",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::dodge_protects_hasted_champions_on_an_astral_death",
+   "notes": "All three champions gained PROTECT 1 in the equipped run; none in the control."
+  },
+  {
+   "id": "DRAFTING_KIT",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "TurnStart of turn 2 with every Astral alive: gain SPELL_AGGREGATE",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::drafting_kit_grants_an_aggregate_on_turn_two",
+   "notes": "Slot 3 becomes SPELL_AGGREGATE after the end-turn action; control stays empty."
+  },
+  {
+   "id": "EIDETIC_MEMORY",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Scroll-pool substitution: SPELL_AGGREGATE -> SPELL_AGGREGATE_2",
+   "fixture": "tests/legend-camp-oracle.jsonl",
+   "test": null,
+   "notes": "Pool swap in camp; SPELL_AGGREGATE_2 behaviour (level-3 reward on 2+ deaths) exists in battle/scroll.rs."
+  },
+  {
+   "id": "ENLIGHTENMENT",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Skill replacement: +2 per unique buff to the first/last target",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::enlightenment_bonus_scales_with_unique_buffs",
+   "notes": "Skill_ArchitectEnlightenment.tres d1=1,d2=2 with HASTE+PROTECT preset; both first/last targets take 5 instead of 4."
+  },
+  {
+   "id": "FIST_WRAPS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "_alter_abilities obstacle pathing; SPEED_UP 1 after destroying obstacles",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::fist_wraps_paths_through_obstacles_and_gains_speed",
+   "notes": "Equipped run paths through tile 15, clears it and gains SPEED_UP 1; the control run aborts because action 74 is illegal without the upgrade."
+  },
+  {
+   "id": "FOLK_HERO",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "+1 to every HASTE modifier / SPEED resource template on player skills and spells",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::folk_hero_raises_rush_to_two_haste",
+   "notes": "Spell-definition dump: SPELL_RUSH modifier template 1 -> 2 (contextual) after equipping; RUSH then grants HASTE 2 to every champion, control 1."
+  },
+  {
+   "id": "JADE_TOMAHAWK",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Death of the first Astral: Gladiator may move again",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::jade_tomahawk_allows_a_second_move_after_the_first_astral_death",
+   "notes": "Gladiator moves (used=1), SPELL_PENANCE kills the Gargoyle; the equipped run shows used=0, the control used=1."
+  },
+  {
+   "id": "KINETICS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SpellGain: damage the nearest enemy by the scroll's power",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::kinetics_damages_the_nearest_enemy_for_the_gained_scroll",
+   "notes": "The drawn level-1 scroll deals 1 to the nearest enemy (Manticore 16->14 with the aggregate's own 1)."
+  },
+  {
+   "id": "MEDKIT",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Scroll-pool substitution: SPELL_SECOND_DRAFT -> SPELL_FINAL_DRAFT",
+   "fixture": "tests/legend-camp-oracle.jsonl",
+   "test": null,
+   "notes": "Pool swap in camp; SPELL_FINAL_DRAFT exists in battle/scroll.rs."
+  },
+  {
+   "id": "ONE_TWO_PUNCH",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Scroll-pool substitution: EARTHQUAKE+DETONATE -> EARTH_SPIKE",
+   "fixture": "tests/legend-camp-oracle.jsonl",
+   "test": null,
+   "notes": "Pool swap in camp; SPELL_EARTH_SPIKE exists in battle/scroll.rs."
+  },
+  {
+   "id": "POLYMATH",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Copy a buff gained by exactly one other champion; ignore multi-unit batches",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::polymath_copies_a_buff_gained_by_one_other_champion, legend::upgrades::rogue_gladiator_architect::tests::polymath_ignores_a_buff_gained_by_several_champions",
+   "notes": "RUSH on three champions emits one batch and is not copied (Architect HASTE 1, equipped == control); GUARD on the Templar emits one change and the Architect gains PROTECT 1."
+  },
+  {
+   "id": "REALM_MAP",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "MinionActionAggregate/SpellCast: 2+ minion deaths -> PROTECT or HASTE",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::realm_map_grants_protect_after_two_minion_deaths",
+   "notes": "SPELL_AGGREGATE kills the two 1-HP wave minions; the Architect gains PROTECT 1."
+  },
+  {
+   "id": "RELENTLESS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Stat: max health -3; TurnStart REBIRTH when not alone",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::relentless_loses_three_max_health_and_grants_rebirth",
+   "notes": "9/9 -> 6/6 at build and REBIRTH 1 at TurnStart."
+  },
+  {
+   "id": "REVISION",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Turn 1: cast the lowest-level castable party scroll, then gain a level-3/5 replacement",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::revision_casts_the_lowest_party_scroll_on_turn_one",
+   "notes": "LUNGE is the only level-1 castable scroll: the inventory shows it consumed and SPELL_ENFLAME (level 3) gained into the freed slot; control inventory unchanged."
+  },
+  {
+   "id": "SCRAPPY",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution: level-1 scroll per Astral kill, level 3 at <=4 health",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::scrappy_grants_level_one_or_level_three_scrolls_per_kill",
+   "notes": "Capture: Gladiator kills the 1-HP Giant; at 9 health the oracle draws SPELL_LUNGE (level 1), at 4 health SPELL_ENFLAME (level 3); control gains nothing."
+  },
+  {
+   "id": "SHOCKWAVE",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution: SPELL_EARTHQUAKE per Astral kill",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::shockwave_grants_earthquake_per_astral_kill",
+   "notes": "Slot 3 becomes SPELL_EARTHQUAKE after the Giant kill; control stays empty."
+  },
+  {
+   "id": "SILVER_COMPASS",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution: first other champion to move swaps tiles + HASTE",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::silver_compass_swaps_with_the_first_other_mover",
+   "notes": "Templar moves first: Architect takes the destination tile, Templar the Architect's tile, Architect gains HASTE 1."
+  },
+  {
+   "id": "SKEPTICISM",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SpellGain: REVENGE +1 per scroll gained",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::skepticism_grants_revenge_per_scroll_gained",
+   "notes": "Architect gains REVENGE 1 after the aggregate's reward scroll."
+  },
+  {
+   "id": "SPHERECRAFT",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SkillExecution (summon): SPEED_UP per Astral killed",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::spherecraft_grants_speed_for_astrals_killed_by_a_summon",
+   "notes": "SKILL_TWISTER summon (declared via scenario summons) kills the 1-HP Gargoyle; the Architect gains SPEED_UP 1, the control does not."
+  },
+  {
+   "id": "TRAVELERS_LOG",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "Death of the first Astral: fill empty slots with level-1 scrolls",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::travelers_log_fills_empty_slots_after_the_first_astral_death",
+   "notes": "SPELL_PENANCE kills the 1-HP Gargoyle; both freed slots fill with random level-1 scrolls. Limitation: the original draws outside-team scrolls, camp::draw_scroll_for_upgrade cannot; the mirror is pre-cast so the consumed cast slot is counted explicitly."
+  },
+  {
+   "id": "WEATHERVANE",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SpellCast: once per turn, level-1 scroll when the last scroll is used",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::weathervane_grants_a_level_one_scroll_when_the_last_scroll_is_used",
+   "notes": "Move + INTIMIDATE/AGGREGATE/PENANCE then the AGGREGATE reward as the last scroll; the final cast gains SPELL_CHALLENGE_1, control stays empty."
+  },
+  {
+   "id": "WINDUP_GEARBOX",
+   "batch": "rogue_gladiator_architect",
+   "status": "implemented",
+   "mechanic": "SpellGain: 1 + (turn-1) damage to every Astral",
+   "fixture": "tests/legend-upgrade-rogue_gladiator_architect-oracle.jsonl",
+   "test": "legend::upgrades::rogue_gladiator_architect::tests::windup_gearbox_damages_every_astral_per_scroll_gained",
+   "notes": "Manticore 16->14 and Giant 19->17 (aggregate 1 + gearbox 1 at turn 1)."
+  }
+ ]
+}
