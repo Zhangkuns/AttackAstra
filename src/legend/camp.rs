@@ -70,57 +70,124 @@ struct ScrollMeta {
     cast_rule: u8,
 }
 
+const CAST_RULES: &[(u8, &[&str])] = &[
+    (
+        1,
+        &[
+            "SPELL_SACRIFICE_1",
+            "SPELL_SMOKESCREEN",
+            "SPELL_COMMUNION",
+            "SPELL_SOUL_CLEAVE",
+            "SPELL_SMITE",
+            "SPELL_EUREKA",
+            "SPELL_CALM",
+            "SPELL_RUSH",
+            "SPELL_LUNGE",
+            "SPELL_ENFLAME",
+            "SPELL_WHITE_WIND",
+            "SPELL_SHELTER",
+            "SPELL_SNEAK",
+            "SPELL_MIASMA",
+            "SPELL_DISTORTION",
+            "SPELL_AEGIS",
+            "SPELL_FINAL_DRAFT",
+            "SPELL_SECOND_DRAFT",
+            "SPELL_INSANITY",
+            "SPELL_PANACEA",
+            "SPELL_WHIRLWIND",
+            "SPELL_INSPIRE",
+            "SPELL_REGENERATE",
+            "SPELL_REGENERATE_2",
+        ],
+    ),
+    (
+        2,
+        &[
+            "SPELL_COUNT_FATES",
+            "SPELL_AGGREGATE",
+            "SPELL_AGGREGATE_2",
+            "SPELL_ECLIPSE",
+        ],
+    ),
+    (
+        3,
+        &[
+            "SPELL_EQUINOX",
+            "SPELL_INNER_FIRE",
+            "SPELL_GUARD_2",
+            "SPELL_INTIMIDATE",
+            "SPELL_INTIMIDATE_2",
+            "SPELL_APPLAUSE",
+            "SPELL_PSYCHIC_WHIP",
+            "SPELL_FORESIGHT",
+        ],
+    ),
+    (4, &["SPELL_GUARD"]),
+    (5, &["SPELL_RECKONING", "SPELL_EVOKE", "SPELL_EVOKE_2"]),
+    (6, &["SPELL_SALVO"]),
+    (7, &["SPELL_ERUPTION"]),
+    (8, &["SPELL_TERRIFY"]),
+    (9, &["SPELL_PROLIFERATE", "SPELL_SHADOW_WAVE"]),
+    (10, &["SPELL_CALL_TO_ARMS"]),
+    (11, &["SPELL_REFLECTION"]),
+    (
+        12,
+        &[
+            "SPELL_BARRAGE",
+            "SPELL_EARTHQUAKE",
+            "SPELL_CHAOS_BOLT",
+            "SPELL_DOUBLE_SHOCK",
+        ],
+    ),
+    (13, &["SPELL_EARTH_SPIKE"]),
+    (14, &["SPELL_FREEZE"]),
+    (15, &["SPELL_CRYSTALLIZE"]),
+    (16, &["SPELL_HEROIZE"]),
+    (17, &["SPELL_REPULSE_2"]),
+    (18, &["SPELL_DETONATE", "SPELL_DETONATE_2"]),
+    (
+        19,
+        &[
+            "SPELL_CUBE",
+            "SPELL_CUBE_2",
+            "SPELL_SQUARE",
+            "SPELL_SQUARE_2",
+        ],
+    ),
+    (20, &["SPELL_RAZE"]),
+    (21, &["SPELL_PURIFY"]),
+    (22, &["SPELL_QUELL"]),
+    (23, &["SPELL_PENANCE"]),
+    (
+        24,
+        &[
+            "SPELL_HUNT",
+            "SPELL_DEMOLISH",
+            "SPELL_INFERNO",
+            "SPELL_CHALLENGE_1",
+            "SPELL_CHALLENGE_2",
+            "SPELL_AIM",
+            "SPELL_CONSUME",
+            "SPELL_CONSUME_2",
+            "SPELL_CHILL",
+            "SPELL_REPULSE",
+            "SPELL_LIGHTNING_BOLT",
+            "SPELL_LIGHTNING_BOLT_2",
+            "SPELL_FISSURE",
+            "SPELL_TRAP",
+            "SPELL_INCINERATE",
+            "SPELL_DEADEYE",
+            "SPELL_LIGHTNING_BLAST",
+            "SPELL_LIGHTNING_BLAST_2",
+        ],
+    ),
+];
+
 fn scroll_cast_rule_for(id: &str) -> u8 {
-    match id {
-        "SPELL_SACRIFICE_1" | "SPELL_SMOKESCREEN" | "SPELL_COMMUNION" | "SPELL_SOUL_CLEAVE"
-        | "SPELL_SMITE" | "SPELL_EUREKA" | "SPELL_CALM" | "SPELL_RUSH" | "SPELL_LUNGE"
-        | "SPELL_ENFLAME" | "SPELL_WHITE_WIND" | "SPELL_SHELTER" | "SPELL_SNEAK"
-        | "SPELL_MIASMA" | "SPELL_DISTORTION" | "SPELL_AEGIS" | "SPELL_FINAL_DRAFT"
-        | "SPELL_SECOND_DRAFT" | "SPELL_INSANITY" | "SPELL_PANACEA" | "SPELL_WHIRLWIND"
-        | "SPELL_INSPIRE" | "SPELL_REGENERATE" | "SPELL_REGENERATE_2" => 1, // living_champions != 0
-        "SPELL_COUNT_FATES" | "SPELL_AGGREGATE" | "SPELL_AGGREGATE_2" | "SPELL_ECLIPSE" => 2, // always
-        "SPELL_EQUINOX" | "SPELL_INNER_FIRE" | "SPELL_GUARD_2" | "SPELL_INTIMIDATE"
-        | "SPELL_INTIMIDATE_2" | "SPELL_APPLAUSE" | "SPELL_PSYCHIC_WHIP" | "SPELL_FORESIGHT" => 3, // recent_living_mover
-        "SPELL_GUARD" => 4,
-        "SPELL_RECKONING" | "SPELL_EVOKE" | "SPELL_EVOKE_2" => 5, // living_soul || open_tiles
-        "SPELL_SALVO" => 6,                                       // open_tiles
-        "SPELL_ERUPTION" => 7,                                    // blocked != 0
-        "SPELL_TERRIFY" => 8,                                     // any hp == 1
-        "SPELL_PROLIFERATE" | "SPELL_SHADOW_WAVE" => 9,           // any living minion
-        "SPELL_CALL_TO_ARMS" => 10,
-        "SPELL_REFLECTION" => 11,
-        "SPELL_BARRAGE" | "SPELL_EARTHQUAKE" | "SPELL_CHAOS_BOLT" | "SPELL_DOUBLE_SHOCK" => 12, // any living enemy
-        "SPELL_EARTH_SPIKE" => 13,
-        "SPELL_FREEZE" => 14,
-        "SPELL_CRYSTALLIZE" => 15,
-        "SPELL_HEROIZE" => 16,
-        "SPELL_REPULSE_2" => 17,
-        "SPELL_DETONATE" | "SPELL_DETONATE_2" => 18,
-        "SPELL_CUBE" | "SPELL_CUBE_2" | "SPELL_SQUARE" | "SPELL_SQUARE_2" => 19,
-        "SPELL_RAZE" => 20,
-        "SPELL_PURIFY" => 21,
-        "SPELL_QUELL" => 22,
-        "SPELL_PENANCE" => 23,
-        "SPELL_HUNT"
-        | "SPELL_DEMOLISH"
-        | "SPELL_INFERNO"
-        | "SPELL_CHALLENGE_1"
-        | "SPELL_CHALLENGE_2"
-        | "SPELL_AIM"
-        | "SPELL_CONSUME"
-        | "SPELL_CONSUME_2"
-        | "SPELL_CHILL"
-        | "SPELL_REPULSE"
-        | "SPELL_LIGHTNING_BOLT"
-        | "SPELL_LIGHTNING_BOLT_2"
-        | "SPELL_FISSURE"
-        | "SPELL_TRAP"
-        | "SPELL_INCINERATE"
-        | "SPELL_DEADEYE"
-        | "SPELL_LIGHTNING_BLAST"
-        | "SPELL_LIGHTNING_BLAST_2" => 24, // astral_targets != 0
-        _ => 0,
-    }
+    CAST_RULES
+        .iter()
+        .find_map(|&(r, ids)| ids.contains(&id).then_some(r))
+        .unwrap_or(0)
 }
 
 struct SummonMeta {
@@ -204,6 +271,16 @@ fn leak(s: &str) -> Id {
     Box::leak(s.to_owned().into_boxed_str())
 }
 
+fn build_lookup<T>(items: &[T], key: impl Fn(&T) -> Id) -> Vec<(Id, u8)> {
+    let mut v: Vec<_> = items
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (key(x), i as u8))
+        .collect();
+    v.sort_unstable_by_key(|&(k, _)| k);
+    v
+}
+
 fn index() -> &'static CampIndex {
     static INDEX: OnceLock<CampIndex> = OnceLock::new();
     INDEX.get_or_init(|| {
@@ -221,32 +298,17 @@ fn index() -> &'static CampIndex {
                 cast_rule: scroll_cast_rule_for(&s.id),
             })
             .collect();
-        let mut spell_by_id: Vec<(Id, u8)> = spells
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.id, i as u8))
-            .collect();
-        spell_by_id.sort_unstable_by_key(|&(k, _)| k);
-        let find_spell = |id: &str| {
-            spell_by_id
-                .binary_search_by_key(&id, |&(k, _)| k)
-                .map(|p| spell_by_id[p].1)
-                .expect("catalog scroll")
-        };
-
-        let mut unit_names: Vec<String> = Vec::new();
+        let spell_by_id = build_lookup(&spells, |s| s.id);
+        let mut units = Vec::new();
         let summons: Box<[SummonMeta]> = raw
             .summons
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let unit_idx = match unit_names.iter().position(|u| u == &s.unit) {
-                    Some(pos) => pos as u8,
-                    None => {
-                        unit_names.push(s.unit.clone());
-                        (unit_names.len() - 1) as u8
-                    }
-                };
+                let unit_idx = units.iter().position(|u| u == &s.unit).unwrap_or_else(|| {
+                    units.push(s.unit.clone());
+                    units.len() - 1
+                }) as u8;
                 SummonMeta {
                     id: leak(&s.id),
                     unit_idx,
@@ -256,72 +318,35 @@ fn index() -> &'static CampIndex {
                 }
             })
             .collect();
-        let mut summon_by_id: Vec<(Id, u8)> = summons
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.id, i as u8))
-            .collect();
-        summon_by_id.sort_unstable_by_key(|&(k, _)| k);
-        let find_summon = |id: &str| {
-            summon_by_id
-                .binary_search_by_key(&id, |&(k, _)| k)
-                .map(|p| summon_by_id[p].1)
-                .expect("catalog summon")
-        };
-
-        // `raw.passives` is a BTreeMap, so keys are already in sorted order and
-        // `code = i + 1` matches `passives.keys().position(|k| k == id) + 1`.
+        let summon_by_id = build_lookup(&summons, |s| s.id);
         let passive_ids: Vec<Id> = raw.passives.keys().map(|k| leak(k)).collect();
-        let passive_by_id: Vec<(Id, u8)> = passive_ids
-            .iter()
-            .enumerate()
-            .map(|(i, &k)| (k, i as u8))
-            .collect();
-        let find_passive = |id: &str| {
-            passive_by_id
-                .binary_search_by_key(&id, |&(k, _)| k)
-                .map(|p| passive_by_id[p].1)
-                .expect("catalog passive")
-        };
-
+        let passive_by_id = build_lookup(&passive_ids, |&k| k);
         let champ_ids: Vec<Id> = raw.champions.iter().map(|c| leak(&c.id)).collect();
-        let mut champ_by_id: Vec<(Id, u8)> = champ_ids
-            .iter()
-            .enumerate()
-            .map(|(i, &k)| (k, i as u8))
-            .collect();
-        champ_by_id.sort_unstable_by_key(|&(k, _)| k);
-        let find_champ = |id: &str| {
-            champ_by_id
-                .binary_search_by_key(&id, |&(k, _)| k)
-                .map(|p| champ_by_id[p].1)
-                .expect("catalog champion")
-        };
-
+        let champ_by_id = build_lookup(&champ_ids, |&k| k);
+        let find = |t: &[(Id, u8)], id: &str| CampIndex::find(t, id).expect("catalog id");
         let passives: Box<[PassiveMeta]> = raw
             .passives
             .values()
             .enumerate()
             .map(|(i, p)| {
-                let remove: Box<[u8]> = p.remove.iter().map(|s| find_spell(s)).collect();
+                let remove: Box<[u8]> = p.remove.iter().map(|s| find(&spell_by_id, s)).collect();
                 let remove_mask = remove.iter().fold(0u128, |m, &idx| m | (1u128 << idx));
                 PassiveMeta {
                     id: passive_ids[i],
                     code: i as i16 + 1,
                     min: p.min,
                     max: p.max,
-                    pair_champ: p.pair.as_deref().map(&find_champ),
-                    requires: p.requires.iter().map(|s| find_passive(s)).collect(),
+                    pair_champ: p.pair.as_deref().map(|s| find(&champ_by_id, s)),
+                    requires: p.requires.iter().map(|s| find(&passive_by_id, s)).collect(),
                     remove,
                     remove_mask,
-                    add: p.add.iter().map(|s| find_spell(s)).collect(),
+                    add: p.add.iter().map(|s| find(&spell_by_id, s)).collect(),
                     grant: p.grant,
-                    replace: p.replace.as_deref().map(&find_passive),
-                    replacement: p.replacement.as_deref().map(&find_passive),
+                    replace: p.replace.as_deref().map(|s| find(&passive_by_id, s)),
+                    replacement: p.replacement.as_deref().map(|s| find(&passive_by_id, s)),
                 }
             })
             .collect();
-
         let champs: Box<[ChampMeta]> = raw
             .champions
             .iter()
@@ -330,20 +355,18 @@ fn index() -> &'static CampIndex {
                 id: champ_ids[i],
                 code: i as i16 + 1,
                 role: c.role as u8,
-                starter: find_spell(&c.starter),
-                pool: c.pool.iter().map(|s| find_spell(s)).collect(),
-                signature: find_summon(&c.signature),
-                leader: find_passive(&c.leader),
-                upgrades: c.upgrades.iter().map(|u| find_passive(u)).collect(),
+                starter: find(&spell_by_id, &c.starter),
+                pool: c.pool.iter().map(|s| find(&spell_by_id, s)).collect(),
+                signature: find(&summon_by_id, &c.signature),
+                leader: find(&passive_by_id, &c.leader),
+                upgrades: c.upgrades.iter().map(|u| find(&passive_by_id, u)).collect(),
             })
             .collect();
-
         let common: Box<[(u8, u8)]> = raw
             .common
             .iter()
-            .map(|(s, h)| (find_spell(s), *h))
+            .map(|(s, h)| (find(&spell_by_id, s), *h))
             .collect();
-
         CampIndex {
             champions: raw.champions,
             champs,
@@ -1130,34 +1153,20 @@ impl LegendParty {
             }
         }
         if unused_units.count_ones() as usize >= PARTY_SIZE {
-            let mut w = 0;
-            for r in 0..len {
-                let s = &cat.summons[usize::from(pool[r])];
-                if (self.summon_unit_mask & (1u32 << s.unit_idx)) == 0 {
-                    pool[w] = pool[r];
-                    w += 1;
-                }
-            }
-            len = w;
+            retain_slice(&mut pool, &mut len, |&i| {
+                (self.summon_unit_mask & (1u32 << cat.summons[usize::from(i)].unit_idx)) == 0
+            });
         }
         let mut offers = Vec::with_capacity(PARTY_SIZE);
         for _ in 0..PARTY_SIZE {
             let pos = pick(&mut self.rng, len);
             let chosen = &cat.summons[usize::from(pool[pos])];
             offers.push(chosen.id);
-            let has_other_unit = pool[..len]
-                .iter()
-                .any(|&i| cat.summons[usize::from(i)].unit_idx != chosen.unit_idx);
-            if has_other_unit {
-                let mut w = 0;
-                for r in 0..len {
-                    if cat.summons[usize::from(pool[r])].unit_idx != chosen.unit_idx {
-                        pool[w] = pool[r];
-                        w += 1;
-                    }
-                }
-                len = w;
-            } else {
+            let had_len = len;
+            prefer_slice(&mut pool, &mut len, |&i| {
+                cat.summons[usize::from(i)].unit_idx != chosen.unit_idx
+            });
+            if len == had_len {
                 pool.copy_within(pos + 1..len, pos);
                 len -= 1;
             }
@@ -1364,29 +1373,19 @@ impl LegendParty {
         let preferred_mask = self.apply_scroll_pool_upgrades(&mut pool, &mut len);
         let forbidden = excluded_mask | self.hidden;
         let target_power = power as u8;
-        let mut w = 0;
-        for r in 0..len {
-            let s_idx = pool[r];
-            if cat.spells[usize::from(s_idx)].power == target_power
-                && (forbidden & (1u128 << s_idx)) == 0
-            {
-                pool[w] = s_idx;
-                w += 1;
-            }
-        }
-        len = w;
+        retain_slice(&mut pool, &mut len, |&s| {
+            cat.spells[usize::from(s)].power == target_power && (forbidden & (1u128 << s)) == 0
+        });
         let held = self.held_scroll_mask();
-        prefer_slice(&mut pool, &mut len, |&s_idx| (held & (1u128 << s_idx)) == 0);
-        prefer_slice(&mut pool, &mut len, |&s_idx| {
-            !self.scroll_rotation[power - 1].contains(s_idx)
+        prefer_slice(&mut pool, &mut len, |&s| (held & (1u128 << s)) == 0);
+        prefer_slice(&mut pool, &mut len, |&s| {
+            !self.scroll_rotation[power - 1].contains(s)
         });
         let mut weights = [1.0f32; 96];
         for i in 0..len {
-            weights[i] = if (preferred_mask & (1u128 << pool[i])) != 0 {
-                2.0
-            } else {
-                1.0
-            };
+            if (preferred_mask & (1u128 << pool[i])) != 0 {
+                weights[i] = 2.0;
+            }
         }
         self.rng
             .weighted_index(&weights[..len])
@@ -1396,30 +1395,17 @@ impl LegendParty {
     fn apply_scroll_pool_upgrades(&self, pool: &mut [u8; 96], len: &mut usize) -> u128 {
         let cat = index();
         let mut preferred = 0u128;
-        let eq_len = usize::from(self.equipped_len);
-        let mut in_pool = 0u128;
-        for &s_idx in &pool[..*len] {
-            in_pool |= 1u128 << s_idx;
-        }
-        for &pid in &self.equipped_ids[..eq_len] {
+        let mut in_pool = pool[..*len].iter().fold(0u128, |m, &s| m | (1u128 << s));
+        for &pid in &self.equipped_ids[..usize::from(self.equipped_len)] {
             let p = &cat.passives[usize::from(pid)];
             if p.remove_mask != 0 {
-                let mut w = 0;
-                for r in 0..*len {
-                    let s = pool[r];
-                    if (p.remove_mask & (1u128 << s)) == 0 {
-                        pool[w] = s;
-                        w += 1;
-                    }
-                }
-                *len = w;
+                retain_slice(pool, len, |&s| (p.remove_mask & (1u128 << s)) == 0);
                 in_pool &= !p.remove_mask;
             }
-            for &s_idx in &p.add {
-                let bit = 1u128 << s_idx;
-                if (in_pool & bit) == 0 {
-                    in_pool |= bit;
-                    pool[*len] = s_idx;
+            for &s in &p.add {
+                if (in_pool & (1u128 << s)) == 0 {
+                    in_pool |= 1u128 << s;
+                    pool[*len] = s;
                     *len += 1;
                 }
             }
@@ -1484,16 +1470,21 @@ impl LegendParty {
 }
 
 #[inline]
+fn retain_slice<T: Copy>(buf: &mut [T], len: &mut usize, keep: impl Fn(&T) -> bool) {
+    let mut w = 0;
+    for r in 0..*len {
+        if keep(&buf[r]) {
+            buf[w] = buf[r];
+            w += 1;
+        }
+    }
+    *len = w;
+}
+
+#[inline]
 fn prefer_slice<T: Copy>(buf: &mut [T], len: &mut usize, keep: impl Fn(&T) -> bool) {
     if buf[..*len].iter().any(&keep) {
-        let mut w = 0;
-        for r in 0..*len {
-            if keep(&buf[r]) {
-                buf[w] = buf[r];
-                w += 1;
-            }
-        }
-        *len = w;
+        retain_slice(buf, len, keep);
     }
 }
 

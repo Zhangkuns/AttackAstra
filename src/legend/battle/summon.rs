@@ -174,7 +174,7 @@ impl ShiftSkill {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct BattleSummons {
+pub(in crate::legend) struct BattleSummons {
     equipped: [Option<ShiftSkill>; SUMMON_SLOTS],
     equipped_mask: u16,
     temporary: [i16; SUMMON_SLOTS],
@@ -208,7 +208,7 @@ impl BattleSummons {
         self.used_since_reflection & (0xf << (actor * SUMMON_SLOTS_PER_CHAMPION)) != 0
     }
 
-    pub(super) fn refresh_summons(&mut self, actor: usize) {
+    pub(in crate::legend) fn refresh_summons(&mut self, actor: usize) {
         let mask = 0xf << (actor * SUMMON_SLOTS_PER_CHAMPION);
         self.used_since_reflection &= !mask;
         self.used_this_turn &= !mask;
@@ -284,22 +284,6 @@ impl BattleSummons {
         false
     }
 
-    pub(in crate::legend) fn remove_for_upgrade(
-        &mut self,
-        owner: usize,
-        used: &'static str,
-    ) -> bool {
-        let start = owner * SUMMON_SLOTS_PER_CHAMPION;
-        for slot in start..start + SUMMON_SLOTS_PER_CHAMPION {
-            if self.equipped[slot].and_then(ShiftSkill::summon_id) == Some(used) {
-                self.set_slot(slot, None);
-                self.clear_slot_flags(slot);
-                return true;
-            }
-        }
-        false
-    }
-
     pub(super) fn mark_used(&mut self, slot: usize, selected: ShiftSkill) {
         self.used_since_reflection |= 1 << slot;
         self.used_this_turn |= 1 << slot;
@@ -334,7 +318,7 @@ impl LegendBattle {
             .position(|unit| unit.job == Job::SoulMinion && unit.health != 0)
     }
 
-    pub(super) fn channel_soul(&mut self, health: u16) {
+    pub(in crate::legend) fn channel_soul(&mut self, health: u16) {
         if let Some(index) = self.living_soul() {
             let soul = &mut self.units[index];
             let gain = health.min(999 - soul.max_health);
@@ -1094,9 +1078,6 @@ mod tests {
         assert!(s.replace_for_upgrade(0, "SKILL_OPEN_THE_GATE", "SKILL_SIPHON"));
         assert_eq!(s.skill_ids(0), vec!["SKILL_SIPHON"]);
         assert!(!s.replace_for_upgrade(0, "SKILL_OPEN_THE_GATE", "SKILL_SIPHON"));
-        assert!(s.remove_for_upgrade(0, "SKILL_SIPHON"));
-        assert!(s.skill_ids(0).is_empty());
-        assert!(s.add_for_upgrade(0, "SKILL_SIPHON"));
         s.mark_used(0, ShiftSkill::Siphon);
         assert!(s.used_this_turn(0) && s.spent & 1 != 0);
         s.refresh_summons(0);

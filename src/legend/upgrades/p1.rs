@@ -17,6 +17,18 @@ mod tests {
             .collect()
     }
 
+    fn draft(c: &mut LegendCampaign, roster: &[&str], leader: usize) {
+        let champs = crate::legend::legend_champions();
+        for (role, id) in roster.iter().enumerate() {
+            let i = champs
+                .iter()
+                .position(|ch| ch.id == *id && ch.role == role)
+                .unwrap();
+            c.step(LEGEND_PICK_CHAMPION + i as u16).unwrap();
+        }
+        c.step(LEGEND_PICK_LEADER + leader as u16).unwrap();
+    }
+
     #[test]
     fn victory_race_bomb_before_soul_wins_with_five_overkill() {
         let cap = parse_rows(include_str!(
@@ -35,9 +47,13 @@ mod tests {
         .unwrap();
         party.equip_for_fixture("ACOLYTE_JOB", static_upgrade("FASTING"));
         party.clear_summons_for_fixture();
-        let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
-        let mut b = LegendBattle::from_party(setup, Pcg32::new(seed), Pcg32::new(seed), &mut party)
-            .unwrap();
+        let mut b = LegendBattle::from_party(
+            LegendSetup::from_seed(seed).encounter(0, 0).unwrap(),
+            Pcg32::new(seed),
+            Pcg32::new(seed),
+            &mut party,
+        )
+        .unwrap();
         for u in b.units_mut().iter_mut().filter(|u| u.job().is_astral()) {
             u.health = 3;
         }
@@ -52,12 +68,8 @@ mod tests {
         }
         b.cast_scroll("SPELL_SALVO");
         b.cast_scroll("SPELL_SALVO");
-        let mut bombs: Vec<usize> = b
-            .units()
-            .iter()
-            .enumerate()
-            .filter(|(_, u)| u.job_id() == "BOMB")
-            .map(|(i, _)| i)
+        let mut bombs: Vec<_> = (0..b.units().len())
+            .filter(|&i| b.units()[i].job_id() == "BOMB")
             .collect();
         bombs.sort_by_key(|&i| b.units()[i].tile());
         for (i, t) in bombs.into_iter().zip([5u8, 11, 15, 16]) {
@@ -98,18 +110,6 @@ mod tests {
             })
             .collect();
         assert_eq!(got, exp);
-    }
-
-    fn draft(c: &mut LegendCampaign, roster: &[&str], leader: usize) {
-        let champs = crate::legend::legend_champions();
-        for (role, id) in roster.iter().enumerate() {
-            let i = champs
-                .iter()
-                .position(|ch| ch.id == *id && ch.role == role)
-                .unwrap();
-            c.step(LEGEND_PICK_CHAMPION + i as u16).unwrap();
-        }
-        c.step(LEGEND_PICK_LEADER + leader as u16).unwrap();
     }
 
     fn assert_traj_state(b: &LegendBattle, f: &Value) {
@@ -214,7 +214,7 @@ mod tests {
             find("camp", None),
         );
         let mut c = LegendCampaign::full_unlock(traj["seed"].as_u64().unwrap());
-        let roster: Vec<&str> = traj["roster"]
+        let roster: Vec<_> = traj["roster"]
             .as_array()
             .unwrap()
             .iter()
@@ -230,16 +230,15 @@ mod tests {
         assert_eq!(camp["offers"].as_array().unwrap().len(), 3);
         while c.phase() == LegendPhase::Camp {
             let acts: Vec<u16> = c.legal_actions().collect();
-            if acts.contains(&LEGEND_CONTINUE) {
-                c.step(LEGEND_CONTINUE).unwrap();
-                break;
-            }
-            let a = acts
-                .iter()
-                .copied()
-                .find(|a| (LEGEND_PICK_UPGRADE..LEGEND_PICK_SCROLL).contains(a))
-                .or_else(|| acts.iter().copied().find(|&a| a == LEGEND_SKIP_SCROLL))
-                .unwrap_or(acts[0]);
+            let a = if acts.contains(&LEGEND_CONTINUE) {
+                LEGEND_CONTINUE
+            } else {
+                acts.iter()
+                    .copied()
+                    .find(|a| (LEGEND_PICK_UPGRADE..LEGEND_PICK_SCROLL).contains(a))
+                    .or_else(|| acts.iter().copied().find(|&a| a == LEGEND_SKIP_SCROLL))
+                    .unwrap_or(acts[0])
+            };
             c.step(a).unwrap();
         }
         {
@@ -264,23 +263,21 @@ mod tests {
     #[test]
     fn repro_seed_104_random_and_stride() {
         for random in [true, false] {
-            let mut rng = Pcg32::new(0x5eed);
-            let mut c = LegendCampaign::full_unlock(104);
+            let (mut rng, mut c) = (Pcg32::new(0x5eed), LegendCampaign::full_unlock(104));
             draft(&mut c, &["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"], 2);
             for step in 0..(if random { 5000 } else { 256 }) {
                 let acts: Vec<u16> = c.legal_actions().collect();
-                if acts.is_empty() {
+                if acts.is_empty() || (!random && c.phase() != LegendPhase::Battle) {
                     break;
                 }
-                let idx = if random {
-                    rng.next() as usize
-                } else {
-                    step * 7
-                };
-                c.step(acts[idx % acts.len()]).unwrap();
-                if !random && c.phase() != LegendPhase::Battle {
-                    break;
-                }
+                c.step(
+                    acts[(if random {
+                        rng.next() as usize
+                    } else {
+                        step * 7
+                    }) % acts.len()],
+                )
+                .unwrap();
             }
         }
     }

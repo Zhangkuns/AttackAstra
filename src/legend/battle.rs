@@ -15,7 +15,7 @@ mod champion;
 #[cfg(test)]
 mod growth;
 mod passives;
-mod pathing;
+pub(super) mod pathing;
 mod scroll;
 mod summon;
 
@@ -420,22 +420,21 @@ impl LegendUnit {
     }
 }
 
-/// Legend combat for supported encounters, with basic champion skills.
 #[derive(Clone)]
 pub struct LegendBattle {
-    board: &'static Board,
-    blocked: u32,
-    units: InlineUnits,
+    pub(in crate::legend) board: &'static Board,
+    pub(in crate::legend) blocked: u32,
+    pub(in crate::legend) units: InlineUnits,
     enemy_flags: u8,
-    rng: Pcg32,
+    pub(in crate::legend) rng: Pcg32,
     global_rng: Pcg32,
     minion_job: Option<Job>,
     minions_per_turn: u8,
-    turn: u32,
-    actions: i32,
+    pub(in crate::legend) turn: u32,
+    pub(in crate::legend) actions: i32,
     overkill: u32,
     minions_killed: u16,
-    extra_xp: u32,
+    pub(in crate::legend) extra_xp: u32,
     last_scroll: Option<&'static str>,
     last_scroll_code: i16,
     pending_skill_scrolls: (u16, usize),
@@ -444,47 +443,24 @@ pub struct LegendBattle {
     recent_movers: [Option<(usize, Option<usize>)>; PARTY_SIZE],
     turn_start_health: [u16; PARTY_SIZE],
     passives: BattlePassives,
-    summons: BattleSummons,
-    /// The 216 selectable camp upgrades equipped on this party.
-    upgrades: UpgradeSet,
-    /// Re-entrancy guard for response dispatch (the original prunes nested
-    /// `PassiveResponse` events for an outer listener; a flat dispatcher cannot).
-    upgrade_event_depth: u8,
-    /// Scrolls a responder gained during the battle; the campaign layer drains
-    /// this after the enclosing cast.
-    upgrade_scrolls: Vec<&'static str>,
-    /// Persistent scratch state, one entry per equipped upgrade (inline, zero alloc).
-    upgrade_memory: [UpgradeMemory; MAX_EQUIPPED_UPGRADES],
-    /// Mirrored party scroll inventory (kept in sync by the camp layer).
-    scroll_inventory: [Option<&'static str>; 4],
-    /// Bombard bomb blast bonus from MUNITIONS_CACHE / SHORT_FUSE.
-    bomb_damage_bonus: u16,
-    /// Cause tag attached to Damage/Death events for the current phase.
+    pub(in crate::legend) summons: BattleSummons,
+    pub(in crate::legend) upgrades: UpgradeSet,
+    pub(in crate::legend) upgrade_event_depth: u8,
+    pub(in crate::legend) upgrade_scrolls: Vec<&'static str>,
+    pub(in crate::legend) upgrade_memory: [UpgradeMemory; MAX_EQUIPPED_UPGRADES],
+    pub(in crate::legend) scroll_inventory: [Option<&'static str>; 4],
+    pub(in crate::legend) bomb_damage_bonus: u16,
     damage_cause: DamageSource,
-    /// Party level (1-based) mirrored for level-gated upgrades.
-    party_level: u8,
-    /// Random-scroll requests queued by upgrades; the camp layer resolves them.
-    upgrade_scroll_levels: Vec<u8>,
-    /// Heals applied during the current player action.
+    pub(in crate::legend) party_level: u8,
+    pub(in crate::legend) upgrade_scroll_levels: Vec<u8>,
     upgrade_heal_log: Vec<(usize, u16)>,
-    /// Protect losses already reported by a synchronous path (damage
-    /// consumption), so the phase-level mask diff does not double-dispatch.
     protect_loss_dispatched: u128,
-    /// Interceptor override for the current Damage event's `piercing` flag.
-    intercept_piercing: Option<bool>,
-    /// The victory BattleEnd event fires once per battle.
+    pub(in crate::legend) intercept_piercing: Option<bool>,
     battle_end_dispatched: bool,
-    /// FORGOTTEN_CIPHER: added to every level-3 scroll damage application.
-    level3_scroll_damage_bonus: u16,
-    /// Opt-in execute death responses (SHORT_FUSE/SABOTAGE); the captured
-    /// scroll/skill executions do not run them unless such an upgrade asks.
-    execute_death_responses: bool,
-    /// FOLK_HERO: added to HASTE/SPEED values granted by player skills/spells.
-    player_template_bonus: i16,
-    /// REVISION: party scroll slots a responder asked the campaign to cast.
-    scroll_cast_requests: Vec<usize>,
-    /// Debuff ModifierChange events already emitted synchronously this phase
-    /// (indexed by debuff 0..4, bit = unit index), so the phase diff does not double-dispatch.
+    pub(in crate::legend) level3_scroll_damage_bonus: u16,
+    pub(in crate::legend) execute_death_responses: bool,
+    pub(in crate::legend) player_template_bonus: i16,
+    pub(in crate::legend) scroll_cast_requests: Vec<usize>,
     engine_modifier_dispatched: [u128; 4],
 }
 
@@ -607,7 +583,7 @@ impl LegendBattle {
         battle.summons = summons;
         battle.equipped_upgrades = party.equipped().len() as u16;
         battle.upgrades = UpgradeSet::from_party(party);
-        battle.reset_upgrade_memory();
+        battle.upgrade_memory = [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES];
         battle.sync_scroll_inventory(party);
         battle.party_level = party.level();
         upgrades::apply_stats(&mut battle);
@@ -788,64 +764,24 @@ impl LegendBattle {
     pub fn actions(&self) -> i32 {
         self.actions
     }
-    // ---- additional camp-upgrade framework surface -------------------------
-
-    pub(in crate::legend) fn upgrade_memory(&self) -> &[UpgradeMemory] {
-        &self.upgrade_memory
-    }
-
-    pub(in crate::legend) fn upgrade_memory_mut(&mut self) -> &mut [UpgradeMemory] {
-        &mut self.upgrade_memory
-    }
-
-    pub(in crate::legend) fn reset_upgrade_memory(&mut self) {
-        self.upgrade_memory = [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES];
-    }
-
-    pub(in crate::legend) fn scroll_inventory(&self) -> &[Option<&'static str>; 4] {
-        &self.scroll_inventory
-    }
-
     pub(in crate::legend) fn sync_scroll_inventory(&mut self, party: &LegendParty) {
         self.scroll_inventory = *party.scrolls();
     }
 
-    /// True when the mirrored inventory has a free slot beyond scrolls already
-    /// queued by this action.
     pub(in crate::legend) fn scroll_space_available(&self) -> bool {
-        let free = self
-            .scroll_inventory
-            .iter()
-            .filter(|slot| slot.is_none())
-            .count();
-        free > self.upgrade_scrolls.len()
+        self.scroll_inventory.iter().filter(|s| s.is_none()).count() > self.upgrade_scrolls.len()
     }
 
-    pub(in crate::legend) fn upgrade_destroy_obstacles(&mut self, tiles: u32) -> u32 {
-        self.destroy_obstacles(tiles);
-        tiles.count_ones()
-    }
-
-    pub(in crate::legend) fn upgrade_add_obstacles(&mut self, tiles: u32) {
-        let free = tiles & !(self.blocked | self.occupancy());
-        self.blocked |= free;
-    }
-
-    /// `Command_StealHealth`: clamp, bypass Protect/halving, no Damage event or
-    /// overkill, then heal the stealer by what was taken.
     pub(in crate::legend) fn upgrade_steal_health(
         &mut self,
         target: usize,
         amount: u16,
         stealer: usize,
     ) -> u16 {
-        if target >= self.units.len() || amount == 0 {
+        if target >= self.units.len() || amount == 0 || self.units[target].health == 0 {
             return 0;
         }
         let unit = &mut self.units[target];
-        if unit.health == 0 {
-            return 0;
-        }
         let stolen = amount.min(unit.health);
         unit.health -= stolen;
         if unit.health == 0 {
@@ -864,93 +800,18 @@ impl LegendBattle {
         stolen
     }
 
-    pub(in crate::legend) fn upgrade_replace_summon(
-        &mut self,
-        owner: usize,
-        used: &'static str,
-        new: &'static str,
-    ) -> bool {
-        self.summons.replace_for_upgrade(owner, used, new)
-    }
-
-    pub(in crate::legend) fn upgrade_remove_summon(
-        &mut self,
-        owner: usize,
-        used: &'static str,
-    ) -> bool {
-        self.summons.remove_for_upgrade(owner, used)
-    }
-
-    pub(in crate::legend) fn upgrade_refresh_summons(&mut self, owner: usize) {
-        self.summons.refresh_summons(owner);
-    }
-
-    pub(in crate::legend) fn upgrade_add_bomb_damage(&mut self, amount: u16) {
-        self.bomb_damage_bonus = self.bomb_damage_bonus.saturating_add(amount);
-    }
-
-    pub(in crate::legend) fn upgrade_channel_soul(&mut self, health: u16) {
-        self.channel_soul(health);
-    }
-
-    /// `CommandExecutor.allow_to_move_again`: clears `used` and refunds one
-    /// action when the champion had already acted.
     pub(in crate::legend) fn upgrade_refresh_skill(&mut self, index: usize) -> bool {
         if self.units[index].health == 0 {
             return false;
         }
-        let used = self.units[index].used;
-        self.units[index].used = false;
-        if used && index < PARTY_SIZE {
+        if std::mem::take(&mut self.units[index].used) && index < PARTY_SIZE {
             self.actions -= 1;
         }
         true
     }
 
-    pub(in crate::legend) fn upgrade_request_random_scroll(&mut self, level: u8) {
-        self.upgrade_scroll_levels.push(level);
-    }
-
     pub(in crate::legend) fn take_random_scroll_requests(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.upgrade_scroll_levels)
-    }
-
-    pub(in crate::legend) fn upgrade_party_level(&self) -> u8 {
-        self.party_level
-    }
-
-    pub(in crate::legend) fn upgrade_summons_for(&self, owner: usize) -> Vec<&'static str> {
-        self.summons.skill_ids(owner)
-    }
-
-    pub(in crate::legend) fn upgrade_add_summon(&mut self, owner: usize, id: &'static str) -> bool {
-        self.summons.add_for_upgrade(owner, id)
-    }
-
-    /// Sets Protect through the upgrade framework so engine paths and event
-    /// responders observe a `ModifierChange` (BARRIER_BURST/DAWN_MIRROR/...).
-    pub(in crate::legend) fn upgrade_set_protect(&mut self, index: usize, value: bool) {
-        let changed = {
-            let unit = &mut self.units[index];
-            let previous = unit.protect;
-            unit.protect = value;
-            previous != value
-        };
-        if value && index < 128 {
-            // A new Protect instance: a future loss is a fresh event.
-            self.protect_loss_dispatched &= !(1u128 << index);
-        }
-        if changed && !self.upgrades.is_empty() && self.upgrade_event_depth < 7 {
-            upgrades::dispatch(
-                self,
-                &UpgradeEvent::ModifierChange {
-                    unit: index,
-                    modifier: upgrades::Modifier::Protect,
-                    value: if value { 1 } else { -1 },
-                    source: None,
-                },
-            );
-        }
     }
 
     fn engine_debuff_mask(&self) -> [u128; 4] {
@@ -963,25 +824,18 @@ impl LegendBattle {
                 continue;
             }
             let bit = 1u128 << index;
-            if unit.fatigue {
-                masks[0] |= bit;
-            }
-            if unit.poison {
-                masks[1] |= bit;
-            }
-            if unit.curse {
-                masks[2] |= bit;
-            }
-            if unit.confuse {
-                masks[3] |= bit;
+            for (slot, flag) in [unit.fatigue, unit.poison, unit.curse, unit.confuse]
+                .into_iter()
+                .enumerate()
+            {
+                if flag {
+                    masks[slot] |= bit;
+                }
             }
         }
         masks
     }
 
-    /// Dispatches the engine's direct debuff writes (fatigue/poison/curse/
-    /// confuse) as `ModifierChange` events, once per change in the enclosing
-    /// phase. `GLEAM` reads these with the original value/source timing.
     fn emit_engine_modifier_changes(&mut self, before: [u128; 4]) {
         if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return;
@@ -996,9 +850,9 @@ impl LegendBattle {
         for (flag, modifier) in mods.into_iter().enumerate() {
             let mut changed = (before[flag] ^ after[flag]) & !self.engine_modifier_dispatched[flag];
             while changed != 0 {
-                let index = changed.trailing_zeros() as usize;
+                let unit = changed.trailing_zeros() as usize;
                 changed &= changed - 1;
-                let value = if after[flag] & (1u128 << index) != 0 {
+                let value = if after[flag] & (1u128 << unit) != 0 {
                     1
                 } else {
                     -1
@@ -1006,7 +860,7 @@ impl LegendBattle {
                 upgrades::dispatch(
                     self,
                     &UpgradeEvent::ModifierChange {
-                        unit: index,
+                        unit,
                         modifier,
                         value,
                         source: None,
@@ -1021,16 +875,14 @@ impl LegendBattle {
         if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return 0;
         }
-        let mut mask = 0u128;
-        for (index, unit) in self.units.iter().enumerate().take(128) {
-            if unit.health != 0 && unit.protect {
-                mask |= 1u128 << index;
-            }
-        }
-        mask
+        self.units
+            .iter()
+            .enumerate()
+            .take(128)
+            .filter(|(_, u)| u.health != 0 && u.protect)
+            .fold(0u128, |m, (i, _)| m | (1u128 << i))
     }
 
-    /// Emits Protect gain/remove events for every change between two masks.
     fn emit_protect_changes(&mut self, before: u128) {
         if !self.upgrades.wants(EVT_MODIFIER_CHANGE) {
             return;
@@ -1038,13 +890,13 @@ impl LegendBattle {
         let after = self.upgrade_protect_mask();
         let mut gained = after & !before;
         while gained != 0 {
-            let index = gained.trailing_zeros() as usize;
+            let unit = gained.trailing_zeros() as usize;
             gained &= gained - 1;
-            self.protect_loss_dispatched &= !(1u128 << index);
+            self.protect_loss_dispatched &= !(1u128 << unit);
             upgrades::dispatch(
                 self,
                 &UpgradeEvent::ModifierChange {
-                    unit: index,
+                    unit,
                     modifier: upgrades::Modifier::Protect,
                     value: 1,
                     source: None,
@@ -1053,50 +905,30 @@ impl LegendBattle {
         }
         let mut lost = (before & !after) & !self.protect_loss_dispatched;
         while lost != 0 {
-            let index = lost.trailing_zeros() as usize;
+            let unit = lost.trailing_zeros() as usize;
             lost &= lost - 1;
-            self.protect_loss_dispatched |= 1u128 << index;
-            if index < self.units.len() && self.units[index].protect {
-                self.units[index].protect = false;
+            self.protect_loss_dispatched |= 1u128 << unit;
+            if unit < self.units.len() {
+                self.units[unit].protect = false;
             }
+            let source = match self.damage_cause {
+                DamageSource::Basic(a) | DamageSource::Summon(a) | DamageSource::Astral(a) => {
+                    Some(a)
+                }
+                _ => None,
+            };
             upgrades::dispatch(
                 self,
                 &UpgradeEvent::ModifierChange {
-                    unit: index,
+                    unit,
                     modifier: upgrades::Modifier::Protect,
                     value: -1,
-                    source: match self.damage_cause {
-                        DamageSource::Basic(actor)
-                        | DamageSource::Summon(actor)
-                        | DamageSource::Astral(actor) => Some(actor),
-                        _ => None,
-                    },
+                    source,
                 },
             );
         }
     }
 
-    pub(in crate::legend) fn upgrade_cast_scroll_now(&mut self, id: &'static str) {
-        self.cast_scroll(id);
-        self.sync_scroll_inventory_after_upgrade();
-    }
-
-    fn sync_scroll_inventory_after_upgrade(&mut self) {}
-
-    /// Most recent actor this turn (`(unit index, summon slot)`), if any.
-    pub(in crate::legend) fn recent_mover(&self) -> Option<(usize, Option<usize>)> {
-        self.recent_movers[0]
-    }
-
-    pub(in crate::legend) fn upgrade_heals(&self) -> &[(usize, u16)] {
-        &self.upgrade_heal_log
-    }
-
-    pub(in crate::legend) fn clear_upgrade_heals(&mut self) {
-        self.upgrade_heal_log.clear();
-    }
-
-    /// Starts turn 1 for a fixture built with [`Self::from_party_deferred`].
     #[cfg(test)]
     pub(super) fn start_turn_for_fixture(&mut self) {
         self.start_turn();
@@ -1129,11 +961,10 @@ impl LegendBattle {
         if self.outcome != Outcome::Victory {
             return None;
         }
-        let mut astrals = 0;
-        let mut par = 0;
+        let (mut astrals, mut par) = (0, 0);
         for unit in self.units[PARTY_SIZE..]
             .iter()
-            .filter(|unit| unit.job.is_astral())
+            .filter(|u| u.job.is_astral())
         {
             let job_par = unit.job.astral_par();
             astrals += 6 * u16::from(job_par != 0);
@@ -1141,7 +972,7 @@ impl LegendBattle {
         }
         let survivors = self.units[..PARTY_SIZE]
             .iter()
-            .filter(|unit| unit.health > 0)
+            .filter(|u| u.health > 0)
             .count();
         Some(VictoryXp {
             astrals,
@@ -1157,24 +988,8 @@ impl LegendBattle {
         self.outcome
     }
 
-    // ---- camp-upgrade framework surface -------------------------------------
-    // These are `pub(in crate::legend)` so `legend::upgrades` can drive the
-    // 216 camp upgrades without editing this file.
-
     pub(in crate::legend) fn basic_skill(&self, actor: usize) -> BasicSkill {
         upgrades::basic_skill(self, actor)
-    }
-
-    pub(in crate::legend) fn upgrade_set(&self) -> &UpgradeSet {
-        &self.upgrades
-    }
-
-    pub(in crate::legend) fn upgrade_event_depth(&self) -> u8 {
-        self.upgrade_event_depth
-    }
-
-    pub(in crate::legend) fn set_upgrade_event_depth(&mut self, depth: u8) {
-        self.upgrade_event_depth = depth;
     }
 
     pub(in crate::legend) fn units_mut(&mut self) -> &mut InlineUnits {
@@ -1187,10 +1002,9 @@ impl LegendBattle {
         amount: u16,
         piercing: bool,
     ) -> u16 {
-        let previous = self.damage_cause;
-        self.damage_cause = DamageSource::Upgrade;
+        let prev = std::mem::replace(&mut self.damage_cause, DamageSource::Upgrade);
         let dealt = self.apply_damage(index, amount, piercing);
-        self.damage_cause = previous;
+        self.damage_cause = prev;
         if dealt != 0 && self.units[index].health == 0 {
             self.resolve_champion_rebirth(false);
             self.check_outcome();
@@ -1204,19 +1018,14 @@ impl LegendBattle {
         self.check_outcome();
     }
 
-    pub(in crate::legend) fn upgrade_heal(&mut self, index: usize, amount: u16) -> u16 {
-        self.heal_living(index, amount)
-    }
-
     pub(in crate::legend) fn upgrade_apply_event_damage(
         &mut self,
         targets: Vec<(usize, u16)>,
         piercing: bool,
     ) -> u16 {
-        let previous = self.damage_cause;
-        self.damage_cause = DamageSource::Upgrade;
+        let prev = std::mem::replace(&mut self.damage_cause, DamageSource::Upgrade);
         let deaths = self.apply_event_damage(targets, piercing).0.astral_deaths;
-        self.damage_cause = previous;
+        self.damage_cause = prev;
         deaths
     }
 
@@ -1304,66 +1113,22 @@ impl LegendBattle {
         }
     }
 
-    pub(in crate::legend) fn upgrade_add_player_template_bonus(&mut self, amount: i16) {
-        self.player_template_bonus = self.player_template_bonus.saturating_add(amount);
-    }
-
     pub(in crate::legend) fn upgrade_template_gain(&self, base: u16) -> u16 {
         if base == 0 {
-            // The scroll/skill call sites use 0 to mean "this template does not
-            // exist"; FOLK_HERO must not invent a SPEED_UP on RUSH/LUNGE.
             0
         } else {
             (i32::from(base) + i32::from(self.player_template_bonus)).max(0) as u16
         }
     }
 
-    pub(in crate::legend) fn upgrade_request_scroll_cast(&mut self, slot: usize) -> bool {
-        if self.scroll_inventory[slot].is_none() {
-            return false;
-        }
-        self.scroll_cast_requests.push(slot);
-        true
-    }
-
     pub(in crate::legend) fn take_scroll_cast_requests(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.scroll_cast_requests)
-    }
-
-    pub(in crate::legend) fn upgrade_enable_execute_death_responses(&mut self) {
-        self.execute_death_responses = true;
-    }
-
-    pub(in crate::legend) fn upgrade_add_level3_scroll_damage(&mut self, amount: u16) {
-        self.level3_scroll_damage_bonus = self.level3_scroll_damage_bonus.saturating_add(amount);
-    }
-
-    #[cfg(test)]
-    pub(in crate::legend) fn intercept_piercing_for_test(&self) -> Option<bool> {
-        self.intercept_piercing
-    }
-
-    pub(in crate::legend) fn upgrade_set_intercept_piercing(&mut self, piercing: bool) {
-        self.intercept_piercing = Some(piercing);
-    }
-
-    pub(in crate::legend) fn upgrade_add_extra_xp(&mut self, amount: u32) {
-        self.extra_xp = self.extra_xp.saturating_add(amount);
-    }
-
-    pub(in crate::legend) fn upgrade_queue_scroll(&mut self, id: &'static str) {
-        self.upgrade_scrolls.push(id);
     }
 
     pub(in crate::legend) fn take_upgrade_scrolls(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.upgrade_scrolls)
     }
 
-    pub(in crate::legend) fn upgrade_spawn(&mut self, job: Job, tile: u8, health: u16) -> usize {
-        self.spawn(job, tile, health)
-    }
-
-    /// Queue/response entry point for events emitted outside this file.
     pub(in crate::legend) fn dispatch_upgrade_event(&mut self, event: UpgradeEvent) -> bool {
         upgrades::dispatch(self, &event)
     }
@@ -1661,7 +1426,7 @@ impl LegendBattle {
         }
     }
 
-    fn occupancy(&self) -> u32 {
+    pub(in crate::legend) fn occupancy(&self) -> u32 {
         self.units
             .iter()
             .filter(|unit| unit.health != 0)
@@ -2992,27 +2757,21 @@ impl LegendBattle {
         }
     }
 
-    fn spawn(&mut self, job: Job, tile: u8, hp: u16) -> usize {
+    pub(in crate::legend) fn spawn(&mut self, job: Job, tile: u8, hp: u16) -> usize {
         self.enemy_flags |= job.enemy_flag();
         let unit = LegendUnit::new(job, tile, hp);
-        // Keep initial roster slots and active Astrals in creation order.
-        if job.is_minion()
-            && let Some(index) = self
+        let index = if job.is_minion()
+            && let Some(i) = self
                 .units
                 .iter()
                 .position(|u| u.job == job && u.health == 0)
         {
-            self.units[index] = unit;
-            if index < 128 {
-                self.protect_loss_dispatched &= !(1u128 << index);
-            }
-            if !self.upgrades.is_empty() {
-                upgrades::dispatch(self, &UpgradeEvent::EnemySpawn { unit: index });
-            }
-            return index;
-        }
-        self.units.push(unit);
-        let index = self.units.len() - 1;
+            self.units[i] = unit;
+            i
+        } else {
+            self.units.push(unit);
+            self.units.len() - 1
+        };
         if index < 128 {
             self.protect_loss_dispatched &= !(1u128 << index);
         }

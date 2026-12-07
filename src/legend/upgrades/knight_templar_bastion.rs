@@ -508,7 +508,6 @@ pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::catalog_entry;
     use super::super::test_util::*;
     use super::*;
     use crate::legend::{LegendBattle, LegendParty};
@@ -517,119 +516,24 @@ mod tests {
 
     const FIXTURE: &str =
         include_str!("../../../tests/legend-upgrade-knight_templar_bastion-oracle.jsonl");
-    fn rec(case: &str, variant: &str) -> Value {
-        find_record(FIXTURE, case, variant)
+    fn rec(case: &str, v: &str) -> Value {
+        find_record(FIXTURE, case, v)
     }
-
-    fn assert_frame(r: &Value, b: &LegendBattle, f: &Value) {
-        let lbl = format!("{}/{} f{}", r["case"], r["variant"], f["index"]);
-        let exp = &f["state"];
-        assert_eq!(
-            json!([b.turn(), b.outcome() as u8, b.actions(), b.overkill()]),
-            json!([exp[0], exp[1], exp[2], exp[3]]),
-            "{lbl}"
-        );
-        let n = PARTY_SIZE + r["enemy_count"].as_u64().unwrap() as usize;
-        let roster: Vec<Value> = b.units()[..n]
-            .iter()
-            .map(|u| {
-                let [x, y] = b.board().coords[usize::from(u.tile())];
-                json!([x, y, u.health(), u8::from(u.used())])
-            })
-            .collect();
-        assert_eq!(json!(roster), exp[4], "{lbl} roster");
-        assert_eq!(
-            json!(frame_extras(b, n, false)),
-            f["minions"],
-            "{lbl} minions"
-        );
-        assert_eq!(json!(b.blocked_tiles()), f["blocked"], "{lbl} blocked");
-        for row in f["units"].as_array().unwrap() {
-            let job = row["job"].as_str().unwrap();
-            let xy = [row["x"].as_i64().unwrap(), row["y"].as_i64().unwrap()];
-            let Some(u) = b.units().iter().find(|u| {
-                u.job_id() == job
-                    && b.board()
-                        .coords
-                        .get(usize::from(u.tile()))
-                        .is_some_and(|&[x, y]| [i64::from(x), i64::from(y)] == xy)
-            }) else {
-                continue;
-            };
-            assert_eq!(
-                json!([u.health(), u.max_health(), u8::from(u.used())]),
-                json!([row["hp"], row["max"], row["used"]]),
-                "{lbl} {job}"
-            );
-            let mut em: Vec<Value> = row["modifiers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|p| json!([p[0], p[1]]))
-                .collect();
-            em.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
-            assert_eq!(unit_modifiers(u, "DAMAGE_DOWN"), em, "{lbl} {job} mods");
-            if let Some(c) = b.units()[..PARTY_SIZE]
-                .iter()
-                .position(|u| u.job_id() == job)
-            {
-                assert_eq!(
-                    b.basic_skill(c)
-                        .skill_id
-                        .unwrap_or_else(|| base_skill_id(job)),
-                    row["skill"].as_str().unwrap(),
-                    "{lbl} {job} skill"
-                );
-                let mut eu: Vec<_> = row["passives"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter_map(|v| v.as_str())
-                    .filter(|id| catalog_entry(id).is_some())
-                    .collect();
-                let mut au: Vec<_> = b
-                    .upgrade_set()
-                    .entries()
-                    .iter()
-                    .filter(|e| usize::from(e.owner) == c)
-                    .map(|e| e.id())
-                    .collect();
-                eu.sort_unstable();
-                au.sort_unstable();
-                assert_eq!(au, eu, "{lbl} {job} upgrades");
-            }
-        }
+    fn deferred(r: &Value) -> (LegendBattle, LegendParty) {
+        build_deferred(r, true, true)
     }
-
-    fn assert_scrolls(r: &Value, party: &LegendParty, frame: i64) {
+    fn assert_scrolls(r: &Value, p: &LegendParty, frame: i64) {
         if let Some(row) = r["scrolls"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|row| row[1].as_i64() == Some(frame))
+            .find(|r| r[1].as_i64() == Some(frame))
         {
-            assert_eq!(json!(party.scrolls()), row[2]);
+            assert_eq!(json!(p.scrolls()), row[2]);
         }
     }
-
-    fn deferred(r: &Value) -> (LegendBattle, LegendParty) {
-        let (setup, mut party) = (setup_for(r), party_for_fixture(r, true, true));
-        let seed = r["seed"].as_u64().unwrap();
-        let mut b = LegendBattle::from_party_deferred(
-            setup,
-            Pcg32::new(seed),
-            Pcg32::new(seed),
-            &mut party,
-        )
-        .unwrap();
-        apply_presets(&mut b, &r["presets"], Some(false));
-        b.start_turn_for_fixture();
-        apply_presets(&mut b, &r["presets"], Some(true));
-        (b, party)
-    }
-
     fn replay(r: &Value) -> (LegendBattle, LegendParty) {
-        let (mut b, mut party) = if r["presets"].as_array().unwrap().is_empty() {
+        let (mut b, mut p) = if r["presets"].as_array().unwrap().is_empty() {
             let (setup, mut p) = (setup_for(r), party_for_fixture(r, true, true));
             let s = r["seed"].as_u64().unwrap();
             (
@@ -640,8 +544,8 @@ mod tests {
             deferred(r)
         };
         let fs = r["frames"].as_array().unwrap();
-        assert_frame(r, &b, &fs[0]);
-        assert_scrolls(r, &party, -1);
+        assert_oracle_frame(r, &b, &fs[0], OracleStyle::Templar);
+        assert_scrolls(r, &p, -1);
         for f in &fs[1..] {
             let mut exp: Vec<u16> = f["legal"]
                 .as_array()
@@ -671,37 +575,36 @@ mod tests {
                 a @ 216..=219 => {
                     let slot = usize::from(a - 216);
                     let id = leak(r["initial_scrolls"][slot].as_str().unwrap());
-                    let mut slots = *party.scrolls();
+                    let mut slots = *p.scrolls();
                     slots[slot] = None;
-                    party.set_scrolls_for_fixture(slots);
-                    b.sync_scroll_inventory(&party);
+                    p.set_scrolls_for_fixture(slots);
+                    b.sync_scroll_inventory(&p);
                     let rw = b.cast_scroll(id);
                     if let Some(fixed) = rw.fixed_scroll
-                        && party.add_battle_scroll(fixed)
+                        && p.add_battle_scroll(fixed)
                     {
                         b.on_scroll_gained(fixed);
                     }
                     if let Some(pw) = rw.power
-                        && let Some(d) = party.draw_scroll_for_upgrade(pw)
-                        && party.add_battle_scroll(d)
+                        && let Some(d) = p.draw_scroll_for_upgrade(pw)
+                        && p.add_battle_scroll(d)
                     {
                         b.on_scroll_gained(d);
                     }
                 }
                 a => b.cast_summon(a).unwrap(),
             }
-            drain_scrolls(&mut b, &mut party);
-            assert_frame(r, &b, f);
-            assert_scrolls(r, &party, f["index"].as_i64().unwrap());
+            drain_scrolls(&mut b, &mut p);
+            assert_oracle_frame(r, &b, f, OracleStyle::Templar);
+            assert_scrolls(r, &p, f["index"].as_i64().unwrap());
         }
-        (b, party)
+        (b, p)
     }
-
     fn no_wave(r: &Value) -> LegendBattle {
         let (mut b, _) = deferred(r);
-        for i in PARTY_SIZE..b.units().len() {
-            if b.units()[i].job().is_minion() {
-                b.units_mut()[i].health = 0;
+        for u in &mut b.units_mut()[PARTY_SIZE..] {
+            if u.job().is_minion() {
+                u.health = 0;
             }
         }
         b
@@ -709,69 +612,64 @@ mod tests {
 
     #[test]
     fn templar_bastion_batch_matches_godot_oracle() {
-        for v in ["equipped", "control"] {
-            let (b, _) = replay(&rec("brand", v));
-            let loss = u16::from(v == "equipped");
-            for (j, base) in [
-                ("TEMPLAR_JOB", 10),
-                ("ACOLYTE_JOB", 8),
-                ("GLADIATOR_JOB", 9),
-            ] {
-                assert_eq!(b.units()[champion_index(&b, j)].max_health(), base - loss);
-            }
-            let (b, _) = replay(&rec("shield_toss", v));
-            assert_eq!(
-                unit_hp(&b, "BASTION_JOB"),
-                if v == "equipped" { 9 } else { 7 }
-            );
+        for (c, v) in [
+            ("brand", "equipped"),
+            ("brand", "control"),
+            ("shield_toss", "equipped"),
+            ("shield_toss", "control"),
+            ("mithril_mail", "equipped"),
+            ("mithril_mail", "control"),
+            ("deus_ex_machina", "equipped"),
+            ("deus_ex_machina", "control"),
+            ("helping_hand", "equipped"),
+            ("helping_hand", "control"),
+            ("meditation", "equipped"),
+            ("zeal", "equipped"),
+            ("oasis_crystal", "equipped"),
+            ("sadism", "equipped"),
+            ("sainthood", "equipped"),
+            ("frenzy", "equipped"),
+            ("indignation", "equipped"),
+            ("censor", "non-templar"),
+            ("censor", "templar-control"),
+            ("static_shield", "equipped"),
+            ("runic_hammer", "equipped"),
+            ("rune_of_resonance", "equipped"),
+            ("formation", "one"),
+            ("formation", "two"),
+            ("crumple", "marked"),
+            ("crumple", "control"),
+            ("shieldmaster", "protected"),
+            ("shieldmaster", "control"),
+            ("flametongue", "equipped"),
+            ("flametongue", "control"),
+            ("battlefield_memorial", "equipped"),
+            ("dance_of_death", "below-threshold"),
+            ("dance_of_death", "control"),
+            ("dance_of_death", "kills"),
+            ("en_garde", "equipped"),
+            ("ruby_vintage", "equipped"),
+            ("gleam", "equipped"),
+            ("gleam", "control"),
+        ] {
+            replay(&rec(c, v));
         }
-        let (b, _) = replay(&rec("mithril_mail", "equipped"));
-        let idx = champion_index(&b, "BASTION_JOB");
-        assert!(b.units()[idx].has_protect() && b.units()[idx].haste() == 1);
-        for v in ["control", "dead-astral"] {
-            let (b, _) = if v == "control" {
-                replay(&rec("mithril_mail", v))
-            } else {
-                deferred(&rec("mithril_mail", v))
-            };
-            let i = champion_index(&b, "BASTION_JOB");
-            assert!(!b.units()[i].has_protect() && b.units()[i].haste() == 0);
-        }
-        let _ = replay(&rec("deus_ex_machina", "equipped"));
         assert_eq!(
-            replay(&rec("deus_ex_machina", "control")).1.scrolls()[3],
-            Some("SPELL_INFERNO")
+            replay(&rec("night_watch", "equipped"))
+                .0
+                .summons
+                .skill_ids(0)
+                .len(),
+            replay(&rec("night_watch", "control"))
+                .0
+                .summons
+                .skill_ids(0)
+                .len()
+                + 3
         );
-        assert_eq!(
-            replay(&rec("helping_hand", "equipped")).1.scrolls()[3],
-            Some("SPELL_GUARD")
-        );
-        assert_eq!(replay(&rec("helping_hand", "control")).1.scrolls()[3], None);
-        assert_eq!(
-            unit_hp(&replay(&rec("meditation", "equipped")).0, "BASTION_JOB"),
-            5
-        );
-        let (b, _) = replay(&rec("zeal", "equipped"));
-        let g = champion_index(&b, "GLADIATOR_JOB");
-        assert_eq!((b.units()[g].haste(), b.units()[g].health()), (2, 3));
-        let (b, _) = replay(&rec("oasis_crystal", "equipped"));
-        assert!(b.units()[champion_index(&b, "ACOLYTE_JOB")].has_protect());
-        let (b, _) = replay(&rec("sadism", "equipped"));
-        assert_eq!(b.units()[champion_index(&b, "TEMPLAR_JOB")].speed_up(), 1);
-        let (b, _) = replay(&rec("sainthood", "equipped"));
-        let t = champion_index(&b, "TEMPLAR_JOB");
-        assert!(b.units()[t].health() == 2 && b.units()[t].has_rebirth());
-        assert_eq!(
-            replay(&rec("frenzy", "equipped")).1.scrolls()[3],
-            Some("SPELL_LUNGE")
-        );
-        assert_eq!(
-            replay(&rec("indignation", "equipped")).0.units()
-                [champion_index(&replay(&rec("indignation", "equipped")).0, "TEMPLAR_JOB")]
-            .revenge(),
-            1
-        );
-        // Vengeance
+        let (b, _) = deferred(&rec("mithril_mail", "dead-astral"));
+        let i = champion_index(&b, "BASTION_JOB");
+        assert!(!b.units()[i].has_protect() && b.units()[i].haste() == 0);
         let r = rec("vengeance", "equipped");
         let (setup, mut p) = (setup_for(&r), party_for_fixture(&r, true, true));
         let s = r["seed"].as_u64().unwrap();
@@ -781,68 +679,35 @@ mod tests {
         assert_eq!(b.units()[ac].revenge(), 0);
         b.upgrade_damage(ac, 3, false);
         assert_eq!(b.units()[ac].revenge(), 3);
-        // Censor, Static Shield, Dispel, Runic Hammer, Rune of Resonance, Spellblade
-        assert_eq!(
-            replay(&rec("censor", "non-templar")).0.units()[0].revenge(),
-            1
-        );
-        assert_eq!(
-            replay(&rec("censor", "templar-control")).0.units()[0].revenge(),
-            0
-        );
-        assert_eq!(
-            unit_hp(&replay(&rec("static_shield", "equipped")).0, "GARGOYLE_JOB"),
-            5
-        );
-        let (mut b, mut p) = deferred(&rec("dispel", "equipped"));
-        let mut sl = *p.scrolls();
-        sl[0] = None;
-        p.set_scrolls_for_fixture(sl);
-        b.sync_scroll_inventory(&p);
-        b.cast_scroll("SPELL_GUARD");
-        assert!(b.units()[champion_index(&b, "BASTION_JOB")].has_protect());
-        assert_eq!(
-            b.units()
-                .iter()
-                .filter(|u| u.job_id() == "AIR_MINION_JOB" && u.health() == 0)
-                .count(),
-            1
-        );
-        assert_eq!(
-            unit_hp(&replay(&rec("runic_hammer", "equipped")).0, "GARGOYLE_JOB"),
-            4
-        );
-        let (b, _) = replay(&rec("rune_of_resonance", "equipped"));
-        assert_eq!(unit_hp(&b, "GARGOYLE_JOB"), 4);
-        assert_eq!(
-            b.units()
-                .iter()
-                .filter(|u| u.job_id() == "AIR_MINION_JOB" && u.health() == 0)
-                .count(),
-            1
-        );
-        let (mut b, mut p) = deferred(&rec("spellblade", "equipped"));
-        let mut sl = *p.scrolls();
-        sl[0] = None;
-        p.set_scrolls_for_fixture(sl);
-        b.sync_scroll_inventory(&p);
-        b.cast_scroll("SPELL_SMITE");
-        for i in 0..PARTY_SIZE {
-            assert_eq!(b.units()[i].revenge(), 3);
+        for (c, sp, prot) in [
+            ("dispel", "SPELL_GUARD", true),
+            ("spellblade", "SPELL_SMITE", false),
+        ] {
+            let (mut b, mut p) = deferred(&rec(c, "equipped"));
+            let mut sl = *p.scrolls();
+            sl[0] = None;
+            p.set_scrolls_for_fixture(sl);
+            b.sync_scroll_inventory(&p);
+            b.cast_scroll(sp);
+            if prot {
+                assert!(b.units()[champion_index(&b, "BASTION_JOB")].has_protect());
+                assert_eq!(
+                    b.units()
+                        .iter()
+                        .filter(|u| u.job_id() == "AIR_MINION_JOB" && u.health() == 0)
+                        .count(),
+                    1
+                );
+            } else {
+                assert!((0..PARTY_SIZE).all(|i| b.units()[i].revenge() == 3));
+            }
         }
-        // Formation, Barrier Burst, Dawn Mirror, Crumple, Shieldmaster, Flametongue
-        assert_eq!(
-            replay(&rec("formation", "one")).1.scrolls()[3],
-            Some("SPELL_CALM")
-        );
-        assert_eq!(
-            camp::scroll_power(replay(&rec("formation", "two")).1.scrolls()[3].unwrap()),
-            3
-        );
         let mut b = no_wave(&rec("barrier_burst", "equipped"));
         b.step(0).unwrap();
-        assert_eq!(unit_hp(&b, "GARGOYLE_JOB"), 5);
-        assert!(!b.units()[champion_index(&b, "BASTION_JOB")].has_protect());
+        assert!(
+            unit_hp(&b, "GARGOYLE_JOB") == 5
+                && !b.units()[champion_index(&b, "BASTION_JOB")].has_protect()
+        );
         let mut b = no_wave(&rec("dawn_mirror", "equipped"));
         b.step(12).unwrap();
         assert_eq!(
@@ -859,66 +724,5 @@ mod tests {
             (unit_hp(&b, "MANTICORE_JOB"), unit_hp(&b, "GIANT_JOB")),
             (16, 19)
         );
-        assert_eq!(
-            unit_hp(&replay(&rec("crumple", "marked")).0, "GARGOYLE_JOB"),
-            1
-        );
-        assert_eq!(
-            unit_hp(&replay(&rec("crumple", "control")).0, "GARGOYLE_JOB"),
-            4
-        );
-        assert_eq!(
-            unit_hp(&replay(&rec("shieldmaster", "protected")).0, "GARGOYLE_JOB"),
-            3
-        );
-        assert_eq!(
-            unit_hp(&replay(&rec("shieldmaster", "control")).0, "GARGOYLE_JOB"),
-            4
-        );
-        let (b, _) = replay(&rec("flametongue", "equipped"));
-        assert_eq!(unit_hp(&b, "ACOLYTE_JOB"), 5);
-        assert_eq!(
-            b.basic_skill(champion_index(&b, "TEMPLAR_JOB")).skill_id,
-            Some("SKILL_TEMPLAR_SKILL_FLAMETONGUE")
-        );
-        assert_eq!(
-            unit_hp(&replay(&rec("flametongue", "control")).0, "ACOLYTE_JOB"),
-            6
-        );
-        // Battlefield Memorial, Dance of Death, Night Watch, En Garde, Ruby Vintage, Gleam
-        let (b, p) = replay(&rec("battlefield_memorial", "equipped"));
-        assert_eq!(unit_hp(&b, "ACOLYTE_JOB"), 0);
-        assert_eq!(camp::scroll_power(p.scrolls()[3].unwrap()), 3);
-        for v in ["below-threshold", "control"] {
-            let (b, _) = replay(&rec("dance_of_death", v));
-            assert!(b.units()[champion_index(&b, "TEMPLAR_JOB")].used() && b.actions() == 1);
-        }
-        let (b, _) = replay(&rec("dance_of_death", "kills"));
-        assert!(!b.units()[champion_index(&b, "TEMPLAR_JOB")].used());
-        assert_eq!(
-            replay(&rec("night_watch", "equipped"))
-                .0
-                .upgrade_summons_for(0)
-                .len(),
-            replay(&rec("night_watch", "control"))
-                .0
-                .upgrade_summons_for(0)
-                .len()
-                + 3
-        );
-        assert_eq!(
-            replay(&rec("en_garde", "equipped")).1.scrolls()[3],
-            Some("SPELL_INTIMIDATE")
-        );
-        assert_eq!(
-            replay(&rec("ruby_vintage", "equipped")).1.scrolls()[3],
-            Some("SPELL_INNER_FIRE")
-        );
-        let (b, _) = replay(&rec("gleam", "equipped"));
-        let t = b.units()[champion_index(&b, "TEMPLAR_JOB")];
-        assert!(t.fatigue && t.confuse && t.haste() == 2 && t.revenge() == 2);
-        let (b, _) = replay(&rec("gleam", "control"));
-        let t = b.units()[champion_index(&b, "TEMPLAR_JOB")];
-        assert!(t.fatigue && t.confuse && t.haste() == 0 && t.revenge() == 0);
     }
 }

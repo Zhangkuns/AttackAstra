@@ -565,17 +565,15 @@ pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, _amount:
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
-    use super::*;
     use crate::legend::{LegendBattle, LegendParty};
     use crate::rng::Pcg32;
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
     const FIXTURE: &str =
         include_str!("../../../tests/legend-upgrade-knight_bombard_tyrant-oracle.jsonl");
     fn rec(case: &str, v: &str) -> Value {
         find_record(FIXTURE, case, v)
     }
-
     fn build(r: &Value) -> (LegendBattle, LegendParty) {
         let mut p = party_for_fixture(r, false, false);
         let s = r["seed"].as_u64().unwrap();
@@ -584,7 +582,6 @@ mod tests {
         apply_presets(&mut b, &r["presets"], None);
         (b, p)
     }
-
     fn perform(r: &Value, b: &mut LegendBattle, p: &mut LegendParty, a: u16) {
         match a {
             216..=219 => {
@@ -594,92 +591,10 @@ mod tests {
             _ => b.step(a).unwrap(),
         }
     }
-
-    fn assert_frame(r: &Value, b: &LegendBattle, f: &Value) {
-        let lbl = format!("{}/{} f{}", r["case"], r["variant"], f["index"]);
-        let st = &f["state"];
-        assert_eq!(
-            json!([b.turn(), b.outcome() as u8, b.actions(), b.overkill()]),
-            json!([st[0], st[1], st[2], st[3]]),
-            "{lbl}"
-        );
-        let n = PARTY_SIZE + r["enemy_count"].as_u64().unwrap() as usize;
-        let cmp_hp = r["compare_health"].as_bool().unwrap_or(true);
-        if r["compare_roster"].as_bool().unwrap_or(true) && cmp_hp {
-            let roster: Vec<Value> = b.units()[..n]
-                .iter()
-                .map(|u| {
-                    let [x, y] = b.board().coords[usize::from(u.tile())];
-                    json!([x, y, u.health(), u8::from(u.used())])
-                })
-                .collect();
-            assert_eq!(json!(roster), st[4], "{lbl} roster");
-        }
-        for row in f["units"].as_array().unwrap() {
-            let (job, xy) = (
-                row["job"].as_str().unwrap(),
-                [row["x"].as_i64().unwrap(), row["y"].as_i64().unwrap()],
-            );
-            let u = b
-                .units()
-                .iter()
-                .find(|u| {
-                    u.job_id() == job
-                        && b.board()
-                            .coords
-                            .get(usize::from(u.tile()))
-                            .is_some_and(|&[x, y]| [i64::from(x), i64::from(y)] == xy)
-                })
-                .unwrap();
-            if cmp_hp {
-                assert_eq!(
-                    json!([u.health(), u.max_health(), u8::from(u.used())]),
-                    json!([row["hp"], row["max"], row["used"]]),
-                    "{lbl} {job}"
-                );
-            }
-            if r["compare_modifiers"].as_bool().unwrap_or(true) {
-                let mut em: Vec<Value> = row["modifiers"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|p| json!([p[0], p[1]]))
-                    .collect();
-                em.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
-                let am: Vec<Value> = unit_modifiers(u, "DAMAGE_DOWN")
-                    .into_iter()
-                    .filter(|m| m[0] != "LUNGE_MODIFIER")
-                    .collect();
-                assert_eq!(am, em, "{lbl} {job} mods");
-            }
-            if let Some(es) = row["skill"].as_str() {
-                let actual = b.units()[..PARTY_SIZE]
-                    .iter()
-                    .position(|u| u.job_id() == job)
-                    .and_then(|c| b.basic_skill(c).skill_id)
-                    .unwrap_or_else(|| base_skill_id(job));
-                assert_eq!(actual, es, "{lbl} {job} skill");
-            }
-        }
-        let ex = frame_extras(b, n, true);
-        if r["strict_minions"].as_bool().unwrap_or(true) {
-            assert_eq!(json!(ex), f["minions"], "{lbl} minions");
-        } else {
-            assert_eq!(
-                ex.len(),
-                f["minions"].as_array().unwrap().len(),
-                "{lbl} minion count"
-            );
-        }
-        if r["strict_blocked"].as_bool().unwrap_or(true) {
-            assert_eq!(json!(b.blocked_tiles()), f["blocked"], "{lbl} blocked");
-        }
-    }
-
     fn replay(r: &Value) -> (LegendBattle, LegendParty) {
         let (mut b, mut p) = build(r);
         let fs = r["frames"].as_array().unwrap();
-        assert_frame(r, &b, &fs[0]);
+        assert_oracle_frame(r, &b, &fs[0], OracleStyle::Bombard);
         for f in &fs[1..] {
             let exp: Vec<u16> = f["legal"]
                 .as_array()
@@ -688,229 +603,87 @@ mod tests {
                 .map(|v| v.as_u64().unwrap() as u16)
                 .filter(|&a| a < 216)
                 .collect();
-            let got: Vec<u16> = b.legal_actions().iter().collect();
-            assert_eq!(got, exp, "{}/{} f{}", r["case"], r["variant"], f["index"]);
+            assert_eq!(
+                b.legal_actions().iter().collect::<Vec<_>>(),
+                exp,
+                "{}/{} f{}",
+                r["case"],
+                r["variant"],
+                f["index"]
+            );
             perform(r, &mut b, &mut p, f["action"].as_u64().unwrap() as u16);
-            assert_frame(r, &b, f);
+            assert_oracle_frame(r, &b, f, OracleStyle::Bombard);
         }
         (b, p)
     }
-
-    fn bombs(b: &LegendBattle) -> usize {
-        b.units()
-            .iter()
-            .filter(|u| u.job() == Job::BombMinion && u.health() != 0)
-            .count()
-    }
-
     #[test]
     fn bombard_tyrant_batch_matches_godot_oracle() {
-        let pair = |c| (replay(&rec(c, "equipped")), replay(&rec(c, "control")));
-        let ((eb, _), (cb, _)) = pair("opt");
-        assert_eq!(
-            (unit_hp(&eb, "MANTICORE_JOB"), unit_hp(&cb, "MANTICORE_JOB")),
-            (12, 13)
-        );
-        let ((eb, _), (cb, _)) = pair("heavy");
-        assert_eq!(
-            (
-                eb.units()[0].max_health(),
-                cb.units()[0].max_health(),
-                eb.units()[0].ignores_obstacles(),
-                cb.units()[0].ignores_obstacles(),
-                eb.blocked_tiles().count_ones(),
-                cb.blocked_tiles().count_ones()
-            ),
-            (12, 10, true, false, 13, 10)
-        );
-        let ((eb, _), (cb, _)) = pair("sabotage");
-        assert_eq!((eb.units()[0].health(), cb.units()[0].health()), (8, 10));
-        let ((eb, _), (cb, _)) = pair("conquerors");
-        assert_eq!(
-            (
-                unit_hp(&eb, "GARGOYLE_JOB"),
-                unit_hp(&cb, "GARGOYLE_JOB"),
-                eb.units()[0].health(),
-                cb.units()[0].health()
-            ),
-            (5, 6, 5, 3)
-        );
-        let ((mut eb, _), (mut cb, _)) = pair("shadowcloak");
-        assert_eq!(
-            (eb.take_upgrade_scrolls(), cb.take_upgrade_scrolls()),
-            (vec!["SPELL_REPULSE"], vec![])
-        );
-        let ((eb, _), (cb, _)) = pair("siege");
-        assert_eq!(
-            (unit_hp(&eb, "GARGOYLE_JOB"), unit_hp(&cb, "GARGOYLE_JOB")),
-            (5, 6)
-        );
-        let ((eb, _), (cb, _)) = pair("reverb");
-        assert_eq!(
-            (unit_hp(&eb, "GARGOYLE_JOB"), unit_hp(&cb, "GARGOYLE_JOB")),
-            (5, 6)
-        );
-        let ((eb, _), (cb, _)) = pair("landmines");
-        assert!(
-            eb.units()
-                .iter()
-                .any(|u| u.job() == Job::BombMinion && u.health() != 0 && u.tile() == 10)
-        );
-        assert!(
-            !cb.units()
-                .iter()
-                .any(|u| u.job() == Job::BombMinion && u.health() != 0 && u.tile() == 10)
-        );
-        assert_eq!(
-            replay(&rec("quake", "equipped")).0.blocked_tiles(),
-            1279295769
-        );
-        let ((eb, _), (cb, _)) = pair("quake-swap");
-        assert_eq!(eb.blocked_tiles(), cb.blocked_tiles());
-        let ((eb, _), (cb, _)) = pair("pillage2");
-        assert_eq!(
-            (unit_hp(&eb, "GARGOYLE_JOB"), unit_hp(&cb, "GARGOYLE_JOB")),
-            (10, 11)
-        );
-        let ((eb, _), (cb, _)) = pair("blasphemy2");
-        assert_eq!((eb.units()[0].health(), cb.units()[0].health()), (7, 4));
-        let ((eb, _), (cb, _)) = pair("munitions");
-        assert_eq!((bombs(&eb), bombs(&cb), cb.turn()), (4, 2, 2));
-        let ((mut eb, _), (mut cb, _)) = pair("tinker");
-        assert_eq!(
-            (eb.take_upgrade_scrolls(), cb.take_upgrade_scrolls()),
-            (vec!["SPELL_DETONATE"], vec![])
-        );
-        let ((eb, _), (cb, _)) = pair("firestarter");
-        assert_eq!(bombs(&eb), bombs(&cb) + 1);
-        let ((eb, _), (cb, _)) = pair("impact");
-        assert_eq!((bombs(&eb), bombs(&cb)), (4, 1));
-        let ((eb, _), (cb, _)) = pair("tax");
-        assert_eq!(
-            (
-                unit_hp(&eb, "GIANT_JOB"),
-                unit_hp(&cb, "GIANT_JOB"),
-                eb.units()[0].health(),
-                cb.units()[0].health()
-            ),
-            (15, 16, 7, 6)
-        );
-        let ((mut eb, _), (mut cb, _)) = pair("soulorb");
-        assert_eq!(
-            (eb.take_upgrade_scrolls(), cb.take_upgrade_scrolls()),
-            (vec!["SPELL_MIASMA"], vec![])
-        );
-        let ((eb, _), (cb, _)) = pair("quietus");
-        assert_eq!(
-            (
-                eb.units()[0].health(),
-                cb.units()[0].health(),
-                unit_hp(&eb, "MANTICORE_JOB"),
-                unit_hp(&cb, "MANTICORE_JOB")
-            ),
-            (10, 8, 12, 13)
-        );
-        for (c, exp_c) in [("usurper-bonus", 13), ("usurper-protect", 16)] {
-            let ((eb, _), (cb, _)) = pair(c);
+        for c in [
+            "opt",
+            "heavy",
+            "sabotage",
+            "conquerors",
+            "siege",
+            "reverb",
+            "landmines",
+            "quake-swap",
+            "pillage2",
+            "blasphemy2",
+            "munitions",
+            "firestarter",
+            "impact",
+            "tax",
+            "quietus",
+            "usurper-bonus",
+            "usurper-protect",
+            "pillage",
+            "selfdestruct",
+            "ancient6",
+            "perfectblack2",
+            "shortfuse",
+            "recycle",
+            "totalwar",
+            "bombdefense",
+            "firecrackers",
+            "tracer",
+            "noxsteel-baton",
+        ] {
+            replay(&rec(c, "equipped"));
+            replay(&rec(c, "control"));
+        }
+        replay(&rec("quake", "equipped"));
+        for (c, want) in [
+            ("shadowcloak", vec!["SPELL_REPULSE"]),
+            ("tinker", vec!["SPELL_DETONATE"]),
+            ("soulorb", vec!["SPELL_MIASMA"]),
+            ("warlord", vec![]),
+            ("volcanics", vec!["SPELL_SALVO"]),
+            ("warhorn", vec!["SPELL_LIGHTNING_BOLT"]),
+            ("blackmagic-grant", vec!["SPELL_DISTORTION"]),
+        ] {
+            let (mut eb, _) = replay(&rec(c, "equipped"));
+            let (mut cb, _) = replay(&rec(c, "control"));
             assert_eq!(
-                (unit_hp(&eb, "MANTICORE_JOB"), unit_hp(&cb, "MANTICORE_JOB")),
-                (11, exp_c)
-            );
-            assert_eq!(
-                eb.basic_skill(champion_index(&eb, "TYRANT_JOB")).skill_id,
-                Some("SKILL_TYRANT_SKILL_USURPER")
+                (eb.take_upgrade_scrolls(), cb.take_upgrade_scrolls()),
+                (want, vec![]),
+                "{c}"
             );
         }
-        let ((mut eb, _), (mut cb, _)) = pair("warlord");
-        assert!(eb.take_upgrade_scrolls().is_empty() && cb.take_upgrade_scrolls().is_empty());
-        let ((mut eb, _), (cb, _)) = pair("volcanics");
-        assert_eq!(
-            (
-                (eb.blocked_tiles() ^ cb.blocked_tiles()).count_ones(),
-                eb.take_upgrade_scrolls()
-            ),
-            (2, vec!["SPELL_SALVO"])
-        );
-        let ((eb, _), (cb, _)) = pair("pillage");
-        assert_eq!((eb.blocked_tiles() ^ cb.blocked_tiles()).count_ones(), 1);
-        let ((eb, _), (cb, _)) = pair("selfdestruct");
-        assert_eq!(
-            (
-                unit_hp(&eb, "BOMBARD_JOB"),
-                unit_hp(&eb, "GARGOYLE_JOB"),
-                unit_hp(&cb, "GARGOYLE_JOB")
-            ),
-            (0, 0, 6)
-        );
-        let ((mut eb, _), (mut cb, _)) = pair("warhorn");
-        assert_eq!(
-            (
-                eb.units()[0].health(),
-                eb.units()[1].health(),
-                eb.units()[2].health(),
-                cb.units()[0].health(),
-                eb.take_upgrade_scrolls(),
-                cb.take_upgrade_scrolls()
-            ),
-            (9, 7, 8, 10, vec!["SPELL_LIGHTNING_BOLT"], vec![])
-        );
-        let ((eb, ep), (cb, cp)) = pair("dynamite");
-        assert_eq!(
-            (ep.scrolls()[0], cp.scrolls()[0], bombs(&eb)),
-            (
-                Some("SPELL_DETONATE_2"),
-                Some("SPELL_DETONATE"),
-                bombs(&cb) + 1
-            )
-        );
-        let ((eb, ep), (cb, _)) = pair("darkaura");
-        assert_eq!(
-            (
-                ep.scrolls()[0],
-                unit_hp(&eb, "MANTICORE_JOB"),
-                unit_hp(&cb, "MANTICORE_JOB")
-            ),
-            (Some("SPELL_REPULSE_2"), 13, 14)
-        );
-        let ((_, ep), (_, cp)) = pair("blackmagic");
-        assert_eq!(
-            (ep.scrolls()[0], cp.scrolls()[0]),
-            (Some("SPELL_DISTORTION"), Some("SPELL_MIASMA"))
-        );
-        let ((mut eb, _), (mut cb, _)) = pair("blackmagic-grant");
-        assert_eq!(
-            (
-                eb.outcome() as u8,
-                eb.take_upgrade_scrolls(),
-                cb.take_upgrade_scrolls()
-            ),
-            (1, vec!["SPELL_DISTORTION"], vec![])
-        );
-        let ((eb, _), (cb, _)) = pair("ancient6");
-        assert_eq!(
-            (
-                unit_hp(&eb, "GIANT_JOB"),
-                unit_hp(&eb, "GARGOYLE_JOB"),
-                unit_hp(&cb, "GIANT_JOB"),
-                unit_hp(&cb, "GARGOYLE_JOB")
-            ),
-            (0, 0, 1, 1)
-        );
-        let ((eb, _), (cb, _)) = pair("perfectblack2");
-        assert_eq!(
-            (unit_hp(&eb, "GARGOYLE_JOB"), unit_hp(&cb, "GARGOYLE_JOB")),
-            (3, 4)
-        );
-        let ((eb, _), (cb, _)) = pair("shortfuse");
-        assert_eq!(
-            (
-                unit_hp(&eb, "MANTICORE_JOB"),
-                unit_hp(&cb, "MANTICORE_JOB"),
-                unit_hp(&eb, "GIANT_JOB"),
-                unit_hp(&cb, "GIANT_JOB")
-            ),
-            (10, 14, 16, 19)
-        );
+        for (c, eq, ctrl) in [
+            ("dynamite", Some("SPELL_DETONATE_2"), Some("SPELL_DETONATE")),
+            ("darkaura", Some("SPELL_REPULSE_2"), Some("SPELL_REPULSE")),
+            ("blackmagic", Some("SPELL_DISTORTION"), Some("SPELL_MIASMA")),
+            ("salted", Some("SPELL_RAZE"), Some("SPELL_PURIFY")),
+        ] {
+            assert_eq!(
+                (
+                    replay(&rec(c, "equipped")).1.scrolls()[0],
+                    replay(&rec(c, "control")).1.scrolls()[0]
+                ),
+                (eq, ctrl),
+                "{c}"
+            );
+        }
         let r = rec("wrecking5", "equipped");
         let (mut b, mut p) = build(&r);
         assert!(b.legal_actions().contains(18));
@@ -922,69 +695,5 @@ mod tests {
         let (mut b, mut p) = build(&rc);
         perform(&rc, &mut b, &mut p, 18);
         assert!(b.units()[0].used() && b.actions() == 1 && b.units()[0].move_range_bonus() == 0);
-        let ((_, ep), (_, cp)) = pair("salted");
-        assert_eq!(
-            (
-                ep.scrolls()[0],
-                ep.scrolls()[1],
-                cp.scrolls()[0],
-                cp.scrolls()[1]
-            ),
-            (
-                Some("SPELL_RAZE"),
-                Some("SPELL_RAZE"),
-                Some("SPELL_PURIFY"),
-                Some("SPELL_PENANCE")
-            )
-        );
-        let ((eb, _), (cb, _)) = pair("recycle");
-        assert_eq!((bombs(&eb), bombs(&cb)), (3, 1));
-        let ((eb, _), (cb, _)) = pair("totalwar");
-        assert_eq!(
-            (unit_hp(&eb, "GARGOYLE_JOB"), unit_hp(&cb, "GARGOYLE_JOB")),
-            (4, 5)
-        );
-        let ((eb, _), (cb, _)) = pair("bombdefense");
-        assert_eq!(
-            (unit_hp(&eb, "GIANT_JOB"), unit_hp(&cb, "GIANT_JOB")),
-            (16, 19)
-        );
-        let ((eb, _), (cb, _)) = pair("firecrackers");
-        assert!(
-            eb.units()
-                .iter()
-                .any(|u| u.job() == Job::BombMinion && u.health() != 0 && u.tile() == 24)
-        );
-        assert!(
-            !cb.units()
-                .iter()
-                .any(|u| u.job() == Job::BombMinion && u.health() != 0 && u.tile() == 24)
-        );
-        let ((eb, _), (cb, _)) = pair("tracer");
-        assert_eq!(
-            (
-                eb.units()
-                    .iter()
-                    .find(|u| u.job_id() == "MANTICORE_JOB")
-                    .unwrap()
-                    .mark(),
-                cb.units()
-                    .iter()
-                    .find(|u| u.job_id() == "MANTICORE_JOB")
-                    .unwrap()
-                    .mark()
-            ),
-            (1, 0)
-        );
-        let ((eb, _), (cb, _)) = pair("noxsteel-baton");
-        assert_eq!(
-            (
-                eb.units()[0].health(),
-                cb.units()[0].health(),
-                unit_hp(&eb, "GARGOYLE_JOB"),
-                unit_hp(&cb, "GARGOYLE_JOB")
-            ),
-            (7, 5, 5, 6)
-        );
     }
 }

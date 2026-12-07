@@ -604,7 +604,7 @@ pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
         Some("NIMBUS") => {
             let Some(slot) = ctx
                 .battle
-                .upgrade_set()
+                .upgrades
                 .entries()
                 .iter()
                 .position(|e| usize::from(e.owner) == ctx.actor && e.id() == "NIMBUS")
@@ -613,7 +613,7 @@ pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
             };
             let scrolls = ctx
                 .battle
-                .upgrade_memory()
+                .upgrade_memory
                 .get(slot)
                 .map_or(0, |m| m.scratch.max(0));
             let delta = 2 * (scrolls - 1);
@@ -642,6 +642,7 @@ mod tests {
         include_str!("../../../tests/legend-upgrade-mage_oracle_sorcerer-oracle.jsonl");
     const SORC: [&str; 3] = ["TEMPLAR_JOB", "SORCERER_JOB", "GLADIATOR_JOB"];
     const ORACLE: [&str; 3] = ["TEMPLAR_JOB", "ORACLE_JOB", "GLADIATOR_JOB"];
+    const SPEAR: SkillKind = SkillKind::Summon("SKILL_HEAVENS_SPEAR");
 
     fn obs(id: &str) -> Value {
         FIXTURE
@@ -656,56 +657,22 @@ mod tests {
         upg: Option<(&'static str, &'static str)>,
         start: bool,
     ) -> (LegendBattle, LegendParty) {
-        let setup = LegendSetup::from_seed(42).encounter(0, 0).unwrap();
         let mut p = LegendParty::new(42, roster, 0, false).unwrap();
         p.clear_summons_for_fixture();
         if let Some((o, id)) = upg {
             p.equip_for_fixture(o, id);
         }
-        let mut b =
-            LegendBattle::from_party_deferred(setup, Pcg32::new(42), Pcg32::new(42), &mut p)
-                .unwrap();
+        let mut b = LegendBattle::from_party_deferred(
+            LegendSetup::from_seed(42).encounter(0, 0).unwrap(),
+            Pcg32::new(42),
+            Pcg32::new(42),
+            &mut p,
+        )
+        .unwrap();
         if start {
             b.start_turn_for_fixture();
         }
         (b, p)
-    }
-    fn cast(spell: &'static str, power: u16, deaths: u16, damaged: Vec<usize>) -> UpgradeEvent {
-        UpgradeEvent::SpellCast {
-            spell,
-            power,
-            dealt_damage: true,
-            deaths,
-            damaged,
-            astral_hits: deaths,
-            empty_scroll_slot: true,
-        }
-    }
-    fn sk(
-        actor: usize,
-        skill: SkillKind,
-        ad: u16,
-        dmg: Vec<usize>,
-        mv: Vec<usize>,
-        pl: u8,
-        dd: bool,
-    ) -> UpgradeEvent {
-        UpgradeEvent::SkillExecution {
-            actor,
-            skill,
-            from_tile: 0,
-            destination: 0,
-            path_len: pl,
-            dealt_damage: dd,
-            deaths: ad,
-            dead_units: vec![],
-            moved: mv,
-            damaged: dmg,
-            astral_deaths: ad,
-            minion_deaths: 0,
-            friendly_fire: vec![],
-            destroyed_obstacles: 0,
-        }
     }
     fn e_hp(b: &LegendBattle) -> Vec<u16> {
         b.units()[PARTY_SIZE..].iter().map(|u| u.health).collect()
@@ -723,7 +690,6 @@ mod tests {
             );
         }
         assert!(seen.len() >= 20);
-        // Absorb Elements
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "ABSORB_ELEMENTS")), false);
         assert!(b.dispatch_upgrade_event(UpgradeEvent::UnitExecution { unit: PARTY_SIZE }));
         assert_eq!(
@@ -732,52 +698,35 @@ mod tests {
         );
         b.units_mut()[PARTY_SIZE].health = 0;
         assert!(!b.dispatch_upgrade_event(UpgradeEvent::UnitExecution { unit: PARTY_SIZE }));
-        // Atmos
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "ATMOS")), true);
         b.units_mut()[PARTY_SIZE + 2].health = 0;
         let bef = e_hp(&b);
-        assert!(b.dispatch_upgrade_event(cast("SPELL_BARRAGE", 3, 0, vec![])));
-        let aft = e_hp(&b);
+        assert!(b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", 3, 0, vec![])));
         assert_eq!(
-            bef.iter().zip(&aft).filter(|(a, b)| a > b).count() as u64,
+            bef.iter().zip(e_hp(&b)).filter(|&(a, b)| *a > b).count() as u64,
             obs("ATMOS")["hits"].as_u64().unwrap()
         );
-        // Aurora & Avalanche & Blizzard & Chain Lightning & Confluence
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "AURORA")), false);
         let d = obs("AURORA")["astral_deaths"].as_u64().unwrap() as u16;
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            d,
-            vec![],
-            vec![],
-            0,
-            true
-        )));
+        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], d, 0, true, 0)));
         assert_eq!(
             b.take_upgrade_scrolls(),
             vec![obs("AURORA")["spell"].as_str().unwrap(); usize::from(d)]
         );
-        assert!(!b.dispatch_upgrade_event(sk(
+        let bs = b.basic_skill(1);
+        assert!(!b.dispatch_upgrade_event(sk_evt(
             1,
-            SkillKind::Basic(b.basic_skill(1)),
-            1,
+            SkillKind::Basic(bs),
             vec![],
             vec![],
+            1,
             0,
-            true
+            true,
+            0
         )));
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "AVALANCHE")), false);
         let bb = b.blocked_tiles().count_ones();
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            0,
-            vec![],
-            vec![],
-            0,
-            false
-        )));
+        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, false, 0)));
         assert_eq!(
             (b.blocked_tiles().count_ones() - bb) as u64,
             obs("AVALANCHE")["obstacles"].as_u64().unwrap()
@@ -793,7 +742,7 @@ mod tests {
         b.units_mut()[PARTY_SIZE].health = 5;
         b.units_mut()[PARTY_SIZE + 1].health = 5;
         b.units_mut()[PARTY_SIZE + 2].health = 0;
-        assert!(b.dispatch_upgrade_event(cast(
+        assert!(b.dispatch_upgrade_event(cast_evt(
             "SPELL_CHILL",
             1,
             obs("BLIZZARD")["iterations"].as_u64().unwrap() as u16,
@@ -809,14 +758,16 @@ mod tests {
             );
         }
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "CHAIN_LIGHTNING")), false);
-        assert!(b.dispatch_upgrade_event(sk(
+        let s0 = b.basic_skill(0);
+        assert!(b.dispatch_upgrade_event(sk_evt(
             0,
-            SkillKind::Basic(b.basic_skill(0)),
-            0,
-            vec![],
+            SkillKind::Basic(s0),
             vec![1, PARTY_SIZE + 2],
+            vec![],
             0,
-            true
+            0,
+            true,
+            0
         )));
         assert_eq!(
             b.units()[PARTY_SIZE + 2].health,
@@ -824,20 +775,29 @@ mod tests {
         );
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "CONFLUENCE")), false);
         let s = leak(obs("CONFLUENCE")["skill"].as_str().unwrap());
-        assert!(b.dispatch_upgrade_event(sk(0, SkillKind::Summon(s), 0, vec![], vec![], 0, false)));
+        assert!(b.dispatch_upgrade_event(sk_evt(
+            0,
+            SkillKind::Summon(s),
+            vec![],
+            vec![],
+            0,
+            0,
+            false,
+            0
+        )));
         assert!(
-            b.upgrade_summons_for(1).contains(&s)
-                && !b.dispatch_upgrade_event(sk(
+            b.summons.skill_ids(1).contains(&s)
+                && !b.dispatch_upgrade_event(sk_evt(
                     1,
                     SkillKind::Summon(s),
-                    0,
                     vec![],
                     vec![],
                     0,
-                    false
+                    0,
+                    false,
+                    0
                 ))
         );
-        // Counterspell, Doublecast, Espers Mark, Flicker
         for (upg, key) in [
             (Some(("SORCERER_JOB", "COUNTERSPELL")), "champion_damage"),
             (None, "control_champion_damage"),
@@ -847,18 +807,17 @@ mod tests {
             b.sync_scroll_inventory(&p);
             let bef: Vec<_> = b.units()[..3].iter().map(|u| u.health).collect();
             p.cast_battle_scroll(&mut b, 0);
-            let lost: Vec<_> = bef
-                .iter()
-                .zip(&b.units()[..3])
-                .map(|(x, u)| x - u.health)
-                .collect();
             let want = obs("COUNTERSPELL")[key].as_u64().unwrap() as u16;
-            assert!(lost.iter().all(|&d| d == want));
+            assert!(
+                bef.iter()
+                    .zip(&b.units()[..3])
+                    .all(|(x, u)| x - u.health == want)
+            );
         }
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "DOUBLECAST")), false);
         b.units_mut()[PARTY_SIZE + 2].health = 0;
         let bef = e_hp(&b);
-        assert!(b.dispatch_upgrade_event(cast(
+        assert!(b.dispatch_upgrade_event(cast_evt(
             "SPELL_CHILL",
             1,
             obs("DOUBLECAST")["recasts"].as_u64().unwrap() as u16,
@@ -868,18 +827,10 @@ mod tests {
             bef.iter().zip(e_hp(&b)).map(|(a, b)| a - b).sum::<u16>(),
             obs("DOUBLECAST")["damage"].as_u64().unwrap() as u16
         );
-        assert!(!b.dispatch_upgrade_event(cast("SPELL_BARRAGE", 2, 1, vec![])));
+        assert!(!b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", 2, 1, vec![])));
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "ESPERS_MARK")), false);
         let d = obs("ESPERS_MARK")["astral_deaths"].as_u64().unwrap() as u16;
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            d,
-            vec![],
-            vec![],
-            0,
-            true
-        )));
+        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], d, 0, true, 0)));
         assert_eq!(
             b.take_upgrade_scrolls()[0],
             obs("ESPERS_MARK")["spell"].as_str().unwrap()
@@ -895,32 +846,35 @@ mod tests {
                 obs("FLICKER")[key].as_u64().unwrap() as u16
             );
         }
-        // Icicles, Impale, Ley Line, Library Obelisk, Nimbus, Overwatch, Prophecy
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "ICICLES")), false);
         b.units_mut()[0].revenge = obs("ICICLES")["threshold"].as_u64().unwrap() as u16;
         b.units_mut()[0].used = true;
-        assert!(b.dispatch_upgrade_event(sk(
+        let s0 = b.basic_skill(0);
+        assert!(b.dispatch_upgrade_event(sk_evt(
             0,
-            SkillKind::Basic(b.basic_skill(0)),
-            0,
+            SkillKind::Basic(s0),
             vec![],
             vec![],
             0,
-            true
+            0,
+            true,
+            0
         )));
         assert!(b.units()[0].fatigue && b.units()[0].revenge == 0 && !b.units()[0].used);
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "IMPALE")), true);
         b.units_mut()[PARTY_SIZE + 3].health = 1;
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            0,
-            vec![PARTY_SIZE + 3],
-            vec![],
-            0,
-            true
-        )));
-        assert_eq!(b.units()[PARTY_SIZE + 3].health, 0);
+        assert!(
+            b.dispatch_upgrade_event(sk_evt(
+                1,
+                SPEAR,
+                vec![],
+                vec![PARTY_SIZE + 3],
+                0,
+                0,
+                true,
+                0
+            )) && b.units()[PARTY_SIZE + 3].health == 0
+        );
         let (b, _) = new_b(SORC, Some(("SORCERER_JOB", "LEY_LINE")), true);
         assert_eq!(
             json!(b.board().coords[usize::from(b.units()[1].tile)]),
@@ -929,12 +883,11 @@ mod tests {
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "LIBRARY_OBELISK")), false);
         let pw = obs("LIBRARY_OBELISK")["power"].as_u64().unwrap() as u16;
         assert!(
-            b.dispatch_upgrade_event(cast("SPELL_BARRAGE", pw, 0, vec![]))
-                && !b.dispatch_upgrade_event(cast("SPELL_BARRAGE", pw, 0, vec![]))
+            b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", pw, 0, vec![]))
+                && !b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", pw, 0, vec![]))
         );
         b.start_turn_for_fixture();
-        assert!(b.dispatch_upgrade_event(cast("SPELL_BARRAGE", pw, 0, vec![])));
-        // Nimbus & Prophecy basic damage
+        assert!(b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", pw, 0, vec![])));
         let run_basic = |b: &mut LegendBattle, job, init: u16| {
             let s = b.basic_skill(1);
             let mut dmg = [0u16; TILE_COUNT];
@@ -961,22 +914,24 @@ mod tests {
             obs("NIMBUS")["base_damage"].as_u64().unwrap() as u16
         );
         for _ in 0..obs("NIMBUS")["scrolls"].as_u64().unwrap() {
-            b.dispatch_upgrade_event(cast("SPELL_BARRAGE", 3, 0, vec![]));
+            b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", 3, 0, vec![]));
         }
         assert_eq!(
             run_basic(&mut b, Job::Sorcerer, 4),
             obs("NIMBUS")["damage"].as_u64().unwrap() as u16
         );
-        let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "PROPHECY")), true);
         assert_eq!(
-            run_basic(&mut b, Job::Oracle, 6),
+            run_basic(
+                &mut new_b(ORACLE, Some(("ORACLE_JOB", "PROPHECY")), true).0,
+                Job::Oracle,
+                6
+            ),
             obs("PROPHECY")["damage"].as_u64().unwrap() as u16
         );
         assert_eq!(
             run_basic(&mut new_b(ORACLE, None, true).0, Job::Oracle, 6),
             obs("PROPHECY")["control_damage"].as_u64().unwrap() as u16
         );
-        // Overwatch, Recall, Sandstorm, Singing Bowl, Static Discharge, Thaw, Celestial Beacon, Ice Witch, Float, Consultation, Astronomy, Dreamcatcher, Forgotten Cipher, Timeless Totem, Schism, Power Surge, Camp Scroll Merges
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "OVERWATCH")), false);
         let mk = obs("OVERWATCH")["mark"].as_u64().unwrap() as u16;
         b.units_mut()[PARTY_SIZE + 2].health = 1;
@@ -991,10 +946,10 @@ mod tests {
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "RECALL")), false);
         let sp = leak(obs("RECALL")["spell"].as_str().unwrap());
         assert!(
-            b.dispatch_upgrade_event(cast(sp, 1, 0, vec![]))
+            b.dispatch_upgrade_event(cast_evt(sp, 1, 0, vec![]))
                 && b.units()[1].fatigue
                 && b.take_upgrade_scrolls() == vec![sp]
-                && !b.dispatch_upgrade_event(cast(sp, 1, 0, vec![]))
+                && !b.dispatch_upgrade_event(cast_evt(sp, 1, 0, vec![]))
         );
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "SANDSTORM")), true);
         b.units_mut()[PARTY_SIZE + 2].health = 0;
@@ -1029,18 +984,10 @@ mod tests {
         );
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "SINGING_BOWL")), false);
         let lo = obs("SINGING_BOWL")["lowest_health"].as_u64().unwrap() as u16;
-        b.units_mut()[PARTY_SIZE].health = 10;
-        b.units_mut()[PARTY_SIZE + 1].health = 8;
-        b.units_mut()[PARTY_SIZE + 2].health = lo;
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            0,
-            vec![],
-            vec![],
-            0,
-            true
-        )));
+        for (o, hp) in [(0, 10), (1, 8), (2, lo)] {
+            b.units_mut()[PARTY_SIZE + o].health = hp;
+        }
+        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, true, 0)));
         assert_eq!(
             b.units()[PARTY_SIZE + 2].health,
             lo - obs("SINGING_BOWL")["damage"].as_u64().unwrap() as u16
@@ -1048,15 +995,7 @@ mod tests {
         b.units_mut()[PARTY_SIZE].health = 0;
         b.units_mut()[PARTY_SIZE + 1].health = 0;
         let prev = b.units()[PARTY_SIZE + 2].health;
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            0,
-            vec![],
-            vec![],
-            0,
-            true
-        )));
+        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, true, 0)));
         assert_eq!(
             prev - b.units()[PARTY_SIZE + 2].health,
             obs("SINGING_BOWL")["single_astral_damage"]
@@ -1103,76 +1042,72 @@ mod tests {
         b.units_mut()[0].tile = 11;
         b.units_mut()[0].health = 10;
         let s0 = b.basic_skill(0);
-        assert!(b.dispatch_upgrade_event(sk(0, SkillKind::Basic(s0), 0, vec![], vec![], 0, false)));
+        assert!(b.dispatch_upgrade_event(sk_evt(
+            0,
+            SkillKind::Basic(s0),
+            vec![],
+            vec![],
+            0,
+            0,
+            false,
+            0
+        )));
         assert_eq!(
             (b.units()[0].health, b.units()[0].used),
             (obs("ICE_WITCH")["health"].as_u64().unwrap() as u16, false)
         );
-        assert!(!b.dispatch_upgrade_event(sk(
+        assert!(!b.dispatch_upgrade_event(sk_evt(
             0,
             SkillKind::Basic(s0),
-            0,
             vec![],
             vec![],
             0,
-            false
+            0,
+            false,
+            0
         )));
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "FLOAT")), false);
-        let pl = obs("FLOAT")["path_len"].as_u64().unwrap() as u8;
-        b.dispatch_upgrade_event(sk(
+        let s1 = b.basic_skill(1);
+        b.dispatch_upgrade_event(sk_evt(
             1,
-            SkillKind::Basic(b.basic_skill(1)),
+            SkillKind::Basic(s1),
+            vec![],
+            vec![],
             0,
-            vec![],
-            vec![],
-            pl,
+            obs("FLOAT")["path_len"].as_u64().unwrap() as u8,
             false,
+            0,
         ));
         assert_eq!(b.take_random_scroll_requests(), vec![1]);
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "CONSULTATION")), false);
         b.units_mut()[PARTY_SIZE].health = 0;
         b.units_mut()[PARTY_SIZE + 1].health = 0;
         assert!(
-            b.dispatch_upgrade_event(cast(
+            b.dispatch_upgrade_event(cast_evt(
                 "SPELL_BARRAGE",
                 3,
                 2,
                 vec![PARTY_SIZE, PARTY_SIZE + 1]
             )) && b.take_upgrade_scrolls() == vec!["SPELL_FORESIGHT"]
         );
-        let setup = LegendSetup::from_seed(42).encounter(0, 0).unwrap();
         let mut p = LegendParty::new(42, ORACLE, 0, false).unwrap();
         p.clear_summons_for_fixture();
         p.add_summon_for_fixture(1, "SKILL_HEAVENS_SPEAR");
         p.equip_for_fixture("ORACLE_JOB", "ASTRONOMY");
-        let mut b =
-            LegendBattle::from_party_deferred(setup, Pcg32::new(42), Pcg32::new(42), &mut p)
-                .unwrap();
-        assert!(b.dispatch_upgrade_event(sk(
-            1,
-            SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-            0,
-            vec![],
-            vec![],
-            0,
-            false
-        )));
-        assert!(
-            b.upgrade_summons_for(1).len() == 1
-                && b.upgrade_summons_for(1)[0] != "SKILL_HEAVENS_SPEAR"
-        );
+        let mut b = LegendBattle::from_party_deferred(
+            LegendSetup::from_seed(42).encounter(0, 0).unwrap(),
+            Pcg32::new(42),
+            Pcg32::new(42),
+            &mut p,
+        )
+        .unwrap();
+        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, false, 0)));
+        let s = b.summons.skill_ids(1);
+        assert!(s.len() == 1 && s[0] != "SKILL_HEAVENS_SPEAR");
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "DREAMCATCHER")), false);
         assert!(
             b.units()[1].summons_repeatable()
-                && b.dispatch_upgrade_event(sk(
-                    1,
-                    SkillKind::Summon("SKILL_HEAVENS_SPEAR"),
-                    0,
-                    vec![],
-                    vec![],
-                    0,
-                    false
-                ))
+                && b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, false, 0))
         );
         for (upg, key) in [
             (None, "damage_control"),
@@ -1215,14 +1150,16 @@ mod tests {
         p.set_scrolls_for_fixture([None; 4]);
         b.sync_scroll_inventory(&p);
         let bef: u16 = e_hp(&b).iter().sum();
-        assert!(b.dispatch_upgrade_event(sk(
+        let s1 = b.basic_skill(1);
+        assert!(b.dispatch_upgrade_event(sk_evt(
             1,
-            SkillKind::Basic(b.basic_skill(1)),
-            0,
-            vec![],
+            SkillKind::Basic(s1),
             vec![3, 4, 5],
+            vec![],
             0,
-            false
+            0,
+            false,
+            0
         )));
         assert!(
             b.take_upgrade_scrolls().contains(&"SPELL_CHAOS_BOLT")
@@ -1230,15 +1167,17 @@ mod tests {
         );
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "POWER_SURGE")), false);
         b.units_mut()[1].used = true;
+        let s1 = b.basic_skill(1);
         assert!(
-            b.dispatch_upgrade_event(sk(
+            b.dispatch_upgrade_event(sk_evt(
                 1,
-                SkillKind::Basic(b.basic_skill(1)),
-                0,
-                (3..9).collect(),
+                SkillKind::Basic(s1),
                 vec![],
+                (3..9).collect(),
                 0,
-                false
+                0,
+                false,
+                0
             )) && !b.units()[1].used
         );
         for (roster, owner, upg, init, want) in [

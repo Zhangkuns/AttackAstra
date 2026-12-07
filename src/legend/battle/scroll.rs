@@ -381,7 +381,7 @@ impl LegendBattle {
         result
     }
 
-    pub(super) fn destroy_obstacles(&mut self, mask: u32) {
+    pub(in crate::legend) fn destroy_obstacles(&mut self, mask: u32) {
         if mask == 0 {
             return;
         }
@@ -450,7 +450,7 @@ impl LegendBattle {
         }
     }
 
-    pub(super) fn heal_living(&mut self, index: usize, mut amount: u16) -> u16 {
+    pub(in crate::legend) fn heal_living(&mut self, index: usize, mut amount: u16) -> u16 {
         if amount == 0 || self.units[index].health == 0 {
             return 0;
         }

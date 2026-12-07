@@ -47,49 +47,38 @@ const GLOBALS: [&str; 3] = ["FAIRY_JOB", "GARGOYLE_JOB", "OOZE_JOB"];
 type SpawnSlots = [Vec<[i16; 2]>; 3];
 type SpawnTileSlots = [Vec<u8>; 3];
 
-#[derive(Deserialize)]
-struct SpawnCandidates(u16, SpawnSlots);
-
 fn spawn_candidates(scenario: u16) -> &'static SpawnSlots {
     static CATALOG: OnceLock<[Option<SpawnSlots>; 64]> = OnceLock::new();
     let table = CATALOG.get_or_init(|| {
-        let entries: Vec<SpawnCandidates> =
+        let entries: Vec<(u16, SpawnSlots)> =
             serde_json::from_str(include_str!("../data/legend-campaign-spawns.json"))
-                .expect("valid embedded Legend spawn candidates");
-        let mut table: [Option<SpawnSlots>; 64] = std::array::from_fn(|_| None);
-        for entry in entries {
-            table[usize::from(entry.0)] = Some(entry.1);
+                .expect("valid Legend spawns");
+        let mut t: [Option<SpawnSlots>; 64] = std::array::from_fn(|_| None);
+        for (sc, slots) in entries {
+            t[usize::from(sc)] = Some(slots);
         }
-        table
+        t
     });
     table[usize::from(scenario)]
         .as_ref()
-        .expect("every Legend scenario has spawn candidates")
+        .expect("spawn candidates")
 }
 
 fn spawn_tile_candidates(scenario: u16) -> &'static SpawnTileSlots {
     static TILES: OnceLock<[Option<SpawnTileSlots>; 64]> = OnceLock::new();
     let table = TILES.get_or_init(|| {
         std::array::from_fn(|sc| {
-            let board = legend_board(sc as u16)?;
+            let b = legend_board(sc as u16)?;
             let slots = spawn_candidates(sc as u16);
             Some(std::array::from_fn(|s| {
                 slots[s]
                     .iter()
-                    .map(|&c| {
-                        board
-                            .coords
-                            .iter()
-                            .position(|p| p.map(i16::from) == c)
-                            .expect("spawn tile on board") as u8
-                    })
+                    .map(|&c| b.coords.iter().position(|p| p.map(i16::from) == c).unwrap() as u8)
                     .collect()
             }))
         })
     });
-    table[usize::from(scenario)]
-        .as_ref()
-        .expect("every Legend scenario has board tiles")
+    table[usize::from(scenario)].as_ref().expect("spawn tiles")
 }
 
 pub fn legend_board(scenario: u16) -> Option<&'static crate::Board> {
@@ -101,27 +90,26 @@ pub fn legend_board(scenario: u16) -> Option<&'static crate::Board> {
             #[serde(flatten)]
             board: crate::BoardData,
         }
-        static LATER_MAPS: OnceLock<Vec<(u16, crate::Board)>> = OnceLock::new();
-        let later = LATER_MAPS.get_or_init(|| {
+        static LATER: OnceLock<Vec<(u16, crate::Board)>> = OnceLock::new();
+        let later = LATER.get_or_init(|| {
             let data: Vec<MapData> =
-                serde_json::from_str(include_str!("../data/legend-later-maps.json"))
-                    .expect("valid embedded Legend maps");
+                serde_json::from_str(include_str!("../data/legend-later-maps.json")).unwrap();
             data.into_iter()
-                .map(|entry| (entry.index, crate::Board::from_legend_map(entry.board)))
+                .map(|e| (e.index, crate::Board::from_legend_map(e.board)))
                 .collect()
         });
-        let mut table = [None; 64];
-        for map in crate::squire_maps() {
-            if usize::from(map.original_index) < table.len() {
-                table[usize::from(map.original_index)] = Some(&map.board);
+        let mut t = [None; 64];
+        for m in crate::squire_maps() {
+            if usize::from(m.original_index) < t.len() {
+                t[usize::from(m.original_index)] = Some(&m.board);
             }
         }
-        for (index, board) in later {
-            if usize::from(*index) < table.len() {
-                table[usize::from(*index)] = Some(board);
+        for (idx, b) in later {
+            if usize::from(*idx) < t.len() {
+                t[usize::from(*idx)] = Some(b);
             }
         }
-        table
+        t
     });
     table.get(usize::from(scenario)).copied().flatten()
 }
@@ -139,7 +127,6 @@ pub struct LegendRegion {
     pub scenario_indices: [u16; 3],
 }
 
-/// The setup of a single encounter for the fixed Templar, Acolyte and Gladiator party.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LegendEncounter {
     pub region: usize,
@@ -147,20 +134,16 @@ pub struct LegendEncounter {
     pub biome_id: &'static str,
     pub scenario_index: u16,
     pub minions_per_turn: u8,
-    /// Job IDs in scenario spawn-slot order.
     pub spawn_jobs: Vec<&'static str>,
-    /// Starts in creation order.
     pub enemies: Vec<LegendEnemyStart>,
 }
 
-/// The deterministic inputs to a full Legend route.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LegendSetup {
     seed: u64,
     regions: [LegendRegion; 4],
     boss_indices: [u8; 3],
     common_enemy_ids: [&'static str; 6],
-    /// Enemy jobs in scenario spawn-slot order, before event ordering.
     first_enemy_ids: [&'static str; 3],
 }
 
@@ -175,169 +158,83 @@ pub(in crate::legend) struct InlineEncounter {
 }
 
 impl LegendSetup {
-    pub(in crate::legend) fn encounter_inline(
-        &self,
-        region: usize,
-        encounter: usize,
-    ) -> Option<InlineEncounter> {
-        let current = self.regions.get(region)?;
-        let scenario_index = *current.scenario_indices.get(encounter)?;
-        let regional: [_; 3] = std::array::from_fn(|i| {
-            let route = &self.regions[i];
-            REGIONAL
-                .iter()
-                .find(|entry| entry.0 == route.biome_id)
-                .unwrap()
-        });
-        let small = |i: usize| regional[i].1;
-        let large = |i: usize| regional[i].2;
-        let common = self.common_enemy_ids;
-        let (minions_per_turn, jobs): (u8, &[_]) = match (region, encounter) {
-            (0, 0) => (2, &self.first_enemy_ids),
-            (0, 1) => (2, &[small(0), common[5], common[1]]),
-            (0, 2) => (3, &[small(0), common[2], large(0)]),
-            (1, 0) => (2, &[small(1), common[3], common[0]]),
-            (1, 1) => (2, &[small(1), common[4], common[5]]),
-            (1, 2) => (3, &[large(1), small(1), common[4]]),
-            (2, 0) => (2, &[small(2), common[5], common[4]]),
-            (2, 1) => (2, &[large(2), common[1], small(2)]),
-            (2, 2) => (2, &[large(2), small(2), common[5]]),
-            (3, 0) => (0, &[small(0), small(1), small(2)]),
-            (3, 1) => (0, &[large(0), large(1), large(2)]),
-            (3, 2) => (
-                0,
-                match self.boss_indices[0] {
-                    0 => &["ANGEL_JOB", "DEVIL_JOB", "GOBLIN_JOB"],
-                    1 => &["LICH_JOB"],
-                    2 => &["CERBERUS_JOB"; 3],
-                    _ => unreachable!(),
-                },
-            ),
-            _ => unreachable!(),
-        };
-        let tile_candidates = spawn_tile_candidates(scenario_index);
-        let offset =
-            (self.seed as i64).wrapping_sub(999).unsigned_abs() + (3 * region + encounter) as u64;
-        let reg16 = region as u16;
-        let mut ranked = [(0u8, battle::Job::Goblin, 0u8, 0u16); 3];
-        let enemy_len = jobs.len();
-        for (slot, &job_id) in jobs.iter().enumerate() {
-            let (base, factor, rank) = enemy_stats(job_id);
-            let scaling = match factor {
-                1 => 1 + reg16 + u16::from(reg16 >= 1),
-                2 => 2 + 2 * reg16,
-                3 => 1 + 2 * reg16 + u16::from(reg16 >= 2),
-                _ => unreachable!(),
-            };
-            let tile =
-                tile_candidates[slot][(offset % tile_candidates[slot].len() as u64) as usize];
-            let job = battle::Job::enemy_for_id(job_id)?;
-            let mut pos = slot;
-            while pos > 0 && ranked[pos - 1].0 > rank {
-                ranked[pos] = ranked[pos - 1];
-                pos -= 1;
-            }
-            ranked[pos] = (rank, job, tile, base + scaling);
-        }
-        let enemies = std::array::from_fn(|i| (ranked[i].1, ranked[i].2, ranked[i].3));
-        Some(InlineEncounter {
-            encounter,
-            biome_id: current.biome_id,
-            scenario_index,
-            minions_per_turn,
-            enemies,
-            enemy_len,
-        })
-    }
-
     pub fn from_seed(seed: u64) -> Self {
         let mut world = Pcg32::new(seed);
         let mut biomes = REGIONAL;
-        let mut biome_len = biomes.len();
+        let mut len = biomes.len();
         let regional: [(&str, &str, &str); 3] = std::array::from_fn(|_| {
-            let index = world.bounded(biome_len as u32) as usize;
-            let picked = biomes[index];
-            biomes.copy_within(index + 1..biome_len, index);
-            biome_len -= 1;
+            let i = world.bounded(len as u32) as usize;
+            let picked = biomes[i];
+            biomes.copy_within(i + 1..len, i);
+            len -= 1;
             picked
         });
-        // Bosses are drawn before maps, including a draw for the last boss.
         let boss_indices = draw_modulo(&mut world, &[0, 1, 2]);
         let regions = std::array::from_fn(|i| LegendRegion {
             biome_id: regional.get(i).map_or("BOSS_BIOME", |b| b.0),
             scenario_indices: draw_modulo(&mut world, SCENARIO_POOLS[i]),
         });
-
-        // The original builds each pool from a separate copy of the initial
-        // world RNG; a zero-slot entry for score 1 consumes a draw in both.
-        let mut enemy_rng = Pcg32::new(seed);
-        enemy_rng.next();
-        let singles: [_; 4] = draw_modulo(&mut enemy_rng, &SINGLES);
-        let mut enemy_rng = Pcg32::new(seed);
-        enemy_rng.next();
-        let globals: [_; 2] = draw_modulo(&mut enemy_rng, &GLOBALS);
+        let mut e1 = Pcg32::new(seed);
+        e1.next();
+        let s: [_; 4] = draw_modulo(&mut e1, &SINGLES);
+        let mut e2 = Pcg32::new(seed);
+        e2.next();
+        let g: [_; 2] = draw_modulo(&mut e2, &GLOBALS);
         Self {
             seed,
             regions,
             boss_indices,
-            common_enemy_ids: [
-                singles[0], singles[1], singles[2], singles[3], globals[0], globals[1],
-            ],
-            first_enemy_ids: [regional[0].1, singles[0], globals[0]],
+            common_enemy_ids: [s[0], s[1], s[2], s[3], g[0], g[1]],
+            first_enemy_ids: [regional[0].1, s[0], g[0]],
         }
     }
 
     pub fn regions(&self) -> &[LegendRegion; 4] {
         &self.regions
     }
-
     pub fn boss_indices(&self) -> &[u8; 3] {
         &self.boss_indices
     }
-
     pub fn common_enemy_ids(&self) -> &[&'static str; 6] {
         &self.common_enemy_ids
     }
-
-    /// Enemy jobs in scenario spawn-slot order, before event ordering.
     pub fn first_enemy_ids(&self) -> &[&'static str; 3] {
         &self.first_enemy_ids
     }
-
-    /// First encounter using the fixed champion deployments from the oracle.
-    /// Returned in the order in which the game creates the enemies.
     pub fn first_enemy_starts(&self) -> [LegendEnemyStart; 3] {
         self.encounter(0, 0).unwrap().enemies.try_into().unwrap()
     }
 
-    /// Setup along the original linear route, using zero-based region and encounter indices.
-    pub fn encounter(&self, region: usize, encounter: usize) -> Option<LegendEncounter> {
-        let current = self.regions.get(region)?;
-        let scenario_index = *current.scenario_indices.get(encounter)?;
-        let regional: [_; 3] = std::array::from_fn(|i| {
-            let route = &self.regions[i];
+    fn encounter_jobs(
+        &self,
+        region: usize,
+        encounter: usize,
+    ) -> Option<(&'static str, u16, u8, [&'static str; 3], usize)> {
+        let cur = self.regions.get(region)?;
+        let sc = *cur.scenario_indices.get(encounter)?;
+        let reg: [_; 3] = std::array::from_fn(|i| {
             REGIONAL
                 .iter()
-                .find(|entry| entry.0 == route.biome_id)
+                .find(|e| e.0 == self.regions[i].biome_id)
                 .unwrap()
         });
-        let small = |i: usize| regional[i].1;
-        let large = |i: usize| regional[i].2;
-        let common = self.common_enemy_ids;
-        // Each common slot cycles its own filtered pool. The boss region uses
-        // enemies from the preceding three regions in route order.
-        let (minions_per_turn, jobs): (u8, &[_]) = match (region, encounter) {
+        let (sm, lg, c) = (
+            |i: usize| reg[i].1,
+            |i: usize| reg[i].2,
+            self.common_enemy_ids,
+        );
+        let (mpt, jobs): (u8, &[_]) = match (region, encounter) {
             (0, 0) => (2, &self.first_enemy_ids),
-            (0, 1) => (2, &[small(0), common[5], common[1]]),
-            (0, 2) => (3, &[small(0), common[2], large(0)]),
-            (1, 0) => (2, &[small(1), common[3], common[0]]),
-            (1, 1) => (2, &[small(1), common[4], common[5]]),
-            (1, 2) => (3, &[large(1), small(1), common[4]]),
-            (2, 0) => (2, &[small(2), common[5], common[4]]),
-            (2, 1) => (2, &[large(2), common[1], small(2)]),
-            (2, 2) => (2, &[large(2), small(2), common[5]]),
-            (3, 0) => (0, &[small(0), small(1), small(2)]),
-            (3, 1) => (0, &[large(0), large(1), large(2)]),
+            (0, 1) => (2, &[sm(0), c[5], c[1]]),
+            (0, 2) => (3, &[sm(0), c[2], lg(0)]),
+            (1, 0) => (2, &[sm(1), c[3], c[0]]),
+            (1, 1) => (2, &[sm(1), c[4], c[5]]),
+            (1, 2) => (3, &[lg(1), sm(1), c[4]]),
+            (2, 0) => (2, &[sm(2), c[5], c[4]]),
+            (2, 1) => (2, &[lg(2), c[1], sm(2)]),
+            (2, 2) => (2, &[lg(2), sm(2), c[5]]),
+            (3, 0) => (0, &[sm(0), sm(1), sm(2)]),
+            (3, 1) => (0, &[lg(0), lg(1), lg(2)]),
             (3, 2) => (
                 0,
                 match self.boss_indices[0] {
@@ -349,43 +246,80 @@ impl LegendSetup {
             ),
             _ => unreachable!(),
         };
-        let candidates = spawn_candidates(scenario_index);
-        let offset =
+        let mut out = [""; 3];
+        out[..jobs.len()].copy_from_slice(jobs);
+        Some((cur.biome_id, sc, mpt, out, jobs.len()))
+    }
+
+    pub(in crate::legend) fn encounter_inline(
+        &self,
+        region: usize,
+        encounter: usize,
+    ) -> Option<InlineEncounter> {
+        let (biome_id, sc, mpt, jobs, enemy_len) = self.encounter_jobs(region, encounter)?;
+        let tiles = spawn_tile_candidates(sc);
+        let off =
             (self.seed as i64).wrapping_sub(999).unsigned_abs() + (3 * region + encounter) as u64;
-        let mut enemies: Vec<_> = jobs
+        let mut ranked = [(0u8, battle::Job::Goblin, 0u8, 0u16); 3];
+        for (slot, &id) in jobs[..enemy_len].iter().enumerate() {
+            let (hp, rank) = scaled_enemy(id, region as u16);
+            let tile = tiles[slot][(off % tiles[slot].len() as u64) as usize];
+            let job = battle::Job::enemy_for_id(id)?;
+            let mut pos = slot;
+            while pos > 0 && ranked[pos - 1].0 > rank {
+                ranked[pos] = ranked[pos - 1];
+                pos -= 1;
+            }
+            ranked[pos] = (rank, job, tile, hp);
+        }
+        Some(InlineEncounter {
+            encounter,
+            biome_id,
+            scenario_index: sc,
+            minions_per_turn: mpt,
+            enemies: std::array::from_fn(|i| (ranked[i].1, ranked[i].2, ranked[i].3)),
+            enemy_len,
+        })
+    }
+
+    pub fn encounter(&self, region: usize, encounter: usize) -> Option<LegendEncounter> {
+        let (biome_id, sc, mpt, jobs, enemy_len) = self.encounter_jobs(region, encounter)?;
+        let cands = spawn_candidates(sc);
+        let off =
+            (self.seed as i64).wrapping_sub(999).unsigned_abs() + (3 * region + encounter) as u64;
+        let mut enemies: Vec<_> = jobs[..enemy_len]
             .iter()
             .enumerate()
-            .map(|(slot, &job_id)| {
-                let (base, factor, _) = enemy_stats(job_id);
-                let region = region as u16;
-                let scaling = match factor {
-                    1 => 1 + region + u16::from(region >= 1),
-                    2 => 2 + 2 * region,
-                    3 => 1 + 2 * region + u16::from(region >= 2),
-                    _ => unreachable!(),
-                };
-                LegendEnemyStart {
-                    job_id,
-                    coordinates: candidates[slot]
-                        [(offset % candidates[slot].len() as u64) as usize],
-                    health: base + scaling,
-                }
+            .map(|(slot, &job_id)| LegendEnemyStart {
+                job_id,
+                coordinates: cands[slot][(off % cands[slot].len() as u64) as usize],
+                health: scaled_enemy(job_id, region as u16).0,
             })
             .collect();
-        enemies.sort_by_key(|enemy| enemy_stats(enemy.job_id).2);
+        enemies.sort_by_key(|e| enemy_stats(e.job_id).2);
         Some(LegendEncounter {
             region,
             encounter,
-            biome_id: current.biome_id,
-            scenario_index,
-            minions_per_turn,
-            spawn_jobs: jobs.to_vec(),
+            biome_id,
+            scenario_index: sc,
+            minions_per_turn: mpt,
+            spawn_jobs: jobs[..enemy_len].to_vec(),
             enemies,
         })
     }
 }
 
-// Base HP, Legend scaling factor, and shipped enemy-order rank (zero based).
+fn scaled_enemy(id: &str, region: u16) -> (u16, u8) {
+    let (base, factor, rank) = enemy_stats(id);
+    let scaling = match factor {
+        1 => 1 + region + u16::from(region >= 1),
+        2 => 2 + 2 * region,
+        3 => 1 + 2 * region + u16::from(region >= 2),
+        _ => unreachable!(),
+    };
+    (base + scaling, rank)
+}
+
 fn enemy_stats(id: &str) -> (u16, u8, u8) {
     match id {
         "ANGEL_JOB" => (23, 2, 0),
@@ -422,9 +356,9 @@ fn draw_modulo<T: Copy, const N: usize>(rng: &mut Pcg32, pool: &[T]) -> [T; N] {
     let mut len = pool.len();
     buf[..len].copy_from_slice(pool);
     std::array::from_fn(|_| {
-        let index = rng.next() as usize % len;
-        let picked = buf[index];
-        buf.copy_within(index + 1..len, index);
+        let i = rng.next() as usize % len;
+        let picked = buf[i];
+        buf.copy_within(i + 1..len, i);
         len -= 1;
         picked
     })
@@ -433,15 +367,12 @@ fn draw_modulo<T: Copy, const N: usize>(rng: &mut Pcg32, pool: &[T]) -> [T; N] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn all_legend_maps_have_three_spawn_slots() {
-        for &scenario in SCENARIO_POOLS.iter().flat_map(|pool| pool.iter()) {
+        for &sc in SCENARIO_POOLS.iter().flat_map(|p| p.iter()) {
             assert!(
-                spawn_candidates(scenario)
-                    .iter()
-                    .all(|slot| !slot.is_empty()),
-                "scenario {scenario}"
+                spawn_candidates(sc).iter().all(|s| !s.is_empty()),
+                "scenario {sc}"
             );
         }
     }

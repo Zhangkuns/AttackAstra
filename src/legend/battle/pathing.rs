@@ -1,6 +1,6 @@
 use crate::{BitIndexes, Board, Path, TILE_COUNT};
 
-pub(super) fn connected(board: &Board, blocked: u32, occupied: u32) -> bool {
+pub(in crate::legend) fn connected(board: &Board, blocked: u32, occupied: u32) -> bool {
     if occupied == 0 {
         return true;
     }

@@ -142,7 +142,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         }
         ("REVISION", UpgradeEvent::TurnStart) if ctx.turn() == 1 && ctx.has_any_scroll() => {
             let (mut lo, mut cands) = (u16::MAX, Vec::new());
-            for (slot, id) in ctx.battle().scroll_inventory().iter().enumerate() {
+            for (slot, id) in ctx.battle().scroll_inventory.iter().enumerate() {
                 let Some(id) = id else { continue };
                 if !ctx.battle().can_cast_scroll(id) {
                     continue;
@@ -475,7 +475,6 @@ mod tests {
     use super::super::test_util::*;
     use super::*;
     use crate::legend::{LegendBattle, LegendParty};
-    use crate::rng::Pcg32;
     use serde_json::{Value, json};
 
     const FIXTURE: &str =
@@ -483,50 +482,11 @@ mod tests {
     fn rec(case: &str, v: &str) -> Value {
         find_record(FIXTURE, case, v)
     }
-
     fn build(r: &Value) -> (LegendBattle, LegendParty) {
-        let mut p = party_for_fixture(r, true, false);
-        let s = r["seed"].as_u64().unwrap();
-        let mut b =
-            LegendBattle::from_party_deferred(setup_for(r), Pcg32::new(s), Pcg32::new(s), &mut p)
-                .unwrap();
-        apply_presets(&mut b, &r["presets"], Some(false));
-        b.start_turn_for_fixture();
-        apply_presets(&mut b, &r["presets"], Some(true));
-        (b, p)
-    }
-
-    fn assert_frame(b: &LegendBattle, f: &Value, start: usize, lbl: &str) {
-        assert_eq!(
-            json!([b.turn(), b.outcome() as u8, b.actions(), b.overkill()]),
-            f["state"],
-            "{lbl}"
-        );
-        for (i, e) in f["units"].as_array().unwrap().iter().enumerate() {
-            let u = &b.units()[i];
-            let [x, y] = b.board().coords[usize::from(u.tile())];
-            assert_eq!(u.job_id(), e[0].as_str().unwrap(), "{lbl} u{i}");
-            assert_eq!(
-                json!([x, y, u.health(), u.max_health(), u8::from(u.used())]),
-                json!([e[1], e[2], e[3], e[4], e[6]]),
-                "{lbl} u{i}"
-            );
-            assert_eq!(
-                json!(unit_modifiers(u, "DAMAGE_DOWN_THIS_TURN")),
-                e[7],
-                "{lbl} u{i} mods"
-            );
-        }
-        assert_eq!(
-            json!(frame_extras(b, start, false)),
-            f["minions"],
-            "{lbl} minions"
-        );
-        assert_eq!(json!(b.blocked_tiles()), f["blocked"], "{lbl} blocked");
+        build_deferred(r, true, false)
     }
 
     fn replay(r: &Value) {
-        let start = PARTY_SIZE + r["enemy_count"].as_u64().unwrap() as usize;
         let (mut b, mut p) = build(r);
         if let Some(ts) = r.get("turn_start") {
             let mut ch: Vec<Value> = (0..PARTY_SIZE)
@@ -542,14 +502,14 @@ mod tests {
             let idx = f["index"].as_i64().unwrap();
             let lbl = format!("{} {} f{idx}", r["case"], r["variant"]);
             if idx == -1 {
-                assert_frame(&b, f, start, &lbl);
+                assert_oracle_frame(r, &b, f, OracleStyle::Gladiator);
                 if let Some(sc) = f.get("scrolls").and_then(Value::as_array) {
                     let (reqs, queued) =
                         (b.take_random_scroll_requests(), b.take_upgrade_scrolls());
                     let mut extra = 0;
                     for (slot, exp) in sc.iter().enumerate() {
-                        match (b.scroll_inventory()[slot], exp.as_str()) {
-                            (Some(a), Some(e)) => assert_eq!(a, e, "{lbl} slot {slot}"),
+                        match (b.scroll_inventory[slot], exp.as_str()) {
+                            (Some(a), Some(e)) => assert_eq!(a, e, "{lbl} s{slot}"),
                             (None, Some(_)) => extra += 1,
                             (None, None) => {}
                             (Some(a), None) => panic!("{lbl}: unexpected {a}"),
@@ -596,7 +556,7 @@ mod tests {
                     }
                 }
             }
-            assert_frame(&b, f, start, &lbl);
+            assert_oracle_frame(r, &b, f, OracleStyle::Gladiator);
             if let Some(sc) = f.get("scrolls").and_then(Value::as_array) {
                 p.set_scrolls_for_fixture(std::array::from_fn(|i| {
                     sc.get(i).and_then(Value::as_str).map(leak)
@@ -647,10 +607,15 @@ mod tests {
                 "{case}"
             );
         }
-        replay(&rec("polymath-rush", "equipped"));
-        replay(&rec("polymath-rush", "control"));
-        for v in ["equipped", "low-health", "control"] {
-            replay(&rec("scrappy", v));
+        for (c, v) in [
+            ("polymath-rush", "equipped"),
+            ("polymath-rush", "control"),
+            ("scrappy", "equipped"),
+            ("scrappy", "low-health"),
+            ("scrappy", "control"),
+            ("fist-wraps", "equipped"),
+        ] {
+            replay(&rec(c, v));
         }
         for (v, lv) in [
             ("equipped", vec![1]),
@@ -693,9 +658,8 @@ mod tests {
         assert_eq!(reqs.len(), 1);
         for slot in reqs {
             let id = p.take_scroll_slot(slot).unwrap();
-            let pw = super::super::camp::scroll_power_static(id);
             b.cast_scroll(id);
-            let lv = match pw {
+            let lv = match super::super::camp::scroll_power_static(id) {
                 1 => 3,
                 3 => 5,
                 o => o,
@@ -705,12 +669,7 @@ mod tests {
             b.on_scroll_gained(rep);
         }
         b.sync_scroll_inventory(&p);
-        assert_frame(
-            &b,
-            &r["frames"][0],
-            PARTY_SIZE + r["enemy_count"].as_u64().unwrap() as usize,
-            "revision",
-        );
+        assert_oracle_frame(&r, &b, &r["frames"][0], OracleStyle::Gladiator);
         assert!(p.scrolls().iter().flatten().all(|&id| id != "SPELL_LUNGE"));
         assert_eq!(
             p.scrolls()
@@ -726,7 +685,6 @@ mod tests {
                 .take_scroll_cast_requests()
                 .is_empty()
         );
-        replay(&rec("fist-wraps", "equipped"));
         let r = rec("fist-wraps", "control-illegal");
         let (b, _) = build(
             &json!({"case": r["case"], "variant": r["variant"], "seed": r["seed"], "region": r["region"], "encounter": r["encounter"], "roster": r["roster"], "leader": r["leader"], "equip": [], "presets": [], "enemy_count": 3}),

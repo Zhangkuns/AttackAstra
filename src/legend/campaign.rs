@@ -275,19 +275,10 @@ impl LegendCampaign {
                     summon_active,
                 }
             }
-            LegendPhase::Camp => {
-                let camp = self.party.as_ref().map_or_else(
-                    || CampActions::one(LEGEND_CONTINUE).0,
-                    |p| CampActions::from_party(p).0,
-                );
-                LegendActionIter {
-                    battle: 0,
-                    camp,
-                    scroll_bits: 0,
-                    summon_tiles: [0; SUMMON_SLOTS],
-                    summon_active: 0,
-                }
-            }
+            LegendPhase::Camp => LegendActionIter::camp(self.party.as_ref().map_or_else(
+                || CampActions::one(LEGEND_CONTINUE).0,
+                |p| CampActions::from_party(p).0,
+            )),
             LegendPhase::Draft => {
                 let draft = self.draft.expect("draft phase");
                 let mut actions = CampActions::default();
@@ -302,21 +293,9 @@ impl LegendCampaign {
                         actions.add(LEGEND_PICK_LEADER + role);
                     }
                 }
-                LegendActionIter {
-                    battle: 0,
-                    camp: actions.0,
-                    scroll_bits: 0,
-                    summon_tiles: [0; SUMMON_SLOTS],
-                    summon_active: 0,
-                }
+                LegendActionIter::camp(actions.0)
             }
-            LegendPhase::Victory | LegendPhase::Defeat => LegendActionIter {
-                battle: 0,
-                camp: 0,
-                scroll_bits: 0,
-                summon_tiles: [0; SUMMON_SLOTS],
-                summon_active: 0,
-            },
+            LegendPhase::Victory | LegendPhase::Defeat => LegendActionIter::camp(0),
         }
     }
 
@@ -575,6 +554,19 @@ struct LegendActionIter {
     summon_active: u16,
 }
 
+impl LegendActionIter {
+    #[inline]
+    fn camp(camp: u128) -> Self {
+        Self {
+            battle: 0,
+            camp,
+            scroll_bits: 0,
+            summon_tiles: [0; SUMMON_SLOTS],
+            summon_active: 0,
+        }
+    }
+}
+
 impl Iterator for LegendActionIter {
     type Item = u16;
 
@@ -667,19 +659,6 @@ impl CampActions {
             }
         }
         actions
-    }
-}
-
-impl Iterator for CampActions {
-    type Item = u16;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.0 == 0 {
-            return None;
-        }
-        let action = self.0.trailing_zeros() as u16;
-        self.0 &= self.0 - 1;
-        Some(LEGEND_CONTINUE + action)
     }
 }
 

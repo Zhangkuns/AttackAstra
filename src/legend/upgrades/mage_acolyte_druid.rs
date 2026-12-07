@@ -18,22 +18,6 @@ pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
     }
 }
 
-fn soft_locks(board: &crate::Board, blocked: u32, occupied: u32) -> bool {
-    if occupied == 0 {
-        return false;
-    }
-    let mut reached = 1u32 << occupied.trailing_zeros();
-    let mut pending = reached;
-    while pending != 0 && (occupied & !reached) != 0 {
-        let t = pending.trailing_zeros() as usize;
-        pending &= pending - 1;
-        let nb = board.neighbors[t] & !(blocked | reached);
-        reached |= nb;
-        pending |= nb;
-    }
-    (occupied & !reached) != 0
-}
-
 fn reforestation(ctx: &mut UpgradeCtx<'_>) -> bool {
     let count = ctx.scratch();
     ctx.set_scratch(0);
@@ -65,22 +49,19 @@ fn reforestation(ctx: &mut UpgradeCtx<'_>) -> bool {
     let occ_nb = |t: usize| (board.neighbors[t] & !(blocked | occupied)).count_ones();
     s1.sort_by_key(|&t| std::cmp::Reverse(occ_nb(t)));
     s2.sort_by_key(|&t| std::cmp::Reverse(occ_nb(t)));
-    let choose = |cs: &[usize]| {
-        cs.iter()
-            .copied()
-            .find(|&t| !soft_locks(board, blocked | (1 << t), occupied))
-    };
+    let ok =
+        |t: usize| crate::legend::battle::pathing::connected(board, blocked | (1 << t), occupied);
     let mut placed = false;
     for _ in 0..count {
         let next = if s0.is_empty() {
-            choose(&s1).or_else(|| choose(&s2))
+            s1.iter().chain(&s2).copied().find(|&t| ok(t))
         } else {
             let pick = ctx.rng_bounded(s0.len());
             s0[pick..]
                 .iter()
                 .chain(&s0[..pick])
                 .copied()
-                .find(|&t| !soft_locks(board, blocked | (1 << t), occupied))
+                .find(|&t| ok(t))
         };
         if let Some(t) = next {
             ctx.add_obstacles(1 << t);
@@ -519,7 +500,7 @@ pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
-    use super::super::{SkillKind, UpgradeEvent, catalog_entry};
+    use super::super::{SkillKind, catalog_entry};
     use crate::legend::battle::Job;
     use crate::legend::{LegendBattle, LegendParty};
     use crate::rng::Pcg32;
@@ -534,7 +515,6 @@ mod tests {
             .find(|r| r["case"] == case)
             .unwrap()
     }
-
     fn build(r: &Value, deferred: bool) -> LegendBattle {
         let seed = r["seed"].as_u64().unwrap();
         let jobs: [&'static str; 3] =
@@ -564,7 +544,6 @@ mod tests {
             LegendBattle::from_party(setup, Pcg32::new(seed), Pcg32::new(seed), &mut p).unwrap()
         }
     }
-
     fn prep(b: &mut LegendBattle, r: &Value) {
         for (i, hp) in r["presets"].as_array().into_iter().flatten().enumerate() {
             b.units_mut()[i].health = hp.as_u64().unwrap() as u16;
@@ -593,7 +572,6 @@ mod tests {
             }
         }
     }
-
     fn soul_hp(b: &LegendBattle) -> Option<u16> {
         b.units()
             .iter()
@@ -731,7 +709,6 @@ mod tests {
                 assert_eq!(u64::from(b.blocked_tiles()), bl, "{c}");
             }
         }
-        // Sparrow Song
         let r = rec("sparrow_song");
         let mut b = build(&r, false);
         prep(&mut b, &r);
@@ -742,22 +719,16 @@ mod tests {
             .map(|v| v.as_u64().unwrap() as usize)
             .collect();
         let sk = b.basic_skill(1);
-        assert!(b.dispatch_upgrade_event(UpgradeEvent::SkillExecution {
-            actor: 1,
-            skill: SkillKind::Basic(sk),
-            from_tile: 16,
-            destination: 10,
-            path_len: 0,
-            dealt_damage: false,
-            deaths: 0,
-            dead_units: vec![],
+        assert!(b.dispatch_upgrade_event(sk_evt(
+            1,
+            SkillKind::Basic(sk),
             moved,
-            damaged: vec![],
-            astral_deaths: 0,
-            minion_deaths: 0,
-            friendly_fire: vec![],
-            destroyed_obstacles: 0
-        }));
+            vec![],
+            0,
+            0,
+            false,
+            0
+        )));
         for (i, hp) in r["champion_hp"].as_array().unwrap().iter().enumerate() {
             assert_eq!(b.units()[i].health(), hp.as_u64().unwrap() as u16);
         }
@@ -766,24 +737,17 @@ mod tests {
         let mut pb = build(&ctrl, false);
         prep(&mut pb, &ctrl);
         let sk = pb.basic_skill(1);
-        assert!(!pb.dispatch_upgrade_event(UpgradeEvent::SkillExecution {
-            actor: 1,
-            skill: SkillKind::Basic(sk),
-            from_tile: 16,
-            destination: 10,
-            path_len: 0,
-            dealt_damage: false,
-            deaths: 0,
-            dead_units: vec![],
-            moved: vec![0],
-            damaged: vec![],
-            astral_deaths: 0,
-            minion_deaths: 0,
-            friendly_fire: vec![],
-            destroyed_obstacles: 0
-        }));
+        assert!(!pb.dispatch_upgrade_event(sk_evt(
+            1,
+            SkillKind::Basic(sk),
+            vec![0],
+            vec![],
+            0,
+            0,
+            false,
+            0
+        )));
         assert_eq!(pb.units()[1].health(), 5);
-        // Congregation & Ash Key
         for c in ["congregation", "congregation_control"] {
             let r = rec(c);
             let mut b = build(&r, false);
@@ -808,7 +772,6 @@ mod tests {
                 "{c}"
             );
         }
-        // Soul channels
         for c in [
             "fasting",
             "fasting_control",
@@ -846,12 +809,13 @@ mod tests {
                 );
             }
         }
-        // Move-again, Pest Control, Fertilizer, Immolate, Green Thumb, Canonize, Cortege, Pyrokinesis, Root of the First, Servitude
         for c in [
             "butterfly_wing",
             "butterfly_wing_control",
             "spring_forth",
             "spring_forth_control",
+            "root_of_the_first",
+            "root_of_the_first_control",
         ] {
             let r = rec(c);
             let mut b = build(&r, false);
@@ -865,34 +829,85 @@ mod tests {
             if let Some(sp) = r["spell"].as_str() {
                 b.cast_scroll(leak(sp));
             }
+            let want = r["used"]
+                .as_bool()
+                .or_else(|| r["used_after"].as_bool())
+                .unwrap();
             assert_eq!(
                 b.units()[r["actor"].as_u64().unwrap() as usize].used(),
-                r["used"].as_bool().unwrap(),
+                want,
                 "{c}"
             );
         }
-        for c in ["pest_control", "pest_control_control"] {
+        for c in [
+            "pest_control",
+            "pest_control_control",
+            "servitude",
+            "servitude_control",
+            "canonize",
+            "canonize_control",
+        ] {
             let r = rec(c);
             let mut b = build(&r, false);
             prep(&mut b, &r);
             b.step(r["action"].as_u64().unwrap() as u16).unwrap();
-            assert_eq!(
-                b.units()[r["actor"].as_u64().unwrap() as usize].health(),
-                r["owner_hp"].as_u64().unwrap() as u16,
-                "{c}"
-            );
+            if let Some(hp) = r["owner_hp"].as_u64() {
+                assert_eq!(
+                    b.units()[r["actor"].as_u64().unwrap() as usize].health(),
+                    hp as u16,
+                    "{c}"
+                );
+            } else if let Some(xp) = r["extra_xp"].as_u64() {
+                assert_eq!(u64::from(b.observation_counters()[1] as u16), xp, "{c}");
+            } else {
+                let u = b.units()[r["actor"].as_u64().unwrap() as usize];
+                assert_eq!(
+                    (
+                        u.health(),
+                        u.has_rebirth(),
+                        u.used(),
+                        unit_hp(&b, "MANTICORE_JOB")
+                    ),
+                    (
+                        r["hp_after"].as_u64().unwrap() as u16,
+                        r["rebirth_after"].as_bool().unwrap(),
+                        r["used_after"].as_bool().unwrap(),
+                        0
+                    ),
+                    "{c}"
+                );
+            }
         }
-        for c in ["fertilizer", "fertilizer_control"] {
+        for c in [
+            "fertilizer",
+            "fertilizer_control",
+            "green_thumb",
+            "green_thumb_control",
+        ] {
             let r = rec(c);
             let mut b = build(&r, false);
             prep(&mut b, &r);
-            b.step(53).unwrap();
+            if c.starts_with("fertilizer") {
+                b.step(53).unwrap();
+            }
             b.cast_scroll("SPELL_DISTORTION");
-            assert_eq!(
-                b.take_upgrade_scrolls(),
-                r["scroll"].as_str().into_iter().collect::<Vec<_>>(),
-                "{c}"
-            );
+            if c.starts_with("fertilizer") {
+                assert_eq!(
+                    b.take_upgrade_scrolls(),
+                    r["scroll"].as_str().into_iter().collect::<Vec<_>>(),
+                    "{c}"
+                );
+            } else {
+                assert_eq!(
+                    b.take_random_scroll_requests(),
+                    r["scroll_request"]
+                        .as_u64()
+                        .map(|v| v as u8)
+                        .into_iter()
+                        .collect::<Vec<_>>(),
+                    "{c}"
+                );
+            }
         }
         for c in ["immolate", "immolate_control"] {
             let r = rec(c);
@@ -906,43 +921,6 @@ mod tests {
                 "{c}"
             );
         }
-        for c in ["green_thumb", "green_thumb_control"] {
-            let r = rec(c);
-            let mut b = build(&r, false);
-            prep(&mut b, &r);
-            b.cast_scroll("SPELL_DISTORTION");
-            assert_eq!(
-                b.take_random_scroll_requests(),
-                r["scroll_request"]
-                    .as_u64()
-                    .map(|v| v as u8)
-                    .into_iter()
-                    .collect::<Vec<_>>(),
-                "{c}"
-            );
-        }
-        for c in ["canonize", "canonize_control"] {
-            let r = rec(c);
-            let mut b = build(&r, false);
-            prep(&mut b, &r);
-            b.step(r["action"].as_u64().unwrap() as u16).unwrap();
-            let u = b.units()[r["actor"].as_u64().unwrap() as usize];
-            assert_eq!(
-                (
-                    u.health(),
-                    u.has_rebirth(),
-                    u.used(),
-                    unit_hp(&b, "MANTICORE_JOB")
-                ),
-                (
-                    r["hp_after"].as_u64().unwrap() as u16,
-                    r["rebirth_after"].as_bool().unwrap(),
-                    r["used_after"].as_bool().unwrap(),
-                    0
-                ),
-                "{c}"
-            );
-        }
         for c in ["cortege", "cortege_control"] {
             let r = rec(c);
             let mut b = build(&r, false);
@@ -950,7 +928,7 @@ mod tests {
             for a in r["actions"].as_array().unwrap() {
                 b.step(a.as_u64().unwrap() as u16).unwrap();
             }
-            b.upgrade_add_summon(
+            b.summons.add_for_upgrade(
                 r["summon_owner"].as_u64().unwrap() as usize,
                 leak(r["summon"].as_str().unwrap()),
             );
@@ -976,32 +954,6 @@ mod tests {
             assert_eq!(
                 (bombs.len(), bombs[0].has_rebirth()),
                 (1, r["bomb_rebirth"].as_bool().unwrap()),
-                "{c}"
-            );
-        }
-        for c in ["root_of_the_first", "root_of_the_first_control"] {
-            let r = rec(c);
-            let mut b = build(&r, false);
-            for a in r["actions"].as_array().unwrap() {
-                b.step(a.as_u64().unwrap() as u16).unwrap();
-            }
-            assert_eq!(
-                (
-                    b.turn(),
-                    b.units()[r["actor"].as_u64().unwrap() as usize].used()
-                ),
-                (3, r["used_after"].as_bool().unwrap()),
-                "{c}"
-            );
-        }
-        for c in ["servitude", "servitude_control"] {
-            let r = rec(c);
-            let mut b = build(&r, false);
-            prep(&mut b, &r);
-            b.step(r["action"].as_u64().unwrap() as u16).unwrap();
-            assert_eq!(
-                u64::from(b.observation_counters()[1] as u16),
-                r["extra_xp"].as_u64().unwrap(),
                 "{c}"
             );
         }
