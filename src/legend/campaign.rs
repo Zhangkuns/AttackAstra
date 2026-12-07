@@ -24,30 +24,20 @@ pub const LEGEND_FULL_ACTIONS: usize = LEGEND_CAST_SUMMON as usize + SUMMON_SLOT
 const ENCOUNTER_COUNT: usize = 12;
 pub(crate) const LEGEND_OBS: usize = 8 + TILE_COUNT * 7;
 pub(crate) const LEGEND_V2_OBS: usize = LEGEND_OBS + 42;
-// Three Haste values, three Lunge flags, and three recent living party slots.
 pub(crate) const LEGEND_V3_OBS: usize = LEGEND_V2_OBS + 9;
-// One spent flag per equipped summon slot, in champion/slot order.
 pub const LEGEND_V4_OBS: usize = LEGEND_V3_OBS + SUMMON_SLOTS;
 pub const LEGEND_TILE_MODIFIER_WIDTH: usize = 5;
 pub(crate) const LEGEND_V5_OBS: usize = LEGEND_V4_OBS + TILE_COUNT * LEGEND_TILE_MODIFIER_WIDTH + 4;
 pub const LEGEND_FULL_OBS: usize = LEGEND_V5_OBS + 1;
 
-/// Each offer side has 16 replacement masks and three incoming discard choices.
 pub fn legend_scroll_action(side: usize, replace: u8, drop: u8) -> Option<u16> {
-    let discard = match drop {
-        0 => 0,
-        1 => 1,
-        2 => 2,
-        _ => return None,
-    };
-    (side < 2 && replace < 16)
-        .then(|| LEGEND_PICK_SCROLL + (side as u16 * 16 + u16::from(replace)) * 3 + discard)
+    (side < 2 && replace < 16 && drop < 3)
+        .then(|| LEGEND_PICK_SCROLL + (side as u16 * 16 + u16::from(replace)) * 3 + u16::from(drop))
 }
 
 fn decode_scroll_action(action: u16) -> (usize, u8, u8) {
-    let offset = action - LEGEND_PICK_SCROLL;
-    let drop = [0, 1, 2][usize::from(offset % 3)];
-    (usize::from(offset / 48), (offset / 3 % 16) as u8, drop)
+    let off = action - LEGEND_PICK_SCROLL;
+    (usize::from(off / 48), (off / 3 % 16) as u8, (off % 3) as u8)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,7 +50,6 @@ pub enum LegendPhase {
     Draft,
 }
 
-/// Shared state for the Legend route, encounter rules, and optional party draft.
 #[derive(Clone)]
 pub struct LegendCampaign {
     setup: LegendSetup,
@@ -96,7 +85,6 @@ impl LegendCampaign {
         }
     }
 
-    /// Starts with an empty roster under the fully unlocked profile.
     pub fn full_unlock(seed: u64) -> Self {
         Self {
             setup: LegendSetup::from_seed(seed),
@@ -117,35 +105,28 @@ impl LegendCampaign {
             Self::new(seed)
         };
     }
-
     pub fn party(&self) -> Option<&LegendParty> {
         self.party.as_ref()
     }
-
     pub fn location(&self) -> (usize, usize) {
         (self.encounter_index / 3, self.encounter_index % 3)
     }
-
     pub fn battle(&self) -> &LegendBattle {
         self.battle
             .as_ref()
             .expect("battle requested before roster selection")
     }
-
     #[cfg(test)]
     pub(super) fn set_abattoir_fixture(&mut self) {
         self.battle.as_mut().unwrap().set_abattoir_fixture();
     }
-
     #[cfg(test)]
     pub(super) fn opening_fixture_parts(&mut self) -> (&mut LegendParty, &mut LegendBattle) {
         (self.party.as_mut().unwrap(), self.battle.as_mut().unwrap())
     }
-
     pub fn progress(&self) -> Progress {
         self.progress
     }
-
     pub fn phase(&self) -> LegendPhase {
         self.phase
     }
@@ -159,17 +140,15 @@ impl LegendCampaign {
     fn write_base_and_units(&self, obs: &mut [i16], mut ext: Option<&mut [i16]>) {
         let Some(battle) = &self.battle else {
             obs.fill(0);
-            obs[0] = i16::from(LegendPhase::Draft as u8);
-            obs[3] = -1;
-            obs[5] = 1;
+            (obs[0], obs[3], obs[5]) = (i16::from(LegendPhase::Draft as u8), -1, 1);
             return;
         };
-        let (region, encounter) = self.location();
+        let (r, e) = self.location();
         obs[..8].copy_from_slice(&[
             i16::from(self.phase as u8),
-            region as i16,
-            encounter as i16,
-            self.setup.regions()[region].scenario_indices[encounter] as i16,
+            r as i16,
+            e as i16,
+            self.setup.regions()[r].scenario_indices[e] as i16,
             self.progress.xp().min(i16::MAX as u32) as i16,
             self.progress.level() as i16,
             battle.turn().min(i16::MAX as u32) as i16,
@@ -179,41 +158,34 @@ impl LegendCampaign {
         obs[8..LEGEND_OBS].copy_from_slice(&board.base_obs);
         let blocked = battle.blocked_tiles();
         if blocked != board.blocked {
-            let mut diff = blocked ^ board.blocked;
-            while diff != 0 {
-                let tile = diff.trailing_zeros() as usize;
-                diff &= diff - 1;
+            for tile in crate::BitIndexes(blocked ^ board.blocked) {
                 obs[8 + tile * 7 + 2] = ((blocked >> tile) & 1) as i16;
             }
         }
-        for unit in battle.units() {
-            if unit.health() != 0 {
-                let tile = usize::from(unit.tile());
-                let start = 8 + tile * 7 + 3;
-                obs[start..start + 4].copy_from_slice(&unit.tile_features());
-                if let Some(ref mut e) = ext {
-                    let ms = tile * LEGEND_TILE_MODIFIER_WIDTH;
-                    e[ms..ms + LEGEND_TILE_MODIFIER_WIDTH]
-                        .copy_from_slice(&unit.modifier_features());
-                }
+        for u in battle.units().iter().filter(|u| u.health() != 0) {
+            let t = usize::from(u.tile());
+            obs[8 + t * 7 + 3..8 + t * 7 + 7].copy_from_slice(&u.tile_features());
+            if let Some(ref mut e) = ext {
+                e[t * LEGEND_TILE_MODIFIER_WIDTH..(t + 1) * LEGEND_TILE_MODIFIER_WIDTH]
+                    .copy_from_slice(&u.modifier_features());
             }
         }
     }
 
     pub fn write_full_observation(&self, obs: &mut [i16; LEGEND_FULL_OBS]) {
-        let (legacy, extension) = obs.split_at_mut(LEGEND_V4_OBS);
-        extension.fill(0);
+        let (legacy, ext) = obs.split_at_mut(LEGEND_V4_OBS);
+        ext.fill(0);
         if self.phase != LegendPhase::Battle {
             self.write_v4_observation(legacy);
             return;
         }
-        self.write_base_and_units(&mut legacy[..LEGEND_OBS], Some(extension));
+        self.write_base_and_units(&mut legacy[..LEGEND_OBS], Some(ext));
         self.write_v4_tail(legacy);
-        let battle = self.battle();
-        let tail = &mut extension[TILE_COUNT * LEGEND_TILE_MODIFIER_WIDTH..];
-        tail[0] = battle.previous_skill_code();
-        tail[1..4].copy_from_slice(&battle.observation_counters());
-        tail[4] = battle.last_scroll_code();
+        let b = self.battle();
+        let tail = &mut ext[TILE_COUNT * LEGEND_TILE_MODIFIER_WIDTH..];
+        tail[0] = b.previous_skill_code();
+        tail[1..4].copy_from_slice(&b.observation_counters());
+        tail[4] = b.last_scroll_code();
     }
 
     pub(crate) fn write_v4_observation(&self, obs: &mut [i16]) {
@@ -227,26 +199,25 @@ impl LegendCampaign {
         let extra = &mut obs[LEGEND_OBS..];
         extra.fill(0);
         if let Some(draft) = self.draft {
-            for (slot, index) in extra.iter_mut().zip(draft) {
-                *slot = index.map_or(0, |i| i as i16 + 1);
+            for (slot, i) in extra.iter_mut().zip(draft) {
+                *slot = i.map_or(0, |i| i as i16 + 1);
             }
         }
         let Some(party) = &self.party else { return };
         party.write_observation(&mut extra[..42]);
         if self.phase == LegendPhase::Battle {
-            let battle = self.battle();
-            battle.write_temporary_summons(&mut extra[8..20]);
-            for (slot, unit) in battle.units()[..3].iter().enumerate() {
-                if unit.health() != 0 {
-                    extra[42 + slot] = unit.haste() as i16;
-                    extra[45 + slot] = i16::from(unit.has_lunge());
+            let b = self.battle();
+            b.write_temporary_summons(&mut extra[8..20]);
+            for (s, u) in b.units()[..3].iter().enumerate() {
+                if u.health() != 0 {
+                    (extra[42 + s], extra[45 + s]) = (u.haste() as i16, i16::from(u.has_lunge()));
                 }
             }
-            for (cell, actor) in extra[48..51].iter_mut().zip(battle.living_move_order()) {
-                *cell = actor;
+            for (c, a) in extra[48..51].iter_mut().zip(b.living_move_order()) {
+                *c = a;
             }
-            for (slot, cell) in obs[LEGEND_V3_OBS..].iter_mut().enumerate() {
-                *cell = i16::from(battle.summon_spent(slot));
+            for (s, c) in obs[LEGEND_V3_OBS..].iter_mut().enumerate() {
+                *c = i16::from(b.summon_spent(s));
             }
         }
     }
@@ -254,19 +225,16 @@ impl LegendCampaign {
     pub fn legal_actions(&self) -> impl Iterator<Item = u16> + '_ {
         match self.phase {
             LegendPhase::Battle => {
-                let battle = self.battle();
-                let basic = battle.legal_actions();
-                let mut scroll_bits = 0u8;
+                let (b, mut scroll_bits) = (self.battle(), 0u8);
+                let basic = b.legal_actions();
                 if let Some(party) = &self.party {
-                    for (slot, scroll) in party.scroll_ids().iter().copied().enumerate() {
-                        if let Some(idx) = scroll
-                            && battle.can_cast_scroll_idx(idx)
-                        {
+                    for (slot, sc) in party.scroll_ids().iter().copied().enumerate() {
+                        if sc.is_some_and(|idx| b.can_cast_scroll_idx(idx)) {
                             scroll_bits |= 1 << slot;
                         }
                     }
                 }
-                let (summon_tiles, summon_active) = battle.summon_action_masks(basic);
+                let (summon_tiles, summon_active) = b.summon_action_masks(basic);
                 LegendActionIter {
                     battle: basic.0,
                     camp: 0,
@@ -275,25 +243,19 @@ impl LegendCampaign {
                     summon_active,
                 }
             }
-            LegendPhase::Camp => LegendActionIter::camp(self.party.as_ref().map_or_else(
-                || CampActions::one(LEGEND_CONTINUE).0,
-                |p| CampActions::from_party(p).0,
-            )),
+            LegendPhase::Camp => LegendActionIter::camp(self.party.as_ref().map_or(1, camp_mask)),
             LegendPhase::Draft => {
-                let draft = self.draft.expect("draft phase");
-                let mut actions = CampActions::default();
+                let (draft, mut m) = (self.draft.expect("draft"), 0u128);
                 if let Some(role) = draft.iter().position(Option::is_none) {
-                    for (index, champion) in legend_champions().iter().enumerate() {
-                        if champion.role == role {
-                            actions.add(LEGEND_PICK_CHAMPION + index as u16);
+                    for (i, c) in legend_champions().iter().enumerate() {
+                        if c.role == role {
+                            m |= 1 << (LEGEND_PICK_CHAMPION + i as u16 - LEGEND_CONTINUE);
                         }
                     }
                 } else {
-                    for role in 0..3 {
-                        actions.add(LEGEND_PICK_LEADER + role);
-                    }
+                    m = 0b111 << (LEGEND_PICK_LEADER - LEGEND_CONTINUE);
                 }
-                LegendActionIter::camp(actions.0)
+                LegendActionIter::camp(m)
             }
             LegendPhase::Victory | LegendPhase::Defeat => LegendActionIter::camp(0),
         }
@@ -301,9 +263,7 @@ impl LegendCampaign {
 
     pub(crate) fn write_obs_and_mask(&self, obs: &mut [i16], mask: &mut [u8], obs_width: usize) {
         match obs_width {
-            LEGEND_FULL_OBS => {
-                self.write_full_observation(obs.try_into().expect("full observation width"));
-            }
+            LEGEND_FULL_OBS => self.write_full_observation(obs.try_into().expect("full obs width")),
             LEGEND_V5_OBS => {
                 let mut full = [0; LEGEND_FULL_OBS];
                 self.write_full_observation(&mut full);
@@ -318,8 +278,8 @@ impl LegendCampaign {
             _ => self.write_observation(obs),
         }
         mask.fill(0);
-        for action in self.legal_actions() {
-            if let Some(bit) = mask.get_mut(usize::from(action)) {
+        for a in self.legal_actions() {
+            if let Some(bit) = mask.get_mut(usize::from(a)) {
                 *bit = 1;
             }
         }
@@ -328,31 +288,31 @@ impl LegendCampaign {
     pub fn step(&mut self, action: u16) -> Result<(), StepError> {
         match self.phase {
             LegendPhase::Battle => {
-                let battle = self.battle.as_mut().expect("battle phase");
+                let b = self.battle.as_mut().expect("battle phase");
                 if action >= LEGEND_CAST_SUMMON {
-                    let party = self
-                        .party
+                    self.party
                         .as_mut()
-                        .ok_or(StepError::IllegalAction(action))?;
-                    party.cast_battle_summon(battle, action)?;
+                        .ok_or(StepError::IllegalAction(action))?
+                        .cast_battle_summon(b, action)?;
                 } else if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
-                    let slot = usize::from(slot);
-                    let party = self
-                        .party
-                        .as_mut()
-                        .ok_or(StepError::IllegalAction(action))?;
-                    let spell = party
+                    let (slot, p) = (
+                        usize::from(slot),
+                        self.party
+                            .as_mut()
+                            .ok_or(StepError::IllegalAction(action))?,
+                    );
+                    let sp = p
                         .scrolls()
                         .get(slot)
                         .copied()
                         .flatten()
                         .ok_or(StepError::IllegalAction(action))?;
-                    if !battle.can_cast_scroll(spell) {
+                    if !b.can_cast_scroll(sp) {
                         return Err(StepError::IllegalAction(action));
                     }
-                    party.cast_battle_scroll(battle, slot);
+                    p.cast_battle_scroll(b, slot);
                 } else {
-                    battle.step(action)?;
+                    b.step(action)?;
                 }
                 self.drain_battle_upgrade_scrolls();
                 self.settle_battle_outcome();
@@ -365,18 +325,23 @@ impl LegendCampaign {
     }
 
     fn step_draft(&mut self, action: u16) -> Result<(), StepError> {
-        if !self.legal_actions().any(|legal| legal == action) {
+        if !self.legal_actions().any(|a| a == action) {
             return Err(StepError::IllegalAction(action));
         }
         let draft = self.draft.as_mut().expect("draft phase");
         if action < LEGEND_PICK_LEADER {
-            let index = usize::from(action - LEGEND_PICK_CHAMPION);
-            draft[legend_champions()[index].role] = Some(index);
+            let i = usize::from(action - LEGEND_PICK_CHAMPION);
+            draft[legend_champions()[i].role] = Some(i);
         } else {
-            let roster = draft.map(|index| legend_champions()[index.unwrap()].id.as_str());
-            let leader = usize::from(action - LEGEND_PICK_LEADER);
+            let roster = draft.map(|i| legend_champions()[i.unwrap()].id.as_str());
             self.party = Some(
-                LegendParty::new(self.seed, roster, leader, true).expect("legal champion draft"),
+                LegendParty::new(
+                    self.seed,
+                    roster,
+                    usize::from(action - LEGEND_PICK_LEADER),
+                    true,
+                )
+                .expect("draft"),
             );
             self.draft = None;
             self.start_battle((Pcg32::new(self.seed), Pcg32::new(self.seed)));
@@ -384,51 +349,42 @@ impl LegendCampaign {
         Ok(())
     }
 
-    /// Resolves scrolls/levels queued by camp-upgrade responses after a battle
-    /// action. Scrolls gained by basic skills need this because those actions do
-    /// not pass the party into the battle; random-scroll requests cover
-    /// FORMATION/BATTLEFIELD_MEMORIAL-style "gain a random scroll" ids. The
-    /// eight-iteration cap is a safety bound for gain cascades, not a game rule.
     fn drain_battle_upgrade_scrolls(&mut self) {
         for _ in 0..8 {
-            let Some(battle) = self.battle.as_mut() else {
+            let Some(b) = self.battle.as_mut() else {
                 return;
             };
-            let casts = battle.take_scroll_cast_requests();
-            let requests = battle.take_random_scroll_requests();
-            let queued = battle.take_upgrade_scrolls();
-            if casts.is_empty() && requests.is_empty() && queued.is_empty() {
+            let (casts, reqs, queued) = (
+                b.take_scroll_cast_requests(),
+                b.take_random_scroll_requests(),
+                b.take_upgrade_scrolls(),
+            );
+            if casts.is_empty() && reqs.is_empty() && queued.is_empty() {
                 return;
             }
-            let mut gained: Vec<&'static str> = Vec::new();
-            let mut cast_gained: Vec<&'static str> = Vec::new();
-            for slot in casts {
-                let Some(party) = &mut self.party else {
-                    break;
-                };
-                let Some(id) = party.take_scroll_slot(slot) else {
-                    continue;
-                };
-                let power = crate::legend::camp::scroll_power_static(id).max(1) as u8;
-                // REVISION: level 1 -> 3, level 3 -> 5, otherwise unchanged.
-                let replacement_level = match power {
-                    1 => 3,
-                    3 => 5,
-                    other => other,
-                };
-                battle.cast_scroll(id);
-                if let Some(replacement) = party.draw_scroll_for_upgrade(replacement_level as usize)
-                    && party.add_battle_scroll(replacement)
-                {
-                    cast_gained.push(replacement);
-                }
-            }
+            let (mut gained, mut cast_gained) = (Vec::new(), Vec::new());
             if let Some(party) = &mut self.party {
-                for level in requests {
+                for slot in casts {
+                    let Some(id) = party.take_scroll_slot(slot) else {
+                        continue;
+                    };
+                    let lv = match super::camp::scroll_power_static(id).max(1) {
+                        1 => 3,
+                        3 => 5,
+                        o => o,
+                    };
+                    b.cast_scroll(id);
+                    if let Some(rep) = party.draw_scroll_for_upgrade(usize::from(lv))
+                        && party.add_battle_scroll(rep)
+                    {
+                        cast_gained.push(rep);
+                    }
+                }
+                for lv in reqs {
                     if !party.scrolls().contains(&None) {
                         break;
                     }
-                    if let Some(id) = party.draw_scroll_for_upgrade(level as usize)
+                    if let Some(id) = party.draw_scroll_for_upgrade(usize::from(lv))
                         && party.add_battle_scroll(id)
                     {
                         gained.push(id);
@@ -444,49 +400,41 @@ impl LegendCampaign {
                 return;
             }
             for id in gained.into_iter().chain(cast_gained) {
-                battle.on_scroll_gained(id);
+                b.on_scroll_gained(id);
             }
             if let Some(party) = &self.party {
-                battle.sync_scroll_inventory(party);
+                b.sync_scroll_inventory(party);
             }
         }
     }
 
     fn step_camp(&mut self, action: u16) -> Result<(), StepError> {
         let illegal = StepError::IllegalAction(action);
-        if let Some(party) = &mut self.party {
+        if let Some(p) = &mut self.party {
             match action {
-                LEGEND_CONTINUE => party.leave(),
-                LEGEND_OPEN_SCROLL => party.open_scrolls().map(|_| ()),
-                LEGEND_OPEN_SUMMON => party.open_summons().map(|_| ()),
-                LEGEND_OPEN_UPGRADE => party
-                    .open_upgrades(
-                        self.battle
-                            .as_mut()
-                            .expect("camp after battle")
-                            .global_rng_mut(),
-                    )
+                LEGEND_CONTINUE => p.leave(),
+                LEGEND_OPEN_SCROLL => p.open_scrolls().map(|_| ()),
+                LEGEND_OPEN_SUMMON => p.open_summons().map(|_| ()),
+                LEGEND_OPEN_UPGRADE => p
+                    .open_upgrades(self.battle.as_mut().expect("battle").global_rng_mut())
                     .map(|_| ()),
-                LEGEND_SKIP_SCROLL => party.choose_scrolls(None, 0, 0),
+                LEGEND_SKIP_SCROLL => p.choose_scrolls(None, 0, 0),
                 LEGEND_PICK_SUMMON..LEGEND_PICK_UPGRADE => {
-                    party.choose_summon(usize::from(action - LEGEND_PICK_SUMMON))
+                    p.choose_summon(usize::from(action - LEGEND_PICK_SUMMON))
                 }
                 LEGEND_PICK_UPGRADE..LEGEND_PICK_SCROLL => {
-                    let Some(LegendReward::Upgrades(offers)) = party.reward() else {
+                    let Some(LegendReward::Upgrades(o)) = p.reward() else {
                         return Err(illegal);
                     };
-                    let id = offers
+                    let id = o
                         .get(usize::from(action - LEGEND_PICK_UPGRADE))
                         .ok_or(illegal)?
                         .id;
-                    party.choose_upgrade(id)
+                    p.choose_upgrade(id)
                 }
-                LEGEND_PICK_SCROLL.. => {
-                    if action >= LEGEND_CAST_SCROLL {
-                        return Err(illegal);
-                    }
-                    let (side, replace, drop) = decode_scroll_action(action);
-                    party.choose_scrolls(Some(side), replace, drop)
+                LEGEND_PICK_SCROLL..LEGEND_CAST_SCROLL => {
+                    let (s, r, d) = decode_scroll_action(action);
+                    p.choose_scrolls(Some(s), r, d)
                 }
                 _ => return Err(illegal),
             }
@@ -503,11 +451,8 @@ impl LegendCampaign {
     }
 
     fn start_battle(&mut self, (rng, global_rng): (Pcg32, Pcg32)) {
-        let (region, encounter) = self.location();
-        let setup = self
-            .setup
-            .encounter_inline(region, encounter)
-            .expect("Legend encounter");
+        let (r, e) = self.location();
+        let setup = self.setup.encounter_inline(r, e).expect("Legend encounter");
         let battle = if let Some(party) = &mut self.party {
             LegendBattle::from_party_inline(setup, rng, global_rng, party)
         } else {
@@ -520,24 +465,20 @@ impl LegendCampaign {
     }
 
     fn settle_battle_outcome(&mut self) {
-        let outcome = self.battle().outcome();
-        match outcome {
+        match self.battle().outcome() {
             Outcome::Ongoing => {}
             Outcome::Defeat => self.phase = LegendPhase::Defeat,
             Outcome::Victory => {
-                let result = self.battle().victory_xp().expect("victory settlement");
                 self.progress
-                    .stage(result)
-                    .expect("previous victory claimed");
+                    .stage(self.battle().victory_xp().expect("xp"))
+                    .expect("stage");
                 self.progress.claim();
                 if self.encounter_index + 1 == ENCOUNTER_COUNT {
                     self.phase = LegendPhase::Victory;
                 } else {
-                    let region_cleared = self.location().1 == 2;
-                    if let Some(party) = &mut self.party {
-                        party
-                            .enter_camp(self.progress.level() as u8, region_cleared)
-                            .expect("camp starts after claiming victory XP");
+                    if let Some(p) = &mut self.party {
+                        p.enter_camp(self.progress.level() as u8, self.encounter_index % 3 == 2)
+                            .expect("camp");
                     }
                     self.phase = LegendPhase::Camp;
                 }
@@ -569,32 +510,30 @@ impl LegendActionIter {
 
 impl Iterator for LegendActionIter {
     type Item = u16;
-
     #[inline(always)]
-    fn next(&mut self) -> Option<Self::Item> {
+    fn next(&mut self) -> Option<u16> {
         if self.battle != 0 {
-            let bit = self.battle.trailing_zeros() as u16;
+            let b = self.battle.trailing_zeros() as u16;
             self.battle &= self.battle - 1;
-            return Some(bit);
+            return Some(b);
         }
         if self.camp != 0 {
-            let bit = self.camp.trailing_zeros() as u16;
+            let b = self.camp.trailing_zeros() as u16;
             self.camp &= self.camp - 1;
-            return Some(LEGEND_CONTINUE + bit);
+            return Some(LEGEND_CONTINUE + b);
         }
         if self.scroll_bits != 0 {
-            let slot = self.scroll_bits.trailing_zeros() as u16;
+            let s = self.scroll_bits.trailing_zeros() as u16;
             self.scroll_bits &= self.scroll_bits - 1;
-            return Some(LEGEND_CAST_SCROLL + slot);
+            return Some(LEGEND_CAST_SCROLL + s);
         }
         while self.summon_active != 0 {
             let slot = self.summon_active.trailing_zeros() as usize;
             let mask = self.summon_tiles[slot];
             if mask != 0 {
                 let tile = mask.trailing_zeros() as usize;
-                let next_mask = mask & (mask - 1);
-                self.summon_tiles[slot] = next_mask;
-                if next_mask == 0 {
+                self.summon_tiles[slot] = mask & (mask - 1);
+                if self.summon_tiles[slot] == 0 {
                     self.summon_active &= self.summon_active - 1;
                 }
                 return Some(LEGEND_CAST_SUMMON + (slot * TILE_COUNT + tile) as u16);
@@ -605,64 +544,43 @@ impl Iterator for LegendActionIter {
     }
 }
 
-/// Compact iterator for non-battle actions. The highest ID is within 128
-/// offsets of Continue, and invalid scroll combinations never enter the mask.
-#[derive(Default)]
-struct CampActions(u128);
-
-impl CampActions {
-    fn one(action: u16) -> Self {
-        let mut actions = Self::default();
-        actions.add(action);
-        actions
-    }
-
-    fn add(&mut self, action: u16) {
-        self.0 |= 1 << (action - LEGEND_CONTINUE);
-    }
-
-    fn from_party(party: &LegendParty) -> Self {
-        let mut actions = Self::default();
-        match party.reward() {
-            None => {
-                for (available, action) in party.available_rewards().into_iter().zip([
-                    LEGEND_OPEN_SCROLL,
-                    LEGEND_OPEN_SUMMON,
-                    LEGEND_OPEN_UPGRADE,
-                ]) {
-                    if available {
-                        actions.add(action);
-                    }
-                }
-                if party.can_leave() {
-                    actions.add(LEGEND_CONTINUE);
+fn camp_mask(party: &LegendParty) -> u128 {
+    let mut m = 0u128;
+    let mut add = |a: u16| m |= 1 << (a - LEGEND_CONTINUE);
+    match party.reward() {
+        None => {
+            for (ok, a) in party.available_rewards().into_iter().zip([
+                LEGEND_OPEN_SCROLL,
+                LEGEND_OPEN_SUMMON,
+                LEGEND_OPEN_UPGRADE,
+            ]) {
+                if ok {
+                    add(a);
                 }
             }
-            Some(LegendReward::Scrolls(_)) => {
-                actions.add(LEGEND_SKIP_SCROLL);
-                for action in LEGEND_PICK_SCROLL..LEGEND_CAST_SCROLL {
-                    let (side, replace, drop) = decode_scroll_action(action);
-                    if party.scroll_choice_valid(side, replace, drop) {
-                        actions.add(action);
-                    }
-                }
+            if party.can_leave() {
+                add(LEGEND_CONTINUE);
             }
-            Some(LegendReward::Summons { offers, .. }) => {
-                for index in 0..offers.len() {
-                    actions.add(LEGEND_PICK_SUMMON + index as u16);
-                }
-            }
-            Some(LegendReward::Upgrades(offers)) => {
-                for index in 0..offers.len() {
-                    actions.add(LEGEND_PICK_UPGRADE + index as u16);
+        }
+        Some(LegendReward::Scrolls(_)) => {
+            add(LEGEND_SKIP_SCROLL);
+            for a in LEGEND_PICK_SCROLL..LEGEND_CAST_SCROLL {
+                let (s, r, d) = decode_scroll_action(a);
+                if party.scroll_choice_valid(s, r, d) {
+                    add(a);
                 }
             }
         }
-        actions
+        Some(LegendReward::Summons { offers, .. }) => {
+            (0..offers.len()).for_each(|i| add(LEGEND_PICK_SUMMON + i as u16))
+        }
+        Some(LegendReward::Upgrades(offers)) => {
+            (0..offers.len()).for_each(|i| add(LEGEND_PICK_UPGRADE + i as u16))
+        }
     }
+    m
 }
 
-/// Stable slot order, a persistent worker pool and no automatic resets.
 pub struct LegendBatch {
     envs: Vec<LegendCampaign>,
     pool: Option<rayon::ThreadPool>,
@@ -672,40 +590,30 @@ impl LegendBatch {
     pub fn new(seeds: &[u64], workers: usize) -> Result<Self, rayon::ThreadPoolBuildError> {
         Self::with_campaign(seeds, workers, LegendCampaign::new)
     }
-
     pub fn full_unlock(seeds: &[u64], workers: usize) -> Result<Self, rayon::ThreadPoolBuildError> {
         Self::with_campaign(seeds, workers, LegendCampaign::full_unlock)
     }
-
     fn with_campaign(
         seeds: &[u64],
         workers: usize,
         create: fn(u64) -> LegendCampaign,
     ) -> Result<Self, rayon::ThreadPoolBuildError> {
-        let pool = if workers > 1 {
-            Some(
-                rayon::ThreadPoolBuilder::new()
-                    .num_threads(workers)
-                    .build()?,
-            )
-        } else {
-            None
-        };
+        let pool = (workers > 1)
+            .then(|| rayon::ThreadPoolBuilder::new().num_threads(workers).build())
+            .transpose()?;
         Ok(Self {
             envs: seeds.iter().copied().map(create).collect(),
             pool,
         })
     }
-
     pub fn environments(&self) -> &[LegendCampaign] {
         &self.envs
     }
-
     pub fn reset_selected(&mut self, seeds: &[Option<u64>]) -> Result<(), LengthError> {
         self.check_len(seeds.len())?;
-        let run = |(env, seed): (&mut LegendCampaign, &Option<u64>)| {
-            if let Some(seed) = seed {
-                env.reset(*seed);
+        let run = |(e, s): (&mut LegendCampaign, &Option<u64>)| {
+            if let Some(s) = s {
+                e.reset(*s);
             }
         };
         if let Some(pool) = &self.pool {
@@ -721,43 +629,35 @@ impl LegendBatch {
         }
         Ok(())
     }
-
-    pub(crate) fn observe_into(
-        &self,
-        obs: &mut [i16],
-        mask: &mut [u8],
-        obs_width: usize,
-        action_count: usize,
-    ) {
-        let run = |((env, row), legal): ((&LegendCampaign, &mut [i16]), &mut [u8])| {
-            env.write_obs_and_mask(row, legal, obs_width);
+    pub(crate) fn observe_into(&self, obs: &mut [i16], mask: &mut [u8], ow: usize, ac: usize) {
+        let run = |((e, r), l): ((&LegendCampaign, &mut [i16]), &mut [u8])| {
+            e.write_obs_and_mask(r, l, ow)
         };
         if let Some(pool) = &self.pool {
             pool.install(|| {
                 self.envs
                     .par_iter()
-                    .zip(obs.par_chunks_exact_mut(obs_width))
-                    .zip(mask.par_chunks_exact_mut(action_count))
+                    .zip(obs.par_chunks_exact_mut(ow))
+                    .zip(mask.par_chunks_exact_mut(ac))
                     .with_min_len(8)
-                    .for_each(run);
+                    .for_each(run)
             });
         } else {
             self.envs
                 .iter()
-                .zip(obs.chunks_exact_mut(obs_width))
-                .zip(mask.chunks_exact_mut(action_count))
+                .zip(obs.chunks_exact_mut(ow))
+                .zip(mask.chunks_exact_mut(ac))
                 .for_each(run);
         }
     }
-
     pub(crate) fn step_and_observe(
         &mut self,
         actions: &[Option<u16>],
         out: &mut [Option<Result<(), StepError>>],
         obs: &mut [i16],
         mask: &mut [u8],
-        obs_width: usize,
-        action_count: usize,
+        ow: usize,
+        ac: usize,
     ) -> Result<(), LengthError> {
         self.check_len(actions.len())?;
         self.check_len(out.len())?;
@@ -767,30 +667,29 @@ impl LegendBatch {
                     .par_iter_mut()
                     .zip(actions)
                     .zip(out)
-                    .zip(obs.par_chunks_exact_mut(obs_width))
-                    .zip(mask.par_chunks_exact_mut(action_count))
+                    .zip(obs.par_chunks_exact_mut(ow))
+                    .zip(mask.par_chunks_exact_mut(ac))
                     .with_min_len(8)
-                    .for_each(|((((env, act), res), row), legal)| {
-                        *res = act.map(|a| env.step(a));
-                        env.write_obs_and_mask(row, legal, obs_width);
+                    .for_each(|((((e, a), r), row), l)| {
+                        *r = a.map(|a| e.step(a));
+                        e.write_obs_and_mask(row, l, ow);
                     });
             });
         } else {
-            for ((((env, act), res), row), legal) in self
+            for ((((e, a), r), row), l) in self
                 .envs
                 .iter_mut()
                 .zip(actions)
                 .zip(out)
-                .zip(obs.chunks_exact_mut(obs_width))
-                .zip(mask.chunks_exact_mut(action_count))
+                .zip(obs.chunks_exact_mut(ow))
+                .zip(mask.chunks_exact_mut(ac))
             {
-                *res = act.map(|a| env.step(a));
-                env.write_obs_and_mask(row, legal, obs_width);
+                *r = a.map(|a| e.step(a));
+                e.write_obs_and_mask(row, l, ow);
             }
         }
         Ok(())
     }
-
     pub fn step(
         &mut self,
         actions: &[Option<u16>],
@@ -805,16 +704,15 @@ impl LegendBatch {
                     .zip(actions)
                     .zip(out)
                     .with_min_len(8)
-                    .for_each(|((env, act), res)| *res = act.map(|a| env.step(a)))
+                    .for_each(|((e, a), r)| *r = a.map(|a| e.step(a)))
             });
         } else {
-            for ((env, act), res) in self.envs.iter_mut().zip(actions).zip(out) {
-                *res = act.map(|a| env.step(a));
+            for ((e, a), r) in self.envs.iter_mut().zip(actions).zip(out) {
+                *r = a.map(|a| e.step(a));
             }
         }
         Ok(())
     }
-
     fn check_len(&self, actual: usize) -> Result<(), LengthError> {
         let expected = self.envs.len();
         if actual == expected {
