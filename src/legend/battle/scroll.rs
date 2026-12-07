@@ -571,99 +571,66 @@ impl LegendBattle {
         self.actions -= 1;
     }
 
-    pub(in crate::legend) fn can_cast_scroll(&self, id: &str) -> bool {
+    #[inline]
+    pub(in crate::legend) fn can_cast_scroll_idx(&self, idx: u8) -> bool {
+        let (rule, id) = super::super::camp::scroll_cast_rule(idx);
+        self.can_cast_scroll_rule(rule, id)
+    }
+
+    #[inline]
+    fn can_cast_scroll_rule(&self, rule: u8, id: &str) -> bool {
         self.outcome == Outcome::Ongoing
-            && match id {
-                "SPELL_SACRIFICE_1" | "SPELL_SMOKESCREEN" | "SPELL_COMMUNION"
-                | "SPELL_SOUL_CLEAVE" | "SPELL_SMITE" | "SPELL_EUREKA" => {
-                    self.living_champions() != 0
-                }
-                "SPELL_RECKONING" => self.living_soul().is_some() || self.open_tiles(),
-                "SPELL_SALVO" => self.open_tiles(),
-                "SPELL_ERUPTION" => self.blocked != 0,
-                "SPELL_EQUINOX" | "SPELL_INNER_FIRE" => self.recent_living_mover().is_some(),
-                "SPELL_TERRIFY" => self.units.iter().any(|u| u.health == 1),
-                "SPELL_PROLIFERATE" => self.units[PARTY_SIZE..]
+            && match rule {
+                1 => self.living_champions() != 0,
+                2 => true,
+                3 => self.recent_living_mover().is_some(),
+                4 => self.guard_targets() != 0,
+                5 => self.living_soul().is_some() || self.open_tiles(),
+                6 => self.open_tiles(),
+                7 => self.blocked != 0,
+                8 => self.units.iter().any(|u| u.health == 1),
+                9 => self.units[PARTY_SIZE..]
                     .iter()
                     .any(|u| u.health != 0 && u.job.is_minion()),
-                "SPELL_CALL_TO_ARMS" => (0..PARTY_SIZE).any(|i| {
+                10 => (0..PARTY_SIZE).any(|i| {
                     self.units[i].health != 0 && self.adjacent_units(i, true).next().is_some()
                 }),
-                "SPELL_REFLECTION" => (0..PARTY_SIZE).any(|i| {
+                11 => (0..PARTY_SIZE).any(|i| {
                     self.units[i].health != 0
                         && (self.units[i].health != self.turn_start_health[i]
                             || self.summons.has_used_summon(i))
                 }),
-                "SPELL_BARRAGE" | "SPELL_EARTH_SPIKE" => self.units[PARTY_SIZE..].iter().any(|u| {
-                    u.health != 0 && (id != "SPELL_EARTH_SPIKE" || u.job != Job::BombMinion)
-                }),
-                "SPELL_HUNT" | "SPELL_DEMOLISH" | "SPELL_INFERNO" => self.astral_targets(id) != 0,
-                "SPELL_GUARD" => self.guard_targets() != 0,
-                "SPELL_GUARD_2" | "SPELL_INTIMIDATE" | "SPELL_INTIMIDATE_2" | "SPELL_APPLAUSE"
-                | "SPELL_PSYCHIC_WHIP" | "SPELL_FORESIGHT" => self.recent_living_mover().is_some(),
-                "SPELL_EVOKE" | "SPELL_EVOKE_2" => {
-                    self.living_soul().is_some()
-                        || (self.blocked | self.occupancy()).count_ones() < TILE_COUNT as u32
-                }
-                "SPELL_EARTHQUAKE" | "SPELL_CHAOS_BOLT" | "SPELL_DOUBLE_SHOCK" => {
-                    self.units[PARTY_SIZE..].iter().any(|unit| unit.health != 0)
-                }
-                "SPELL_FREEZE" => {
+                12 => self.units[PARTY_SIZE..].iter().any(|u| u.health != 0),
+                13 => self.units[PARTY_SIZE..]
+                    .iter()
+                    .any(|u| u.health != 0 && u.job != Job::BombMinion),
+                14 => {
                     self.units[..PARTY_SIZE]
                         .iter()
-                        .any(|unit| unit.health != 0 && !unit.used)
+                        .any(|u| u.health != 0 && !u.used)
                         && self.astral_targets(id) != 0
                 }
-                "SPELL_CRYSTALLIZE" => self.units[..PARTY_SIZE]
+                15 => self.units[..PARTY_SIZE]
                     .iter()
                     .any(|u| u.health != 0 && u.used),
-                "SPELL_HEROIZE" => self
+                16 => self
                     .recent_living_mover()
                     .is_some_and(|i| self.units[i].used),
-                "SPELL_CALM" | "SPELL_RUSH" | "SPELL_LUNGE" | "SPELL_ENFLAME"
-                | "SPELL_WHITE_WIND" | "SPELL_SHELTER" | "SPELL_SNEAK" | "SPELL_MIASMA"
-                | "SPELL_DISTORTION" | "SPELL_AEGIS" | "SPELL_FINAL_DRAFT"
-                | "SPELL_SECOND_DRAFT" | "SPELL_INSANITY" | "SPELL_PANACEA" | "SPELL_WHIRLWIND"
-                | "SPELL_INSPIRE" | "SPELL_REGENERATE" | "SPELL_REGENERATE_2" => {
-                    self.units[..PARTY_SIZE].iter().any(|unit| unit.health != 0)
-                }
-                "SPELL_REPULSE_2" => self.occupancy() & self.champion_neighbors() != 0,
-                "SPELL_COUNT_FATES" | "SPELL_AGGREGATE" | "SPELL_AGGREGATE_2" | "SPELL_ECLIPSE" => {
-                    true
-                }
-                "SPELL_DETONATE" | "SPELL_DETONATE_2" => {
-                    self.bombs().take(2).count() == 2
-                        || (self.blocked | self.occupancy()).count_ones() < TILE_COUNT as u32
-                }
-                "SPELL_CUBE" | "SPELL_CUBE_2" | "SPELL_SQUARE" | "SPELL_SQUARE_2" => {
-                    self.health_parity_targets(id).next().is_some()
-                }
-                "SPELL_SHADOW_WAVE" => self.units[PARTY_SIZE..]
-                    .iter()
-                    .any(|u| u.health != 0 && u.job.is_minion()),
-                "SPELL_RAZE" => self.raze_targets().next().is_some(),
-                "SPELL_PURIFY" => self.adjacent_enemy_minions().next().is_some(),
-                "SPELL_QUELL" => self.quell_targets().next().is_some(),
-                "SPELL_CHALLENGE_1" | "SPELL_CHALLENGE_2" => self.astral_targets(id) != 0,
-                "SPELL_AIM"
-                | "SPELL_CONSUME"
-                | "SPELL_CONSUME_2"
-                | "SPELL_CHILL"
-                | "SPELL_REPULSE"
-                | "SPELL_LIGHTNING_BOLT"
-                | "SPELL_LIGHTNING_BOLT_2"
-                | "SPELL_FISSURE"
-                | "SPELL_TRAP"
-                | "SPELL_INCINERATE"
-                | "SPELL_DEADEYE"
-                | "SPELL_LIGHTNING_BLAST"
-                | "SPELL_LIGHTNING_BLAST_2" => self.astral_targets(id) != 0,
-                "SPELL_PENANCE" => {
-                    self.units[..PARTY_SIZE].iter().any(|unit| unit.health != 0)
-                        || self.astral_targets(id) != 0
-                }
+                17 => self.occupancy() & self.champion_neighbors() != 0,
+                18 => self.bombs().take(2).count() == 2 || self.open_tiles(),
+                19 => self.health_parity_targets(id).next().is_some(),
+                20 => self.raze_targets().next().is_some(),
+                21 => self.adjacent_enemy_minions().next().is_some(),
+                22 => self.quell_targets().next().is_some(),
+                23 => self.living_champions() != 0 || self.astral_targets(id) != 0,
+                24 => self.astral_targets(id) != 0,
                 _ => false,
             }
+    }
+
+    pub(in crate::legend) fn can_cast_scroll(&self, id: &str) -> bool {
+        super::super::camp::scroll_cast_rule_by_id(id)
+            .is_some_and(|rule| self.can_cast_scroll_rule(rule, id))
     }
 
     pub(in crate::legend) fn cast_scroll(&mut self, id: &'static str) -> ScrollRewards {
@@ -1430,106 +1397,82 @@ impl LegendBattle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::frame_check::{ExtraFmt, assert_frame};
     use super::*;
     use crate::legend::{LEGEND_CAST_SCROLL, LegendSetup};
     use crate::rng::Pcg32;
     use serde_json::{Value, json};
 
     #[test]
-    fn guard_two_heroize_lunge_and_rush_match_the_original() {
-        replay_fixture(
-            include_str!("../../../tests/legend-scroll-effects-oracle.json"),
-            [
-                "SPELL_GUARD_2",
-                "SPELL_HEROIZE",
-                "SPELL_LUNGE",
-                "SPELL_RUSH",
-            ],
-            false,
-        );
-    }
-
-    #[test]
-    fn damage_scrolls_match_the_original() {
-        replay_fixture(
-            include_str!("../../../tests/legend-damage-scroll-oracle.json"),
-            [
-                "SPELL_PENANCE",
-                "SPELL_CHILL",
-                "SPELL_REPULSE",
-                "SPELL_LIGHTNING_BOLT",
-            ],
-            false,
-        );
-    }
-
-    #[test]
-    fn channel_and_revenge_scrolls_match_the_original() {
-        for (source, intimidate, evoke) in [
+    fn scroll_fixtures_match_the_original() {
+        let fixtures: &[(&str, [&'static str; 4], bool)] = &[
+            (
+                include_str!("../../../tests/legend-scroll-effects-oracle.json"),
+                [
+                    "SPELL_GUARD_2",
+                    "SPELL_HEROIZE",
+                    "SPELL_LUNGE",
+                    "SPELL_RUSH",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-damage-scroll-oracle.json"),
+                [
+                    "SPELL_PENANCE",
+                    "SPELL_CHILL",
+                    "SPELL_REPULSE",
+                    "SPELL_LIGHTNING_BOLT",
+                ],
+                false,
+            ),
             (
                 include_str!("../../../tests/legend-channel-scroll-oracle.json"),
-                "SPELL_INTIMIDATE",
-                "SPELL_EVOKE",
+                [
+                    "SPELL_INTIMIDATE",
+                    "SPELL_EVOKE",
+                    "SPELL_ENFLAME",
+                    "SPELL_EARTHQUAKE",
+                ],
+                false,
             ),
             (
                 include_str!("../../../tests/legend-upgraded-scroll-oracle.json"),
-                "SPELL_INTIMIDATE_2",
-                "SPELL_EVOKE_2",
-            ),
-        ] {
-            replay_fixture(
-                source,
-                [intimidate, evoke, "SPELL_ENFLAME", "SPELL_EARTHQUAKE"],
+                [
+                    "SPELL_INTIMIDATE_2",
+                    "SPELL_EVOKE_2",
+                    "SPELL_ENFLAME",
+                    "SPELL_EARTHQUAKE",
+                ],
                 false,
-            );
-        }
-    }
-
-    #[test]
-    fn tempo_scrolls_match_the_original() {
-        replay_fixture(
-            include_str!("../../../tests/legend-tempo-scroll-oracle.json"),
-            [
-                "SPELL_APPLAUSE",
-                "SPELL_WHIRLWIND",
-                "SPELL_FISSURE",
-                "SPELL_INSPIRE",
-            ],
-            false,
-        );
-    }
-
-    #[test]
-    fn psychic_whip_after_a_free_summon_can_make_action_count_negative() {
-        replay_fixture(
-            include_str!("../../../tests/legend-whip-scroll-oracle.json"),
-            ["SPELL_PSYCHIC_WHIP", "SPELL_PENANCE", "SPELL_RUSH", ""],
-            true,
-        );
-    }
-
-    #[test]
-    fn regeneration_and_oracle_scrolls_match_the_original() {
-        replay_fixture(
-            include_str!("../../../tests/legend-recovery-scroll-oracle.json"),
-            [
-                "SPELL_REGENERATE",
-                "SPELL_REGENERATE_2",
-                "SPELL_FORESIGHT",
-                "SPELL_CRYSTALLIZE",
-            ],
-            false,
-        );
-    }
-
-    #[test]
-    fn upgraded_targeting_matches_original_for_enemy_and_friendly_targets() {
-        for source in [
-            include_str!("../../../tests/legend-upgraded-target-1-oracle.json"),
-            include_str!("../../../tests/legend-upgraded-target-2-oracle.json"),
-        ] {
-            replay_fixture(
-                source,
+            ),
+            (
+                include_str!("../../../tests/legend-tempo-scroll-oracle.json"),
+                [
+                    "SPELL_APPLAUSE",
+                    "SPELL_WHIRLWIND",
+                    "SPELL_FISSURE",
+                    "SPELL_INSPIRE",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-whip-scroll-oracle.json"),
+                ["SPELL_PSYCHIC_WHIP", "SPELL_PENANCE", "SPELL_RUSH", ""],
+                true,
+            ),
+            (
+                include_str!("../../../tests/legend-recovery-scroll-oracle.json"),
+                [
+                    "SPELL_REGENERATE",
+                    "SPELL_REGENERATE_2",
+                    "SPELL_FORESIGHT",
+                    "SPELL_CRYSTALLIZE",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-upgraded-target-1-oracle.json"),
                 [
                     "SPELL_REPULSE_2",
                     "SPELL_LIGHTNING_BOLT_2",
@@ -1537,19 +1480,19 @@ mod tests {
                     "SPELL_LIGHTNING_BOLT",
                 ],
                 false,
-            );
-        }
-    }
-
-    #[test]
-    fn execution_and_mark_scrolls_match_the_original() {
-        for source in [
-            include_str!("../../../tests/legend-execution-execute-oracle.json"),
-            include_str!("../../../tests/legend-execution-mark-oracle.json"),
-            include_str!("../../../tests/legend-execution-consume-all-oracle.json"),
-        ] {
-            replay_fixture(
-                source,
+            ),
+            (
+                include_str!("../../../tests/legend-upgraded-target-2-oracle.json"),
+                [
+                    "SPELL_REPULSE_2",
+                    "SPELL_LIGHTNING_BOLT_2",
+                    "SPELL_REPULSE",
+                    "SPELL_LIGHTNING_BOLT",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-execution-execute-oracle.json"),
                 [
                     "SPELL_CONSUME",
                     "SPELL_CONSUME_2",
@@ -1557,18 +1500,29 @@ mod tests {
                     "SPELL_AIM",
                 ],
                 false,
-            );
-        }
-    }
-
-    #[test]
-    fn aggregate_scrolls_award_inventory_items_at_the_original_tier() {
-        for source in [
-            include_str!("../../../tests/legend-aggregate-tier1-oracle.json"),
-            include_str!("../../../tests/legend-aggregate-tier3-oracle.json"),
-        ] {
-            replay_fixture(
-                source,
+            ),
+            (
+                include_str!("../../../tests/legend-execution-mark-oracle.json"),
+                [
+                    "SPELL_CONSUME",
+                    "SPELL_CONSUME_2",
+                    "SPELL_PURIFY",
+                    "SPELL_AIM",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-execution-consume-all-oracle.json"),
+                [
+                    "SPELL_CONSUME",
+                    "SPELL_CONSUME_2",
+                    "SPELL_PURIFY",
+                    "SPELL_AIM",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-aggregate-tier1-oracle.json"),
                 [
                     "SPELL_AGGREGATE",
                     "SPELL_AGGREGATE_2",
@@ -1576,40 +1530,41 @@ mod tests {
                     "SPELL_RUSH",
                 ],
                 false,
-            );
+            ),
+            (
+                include_str!("../../../tests/legend-aggregate-tier3-oracle.json"),
+                [
+                    "SPELL_AGGREGATE",
+                    "SPELL_AGGREGATE_2",
+                    "SPELL_GUARD",
+                    "SPELL_RUSH",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-detonate-oracle.json"),
+                [
+                    "SPELL_DETONATE",
+                    "SPELL_DETONATE_2",
+                    "SPELL_DETONATE",
+                    "SPELL_DETONATE_2",
+                ],
+                false,
+            ),
+            (
+                include_str!("../../../tests/legend-extra-xp-scroll-oracle.json"),
+                [
+                    "SPELL_CALM",
+                    "SPELL_COUNT_FATES",
+                    "SPELL_GUARD",
+                    "SPELL_CALM",
+                ],
+                false,
+            ),
+        ];
+        for &(src, slots, sacred) in fixtures {
+            replay_fixture(src, slots, sacred);
         }
-    }
-
-    #[test]
-    fn detonate_scrolls_spawn_and_execute_bombs_like_the_original() {
-        replay_fixture(
-            include_str!("../../../tests/legend-detonate-oracle.json"),
-            [
-                "SPELL_DETONATE",
-                "SPELL_DETONATE_2",
-                "SPELL_DETONATE",
-                "SPELL_DETONATE_2",
-            ],
-            false,
-        );
-    }
-
-    #[test]
-    fn calm_and_count_fates_match_original_extra_xp() {
-        replay_fixture(
-            include_str!("../../../tests/legend-extra-xp-scroll-oracle.json"),
-            [
-                "SPELL_CALM",
-                "SPELL_COUNT_FATES",
-                "SPELL_GUARD",
-                "SPELL_CALM",
-            ],
-            false,
-        );
-    }
-
-    #[test]
-    fn board_scrolls_match_original_including_inventory_replacement() {
         for trace in include_str!("../../../tests/legend-board-scroll-oracle.jsonl").lines() {
             let oracle: Value = serde_json::from_str(trace).unwrap();
             let slots = match oracle["case"].as_str().unwrap() {
@@ -1650,72 +1605,10 @@ mod tests {
                     "SPELL_RUSH",
                     "",
                 ],
-                _ => panic!("unknown board scroll fixture"),
+                c => panic!("unknown board scroll fixture {c}"),
             };
             replay_fixture(trace, slots, false);
         }
-    }
-
-    #[test]
-    fn chained_casts_update_last_scroll_to_the_last_child() {
-        for line in
-            include_str!("../../../tests/legend-cast-chain-last-scroll-oracle.jsonl").lines()
-        {
-            let record: Value = serde_json::from_str(line).unwrap();
-            let case = record["case"].as_str().unwrap().to_owned();
-            let slots: [&'static str; 4] = match case.as_str() {
-                "cast_chain" => [
-                    "SPELL_INNER_FIRE",
-                    "SPELL_INNER_FIRE",
-                    "SPELL_HUNT",
-                    "SPELL_HUNT",
-                ],
-                "draw_chain" => ["SPELL_EUREKA", "SPELL_GUARD", "SPELL_RUSH", ""],
-                other => panic!("unknown cast chain fixture {other}"),
-            };
-            let seed = 42;
-            let mut battle = LegendBattle::from_setup_with_roster(
-                LegendSetup::from_seed(seed).encounter(0, 0).unwrap(),
-                Pcg32::new(seed),
-                Pcg32::new(seed),
-                ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
-            )
-            .unwrap();
-            let mut party = crate::legend::LegendParty::new(
-                seed,
-                ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
-                2,
-                true,
-            )
-            .unwrap();
-            party.set_scrolls_for_fixture(slots.map(|id| (!id.is_empty()).then_some(id)));
-            for step in record["casts"].as_array().unwrap() {
-                let action = step[0].as_u64().unwrap() as u16;
-                if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
-                    party.cast_battle_scroll(&mut battle, usize::from(slot));
-                } else {
-                    battle.step(action).unwrap();
-                }
-                let last = step[2].as_str().unwrap();
-                let expected = match last {
-                    "" => 0,
-                    "SPELL_EUREKA" => crate::legend::camp::scroll_code("SPELL_EUREKA"),
-                    "SPELL_INSPIRE" => crate::legend::camp::scroll_code("SPELL_INSPIRE"),
-                    "SPELL_INNER_FIRE" => crate::legend::camp::scroll_code("SPELL_INNER_FIRE"),
-                    "SPELL_HUNT" => crate::legend::camp::scroll_code("SPELL_HUNT"),
-                    other => panic!("unexpected cast {other}"),
-                };
-                assert_eq!(
-                    battle.last_scroll_code(),
-                    expected,
-                    "{case} action {action}: last scroll must be the last child cast ({last})"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn remaining_scrolls_match_original() {
         for trace in include_str!("../../../tests/legend-extra-scroll-oracle.jsonl").lines() {
             let oracle: Value = serde_json::from_str(trace).unwrap();
             let slots = match oracle["case"].as_str().unwrap().split('-').next().unwrap() {
@@ -1758,24 +1651,73 @@ mod tests {
                 ],
                 "challenge2" => ["SPELL_CHALLENGE_2", "SPELL_MIASMA", "SPELL_RUSH", ""],
                 "bomb_sweep" => ["SPELL_ERUPTION", "SPELL_FREEZE", "SPELL_DISTORTION", ""],
-                case => panic!("unknown extra scroll fixture {case}"),
+                c => panic!("unknown extra scroll fixture {c}"),
             };
             replay_fixture(trace, slots, false);
         }
     }
 
-    fn replay_fixture(source: &str, scroll_ids: [&'static str; 4], sacred_flame: bool) {
-        let oracle: Value = serde_json::from_str(source).unwrap();
-        let seed = 42;
-        let mut battle = LegendBattle::from_setup_with_roster(
-            LegendSetup::from_seed(seed).encounter(0, 0).unwrap(),
-            Pcg32::new(seed),
-            Pcg32::new(seed),
-            ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
+    #[test]
+    fn chained_casts_update_last_scroll_to_the_last_child() {
+        for line in
+            include_str!("../../../tests/legend-cast-chain-last-scroll-oracle.jsonl").lines()
+        {
+            let record: Value = serde_json::from_str(line).unwrap();
+            let case = record["case"].as_str().unwrap();
+            let slots = match case {
+                "cast_chain" => [
+                    "SPELL_INNER_FIRE",
+                    "SPELL_INNER_FIRE",
+                    "SPELL_HUNT",
+                    "SPELL_HUNT",
+                ],
+                "draw_chain" => ["SPELL_EUREKA", "SPELL_GUARD", "SPELL_RUSH", ""],
+                other => panic!("unknown cast chain fixture {other}"),
+            };
+            let (mut battle, mut party) = scroll_fixture_env(slots);
+            for step in record["casts"].as_array().unwrap() {
+                let action = step[0].as_u64().unwrap() as u16;
+                if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
+                    party.cast_battle_scroll(&mut battle, usize::from(slot));
+                } else {
+                    battle.step(action).unwrap();
+                }
+                let last = step[2].as_str().unwrap();
+                let expected = if last.is_empty() {
+                    0
+                } else {
+                    crate::legend::camp::scroll_code(last)
+                };
+                assert_eq!(
+                    battle.last_scroll_code(),
+                    expected,
+                    "{case} action {action} ({last})"
+                );
+            }
+        }
+    }
+
+    fn scroll_fixture_env(slots: [&'static str; 4]) -> (LegendBattle, crate::legend::LegendParty) {
+        let roster = ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"];
+        let battle = LegendBattle::from_setup_with_roster(
+            LegendSetup::from_seed(42).encounter(0, 0).unwrap(),
+            Pcg32::new(42),
+            Pcg32::new(42),
+            roster,
         )
         .unwrap();
+        let mut party = crate::legend::LegendParty::new(42, roster, 2, true).unwrap();
+        party.set_scrolls_for_fixture(slots.map(|id| (!id.is_empty()).then_some(id)));
+        (battle, party)
+    }
+
+    fn replay_fixture(source: &str, scroll_ids: [&'static str; 4], sacred_flame: bool) {
+        let oracle: Value = serde_json::from_str(source).unwrap();
+        let (mut battle, mut party) = scroll_fixture_env(scroll_ids);
         if sacred_flame {
-            battle.summons.equipped[8] = Some(super::super::summon::ShiftSkill::SacredFlame);
+            battle
+                .summons
+                .set_slot(8, Some(super::super::summon::ShiftSkill::SacredFlame));
         }
         if oracle.get("mark").is_some() && oracle.get("case").is_none() {
             battle.passives.war_cry = true;
@@ -1791,7 +1733,7 @@ mod tests {
             battle.units[1].poison = true;
         }
         match oracle["case"].as_str() {
-            Some(case) if case.starts_with("finishers") => {
+            Some(c) if c.starts_with("finishers") => {
                 battle.passives.war_cry = true;
                 battle.units[0].health = 4;
                 battle.units[1].health = 3;
@@ -1803,7 +1745,9 @@ mod tests {
             }
             Some("mirror") => {
                 battle.units[0].health = 7;
-                battle.summons.equipped[0] = Some(super::super::summon::ShiftSkill::Glide);
+                battle
+                    .summons
+                    .set_slot(0, Some(super::super::summon::ShiftSkill::Glide));
             }
             Some("mending") => {
                 battle.units[0].health -= 3;
@@ -1823,14 +1767,6 @@ mod tests {
             }
             _ => {}
         }
-        let mut party = crate::legend::LegendParty::new(
-            seed,
-            ["BASTION_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
-            2,
-            true,
-        )
-        .unwrap();
-        party.set_scrolls_for_fixture(scroll_ids.map(|id| (!id.is_empty()).then_some(id)));
         for ((frame, scroll), detail) in oracle["frame"]
             .as_array()
             .unwrap()
@@ -1839,137 +1775,97 @@ mod tests {
             .zip(oracle["scroll_detail"].as_array().unwrap())
         {
             let index = format!("{} {}", oracle["case"], frame[1]);
-            if let Some(action) = frame[3].as_u64() {
-                let action = action as u16;
+            if let Some(a) = frame[3].as_u64().map(|a| a as u16) {
                 let basic = battle.legal_actions();
-                let legal = basic
+                let legal: Vec<_> = basic
                     .iter()
-                    .chain(
-                        party
-                            .scrolls()
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(slot, spell)| {
-                                spell
-                                    .filter(|id| battle.can_cast_scroll(id))
-                                    .map(|_| LEGEND_CAST_SCROLL + slot as u16)
-                            }),
-                    )
-                    .chain(battle.summon_actions(basic));
-                assert_eq!(json!(legal.collect::<Vec<_>>()), frame[2], "{index}");
-                if action >= crate::legend::LEGEND_CAST_SUMMON {
-                    battle.cast_summon(action).unwrap();
-                } else if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
+                    .chain(party.scrolls().iter().enumerate().filter_map(|(s, sp)| {
+                        sp.filter(|id| battle.can_cast_scroll(id))
+                            .map(|_| LEGEND_CAST_SCROLL + s as u16)
+                    }))
+                    .chain(battle.summon_actions(basic))
+                    .collect();
+                assert_eq!(json!(legal), frame[2], "{index}");
+                if a >= crate::legend::LEGEND_CAST_SUMMON {
+                    battle.cast_summon(a).unwrap();
+                } else if let Some(slot) = a.checked_sub(LEGEND_CAST_SCROLL) {
                     party.cast_battle_scroll(&mut battle, usize::from(slot));
                 } else {
-                    battle.step(action).unwrap();
+                    battle.step(a).unwrap();
                 }
             }
-            let champions = &battle.units[..PARTY_SIZE];
-            let state = &frame[4];
-            let positions = battle.units[..state[4].as_array().unwrap().len()]
-                .iter()
-                .map(|unit| {
-                    let [x, y] = battle.board.coords[usize::from(unit.tile)];
-                    json!([x, y, unit.health, u8::from(unit.used)])
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(json!(positions), state[4], "{index}");
-            assert_eq!(json!(battle.turn), state[0], "{index}");
-            assert_eq!(json!(battle.outcome() as u8), state[1], "{index}");
-            assert_eq!(json!(battle.actions), state[2], "{index}");
-            assert_eq!(json!(battle.overkill()), state[3], "{index}");
-            assert_eq!(json!(battle.blocked), frame[6], "{index}");
+            assert_frame(&battle, frame, ExtraFmt::Full, &index);
             assert_eq!(json!(party.scrolls()), scroll[2], "{index}");
-            let mut enemies = battle.units[positions.len()..]
-                .iter()
-                .filter(|u| u.health != 0)
-                .map(|u| {
-                    let row = if u.job == Job::SoulMinion {
-                        json!([u.tile, u.health, u.job_id(), u.max_health()])
-                    } else if u.job == Job::BombMinion {
-                        json!([u.tile, u.health, u.job_id()])
-                    } else if u.job.is_minion() {
-                        json!([u.tile, u.health])
-                    } else {
-                        json!([u.tile, u.health, u.job_id()])
-                    };
-                    (u.tile, row)
-                })
-                .collect::<Vec<_>>();
-            enemies.sort_unstable_by_key(|(tile, _)| *tile);
-            assert_eq!(
-                json!(enemies.into_iter().map(|(_, row)| row).collect::<Vec<_>>()),
-                frame[5],
-                "{index}"
-            );
-            if let Some(extra_xp) = oracle.get("extra_xp") {
-                let expected = &extra_xp[(frame[1].as_i64().unwrap() + 1) as usize][1];
-                assert_eq!(json!(battle.extra_xp), *expected, "XP at {index}");
+            let fi = (frame[1].as_i64().unwrap() + 1) as usize;
+            let n = frame[4][4].as_array().unwrap().len();
+            let c = &battle.units[..PARTY_SIZE];
+            if let Some(v) = oracle.get("extra_xp") {
+                assert_eq!(json!(battle.extra_xp), v[fi][1], "XP {index}");
             }
-            if let Some(status) = oracle.get("status") {
-                let expected = &status[(frame[1].as_i64().unwrap() + 1) as usize];
-                let tracked = battle.units[..positions.len()]
+            if let Some(v) = oracle.get("status") {
+                let tracked: Vec<_> = battle.units[..n]
                     .iter()
                     .map(|u| json!([u.revenge, u.poison, u.protect]))
-                    .collect::<Vec<_>>();
-                let soul = battle
+                    .collect();
+                let soul: Vec<_> = battle
                     .living_soul()
+                    .into_iter()
                     .map(|i| {
                         let u = battle.units[i];
-                        vec![json!([u.mark, u.rebirth])]
+                        json!([u.mark, u.rebirth])
                     })
-                    .unwrap_or_default();
-                assert_eq!(json!(tracked), expected[1], "status at {index}");
-                assert_eq!(json!(soul), expected[2], "Soul status at {index}");
+                    .collect();
+                assert_eq!(json!(tracked), v[fi][1], "status {index}");
+                assert_eq!(json!(soul), v[fi][2], "Soul {index}");
             }
-            if let Some(speed) = oracle.get("speed") {
-                let actual = champions
-                    .iter()
-                    .map(|unit| unit.speed_up)
-                    .collect::<Vec<_>>();
-                let expected = &speed[(frame[1].as_i64().unwrap() + 1) as usize][2];
-                assert_eq!(json!(actual), *expected, "Speed at {index}");
+            if let Some(v) = oracle.get("speed") {
+                assert_eq!(
+                    json!(c.iter().map(|u| u.speed_up).collect::<Vec<_>>()),
+                    v[fi][2],
+                    "Speed {index}"
+                );
             }
-            if let Some(mark) = oracle.get("mark") {
-                let actual = battle.units[..positions.len()]
-                    .iter()
-                    .map(|unit| unit.mark)
-                    .collect::<Vec<_>>();
-                let expected = &mark[(frame[1].as_i64().unwrap() + 1) as usize][1];
-                assert_eq!(json!(actual), *expected, "Mark at {index}");
+            if let Some(v) = oracle.get("mark") {
+                assert_eq!(
+                    json!(battle.units[..n].iter().map(|u| u.mark).collect::<Vec<_>>()),
+                    v[fi][1],
+                    "Mark {index}"
+                );
             }
-            if let Some(confuse) = oracle.get("confuse") {
-                let actual = champions
-                    .iter()
-                    .map(|unit| unit.confuse)
-                    .collect::<Vec<_>>();
-                let expected = &confuse[(frame[1].as_i64().unwrap() + 1) as usize][1];
-                assert_eq!(json!(actual), *expected, "Confuse at {index}");
+            if let Some(v) = oracle.get("confuse") {
+                assert_eq!(
+                    json!(c.iter().map(|u| u.confuse).collect::<Vec<_>>()),
+                    v[fi][1],
+                    "Confuse {index}"
+                );
             }
-            if let Some(revenge) = oracle.get("revenge") {
-                let actual = battle.units[..positions.len()]
-                    .iter()
-                    .map(|u| u.revenge)
-                    .collect::<Vec<_>>();
-                let expected = &revenge[(frame[1].as_i64().unwrap() + 1) as usize][1];
-                assert_eq!(json!(actual), *expected, "Revenge at {index}");
+            if let Some(v) = oracle.get("revenge") {
+                assert_eq!(
+                    json!(
+                        battle.units[..n]
+                            .iter()
+                            .map(|u| u.revenge)
+                            .collect::<Vec<_>>()
+                    ),
+                    v[fi][1],
+                    "Revenge {index}"
+                );
             }
             for (actual, expected) in [
                 (
-                    json!(champions.iter().map(|u| u.protect).collect::<Vec<_>>()),
+                    json!(c.iter().map(|u| u.protect).collect::<Vec<_>>()),
                     &scroll[3],
                 ),
                 (
-                    json!(champions.iter().map(|u| u.haste).collect::<Vec<_>>()),
+                    json!(c.iter().map(|u| u.haste).collect::<Vec<_>>()),
                     &scroll[4],
                 ),
                 (
-                    json!(champions.iter().map(|u| u.lunge).collect::<Vec<_>>()),
+                    json!(c.iter().map(|u| u.lunge).collect::<Vec<_>>()),
                     &detail[2],
                 ),
                 (
-                    json!(champions.iter().map(|u| u.fatigue).collect::<Vec<_>>()),
+                    json!(c.iter().map(|u| u.fatigue).collect::<Vec<_>>()),
                     &detail[3],
                 ),
                 (

@@ -375,6 +375,7 @@ impl LegendBattle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::frame_check::{ExtraFmt, assert_frame, draft_campaign, frame_parts};
     use super::*;
     use crate::{legend::LegendSetup, rng::Pcg32};
     use serde_json::{Value, json};
@@ -412,54 +413,18 @@ mod tests {
                     );
                     battle.step(action as u16).unwrap();
                 }
-                let roster: Vec<_> = battle.units()[..roster_len]
-                    .iter()
-                    .map(|unit| {
-                        let [x, y] = battle.board().coords[usize::from(unit.tile())];
-                        json!([x, y, unit.health(), u8::from(unit.used())])
-                    })
-                    .collect();
-                let mut extras = battle.units()[roster_len..]
-                    .iter()
-                    .filter(|unit| unit.health() != 0)
-                    .collect::<Vec<_>>();
-                extras.sort_unstable_by_key(|unit| unit.tile());
-                let extras = extras
-                    .iter()
-                    .map(|unit| {
-                        if unit.is_minion() {
-                            json!([unit.tile(), unit.health()])
-                        } else {
-                            json!([unit.tile(), unit.health(), unit.job_id()])
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                let actual = json!([
-                    battle.turn(),
-                    battle.outcome() as u8,
-                    battle.actions(),
-                    battle.overkill(),
-                    roster
-                ]);
+                let (actual, extras) = frame_parts(&battle, roster_len, ExtraFmt::NonMinion);
                 if actual != frame[4]
-                    || json!(extras) != frame[5]
+                    || extras != frame[5]
                     || json!(battle.blocked_tiles()) != frame[6]
                 {
-                    failures.push(format!("{upgrade} seed {seed} frame {} action {}: actual {actual} {extras:?} expected {} {}", frame[1], frame[3], frame[4], frame[5]));
+                    failures.push(format!("{upgrade} seed {seed} frame {} action {}: actual {actual} {extras} expected {} {}", frame[1], frame[3], frame[4], frame[5]));
                     break;
                 }
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
-}
-
-#[cfg(test)]
-mod captain_tests {
-    use crate::legend::{
-        LEGEND_PICK_CHAMPION, LEGEND_PICK_LEADER, LegendCampaign, legend_champions,
-    };
-    use serde_json::{Value, json};
 
     #[test]
     fn captain_draft_and_combat_match_the_original() {
@@ -471,77 +436,25 @@ mod captain_tests {
                 "butcher" => (["BASTION_JOB", "ACOLYTE_JOB", "BUTCHER_JOB"], 2),
                 _ => panic!("unknown fixture captain"),
             };
-            let seed = frames[0][0][0].as_u64().unwrap();
-            let mut game = LegendCampaign::full_unlock(seed);
-            for id in roster {
-                let index = legend_champions()
-                    .iter()
-                    .position(|job| job.id == id)
-                    .unwrap();
-                game.step(LEGEND_PICK_CHAMPION + index as u16).unwrap();
-            }
-            game.step(LEGEND_PICK_LEADER + leader).unwrap();
+            let mut game = draft_campaign(frames[0][0][0].as_u64().unwrap(), roster, leader);
             if captain == "butcher" {
                 game.set_abattoir_fixture();
             }
             for [frame, mark] in frames {
-                let index = &frame[1];
+                let label = format!("{captain} {}", frame[1]);
                 if let Some(action) = frame[3].as_u64() {
-                    let legal = game.legal_actions().collect::<Vec<_>>();
-                    assert_eq!(json!(legal), frame[2], "{captain} {index} legal actions");
+                    assert_eq!(
+                        json!(game.legal_actions().collect::<Vec<_>>()),
+                        frame[2],
+                        "{label}"
+                    );
                     game.step(action as u16).unwrap();
                 }
                 let battle = game.battle();
+                assert_frame(battle, &frame, ExtraFmt::Bomb, &label);
                 let count = frame[4][4].as_array().unwrap().len();
-                let positions = battle.units[..count]
-                    .iter()
-                    .map(|unit| {
-                        let [x, y] = battle.board.coords[usize::from(unit.tile)];
-                        json!([x, y, unit.health, u8::from(unit.used)])
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(
-                    json!([
-                        battle.turn,
-                        battle.outcome() as u8,
-                        battle.actions(),
-                        battle.overkill(),
-                        positions
-                    ]),
-                    frame[4],
-                    "{captain} {index} state"
-                );
-                assert_eq!(
-                    json!(battle.blocked),
-                    frame[6],
-                    "{captain} {index} obstacles"
-                );
-                let mut minions = battle.units[count..]
-                    .iter()
-                    .filter(|unit| unit.health != 0)
-                    .collect::<Vec<_>>();
-                minions.sort_unstable_by_key(|unit| unit.tile);
-                let minions = minions
-                    .into_iter()
-                    .map(|unit| {
-                        if unit.job_id() == "BOMB" {
-                            json!([unit.tile, unit.health, unit.job_id()])
-                        } else {
-                            json!([unit.tile, unit.health])
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(json!(minions), frame[5], "{captain} {index} minions");
-                assert_eq!(
-                    json!(
-                        battle.units[..count]
-                            .iter()
-                            .map(|unit| unit.mark)
-                            .collect::<Vec<_>>()
-                    ),
-                    mark[1],
-                    "{captain} {index} Mark"
-                );
+                let marks: Vec<_> = battle.units[..count].iter().map(|u| u.mark).collect();
+                assert_eq!(json!(marks), mark[1], "{label} Mark");
             }
         }
     }

@@ -67,6 +67,60 @@ struct ScrollMeta {
     power: u8,
     once: bool,
     code: i16,
+    cast_rule: u8,
+}
+
+fn scroll_cast_rule_for(id: &str) -> u8 {
+    match id {
+        "SPELL_SACRIFICE_1" | "SPELL_SMOKESCREEN" | "SPELL_COMMUNION" | "SPELL_SOUL_CLEAVE"
+        | "SPELL_SMITE" | "SPELL_EUREKA" | "SPELL_CALM" | "SPELL_RUSH" | "SPELL_LUNGE"
+        | "SPELL_ENFLAME" | "SPELL_WHITE_WIND" | "SPELL_SHELTER" | "SPELL_SNEAK"
+        | "SPELL_MIASMA" | "SPELL_DISTORTION" | "SPELL_AEGIS" | "SPELL_FINAL_DRAFT"
+        | "SPELL_SECOND_DRAFT" | "SPELL_INSANITY" | "SPELL_PANACEA" | "SPELL_WHIRLWIND"
+        | "SPELL_INSPIRE" | "SPELL_REGENERATE" | "SPELL_REGENERATE_2" => 1, // living_champions != 0
+        "SPELL_COUNT_FATES" | "SPELL_AGGREGATE" | "SPELL_AGGREGATE_2" | "SPELL_ECLIPSE" => 2, // always
+        "SPELL_EQUINOX" | "SPELL_INNER_FIRE" | "SPELL_GUARD_2" | "SPELL_INTIMIDATE"
+        | "SPELL_INTIMIDATE_2" | "SPELL_APPLAUSE" | "SPELL_PSYCHIC_WHIP" | "SPELL_FORESIGHT" => 3, // recent_living_mover
+        "SPELL_GUARD" => 4,
+        "SPELL_RECKONING" | "SPELL_EVOKE" | "SPELL_EVOKE_2" => 5, // living_soul || open_tiles
+        "SPELL_SALVO" => 6,                                       // open_tiles
+        "SPELL_ERUPTION" => 7,                                    // blocked != 0
+        "SPELL_TERRIFY" => 8,                                     // any hp == 1
+        "SPELL_PROLIFERATE" | "SPELL_SHADOW_WAVE" => 9,           // any living minion
+        "SPELL_CALL_TO_ARMS" => 10,
+        "SPELL_REFLECTION" => 11,
+        "SPELL_BARRAGE" | "SPELL_EARTHQUAKE" | "SPELL_CHAOS_BOLT" | "SPELL_DOUBLE_SHOCK" => 12, // any living enemy
+        "SPELL_EARTH_SPIKE" => 13,
+        "SPELL_FREEZE" => 14,
+        "SPELL_CRYSTALLIZE" => 15,
+        "SPELL_HEROIZE" => 16,
+        "SPELL_REPULSE_2" => 17,
+        "SPELL_DETONATE" | "SPELL_DETONATE_2" => 18,
+        "SPELL_CUBE" | "SPELL_CUBE_2" | "SPELL_SQUARE" | "SPELL_SQUARE_2" => 19,
+        "SPELL_RAZE" => 20,
+        "SPELL_PURIFY" => 21,
+        "SPELL_QUELL" => 22,
+        "SPELL_PENANCE" => 23,
+        "SPELL_HUNT"
+        | "SPELL_DEMOLISH"
+        | "SPELL_INFERNO"
+        | "SPELL_CHALLENGE_1"
+        | "SPELL_CHALLENGE_2"
+        | "SPELL_AIM"
+        | "SPELL_CONSUME"
+        | "SPELL_CONSUME_2"
+        | "SPELL_CHILL"
+        | "SPELL_REPULSE"
+        | "SPELL_LIGHTNING_BOLT"
+        | "SPELL_LIGHTNING_BOLT_2"
+        | "SPELL_FISSURE"
+        | "SPELL_TRAP"
+        | "SPELL_INCINERATE"
+        | "SPELL_DEADEYE"
+        | "SPELL_LIGHTNING_BLAST"
+        | "SPELL_LIGHTNING_BLAST_2" => 24, // astral_targets != 0
+        _ => 0,
+    }
 }
 
 struct SummonMeta {
@@ -164,6 +218,7 @@ fn index() -> &'static CampIndex {
                 power: s.power as u8,
                 once: s.once,
                 code: i as i16 + 1,
+                cast_rule: scroll_cast_rule_for(&s.id),
             })
             .collect();
         let mut spell_by_id: Vec<(Id, u8)> = spells
@@ -317,7 +372,19 @@ pub(super) fn scroll_power(id: Id) -> u16 {
 }
 
 #[inline]
-pub(super) fn scroll_code(id: Id) -> i16 {
+pub(super) fn scroll_cast_rule(idx: u8) -> (u8, Id) {
+    let m = &index().spells[usize::from(idx)];
+    (m.cast_rule, m.id)
+}
+
+#[inline]
+pub(super) fn scroll_cast_rule_by_id(id: &str) -> Option<u8> {
+    let cat = index();
+    Some(cat.spells[usize::from(cat.spell_idx(id)?)].cast_rule)
+}
+
+#[inline]
+pub(super) fn scroll_code(id: &str) -> i16 {
     let cat = index();
     cat.spells[usize::from(cat.spell_idx(id).expect("catalog scroll"))].code
 }
@@ -538,11 +605,19 @@ impl LegendParty {
     pub fn scrolls(&self) -> &[Option<Id>; SCROLL_SLOTS] {
         &self.scrolls
     }
+    #[inline]
+    pub(super) fn scroll_ids(&self) -> &[Option<u8>; SCROLL_SLOTS] {
+        &self.scroll_ids
+    }
 
-    pub(super) fn opening_summons(&self, rng: &mut Pcg32) -> Vec<(usize, usize, Id)> {
+    pub(super) fn opening_summons(
+        &self,
+        rng: &mut Pcg32,
+    ) -> ([(usize, usize, Id); PARTY_SIZE], usize) {
+        let mut gained = [(0, 0, ""); PARTY_SIZE];
         let captain = self.jobs[self.leader];
         if !matches!(captain, "BASTION_JOB" | "ORACLE_JOB") {
-            return Vec::new();
+            return (gained, 0);
         }
         let cat = index();
         let honor_unit = cat
@@ -551,7 +626,7 @@ impl LegendParty {
             .find(|s| s.id == "SKILL_RESCUE")
             .unwrap()
             .unit_idx;
-        let mut gained = Vec::with_capacity(2);
+        let mut gained_len = 0;
         let mut pool = [0usize; 32];
         for owner in 0..PARTY_SIZE {
             let mut len = 0;
@@ -571,10 +646,11 @@ impl LegendParty {
             }
             if len != 0 {
                 let idx = pool[pick(rng, len)];
-                gained.push((owner, idx, cat.summons[idx].id));
+                gained[gained_len] = (owner, idx, cat.summons[idx].id);
+                gained_len += 1;
             }
         }
-        gained
+        (gained, gained_len)
     }
 
     pub(super) fn discover_opening_scroll(&mut self, rng: &mut Pcg32) {
