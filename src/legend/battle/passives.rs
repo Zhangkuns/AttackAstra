@@ -360,14 +360,15 @@ mod tests {
             });
             let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
             let roster_len = PARTY_SIZE + setup.enemies.len();
-            let mut battle = LegendBattle::build(
-                setup,
+            let mut battle = LegendBattle::construct_inline(
+                LegendBattle::inline_from_encounter(setup).unwrap(),
                 Pcg32::new(seed),
                 Pcg32::new(seed),
                 ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
                 passives,
             )
             .unwrap();
+            battle.start_turn();
             for frame in frames {
                 if let Some(a) = frame[3].as_u64() {
                     assert_eq!(

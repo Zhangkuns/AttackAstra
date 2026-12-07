@@ -258,6 +258,12 @@ pub struct LegendUnit {
     pub(in crate::legend) execute_threshold_bonus: i16,
 }
 
+macro_rules! copy_getters {
+    ($($name:ident => $field:ident : $ty:ty),+ $(,)?) => {
+        $(pub fn $name(self) -> $ty { self.$field })+
+    };
+}
+
 #[allow(dead_code)]
 impl LegendUnit {
     fn new(job: Job, tile: u8, health: u16) -> Self {
@@ -269,59 +275,35 @@ impl LegendUnit {
             ..Self::default()
         }
     }
-
     pub(super) fn clear_death_modifiers(&mut self) {
-        self.mark = 0;
-        self.protect = false;
-        self.fatigue = false;
-        self.curse = false;
-        self.poison = false;
-        self.confuse = false;
-        self.haste = 0;
-        self.lunge = false;
+        (
+            self.mark,
+            self.protect,
+            self.fatigue,
+            self.curse,
+            self.poison,
+            self.confuse,
+            self.haste,
+            self.lunge,
+        ) = (0, false, false, false, false, false, 0, false);
     }
-
+    copy_getters!(
+        tile => tile: u8, health => health: u16, used => used: bool,
+        has_rebirth => rebirth: bool, has_protect => protect: bool, haste => haste: u16,
+        speed_up => speed_up: u16, has_lunge => lunge: bool, has_fatigue => fatigue: bool,
+        revenge => revenge: u16,
+    );
     pub fn job_id(self) -> &'static str {
         self.job.id()
-    }
-    pub fn tile(self) -> u8 {
-        self.tile
-    }
-    pub fn health(self) -> u16 {
-        self.health
     }
     pub fn max_health(self) -> u16 {
         self.max_health.saturating_add(self.earth_health)
     }
-    pub fn used(self) -> bool {
-        self.used
-    }
     pub fn is_minion(self) -> bool {
         self.job.is_minion()
     }
-    pub fn has_rebirth(self) -> bool {
-        self.rebirth
-    }
-    pub fn has_protect(self) -> bool {
-        self.protect
-    }
-    pub fn haste(self) -> u16 {
-        self.haste
-    }
     pub fn has_speed_up(self) -> bool {
         self.speed_up != 0
-    }
-    pub fn speed_up(self) -> u16 {
-        self.speed_up
-    }
-    pub fn has_lunge(self) -> bool {
-        self.lunge
-    }
-    pub fn has_fatigue(self) -> bool {
-        self.fatigue
-    }
-    pub fn revenge(self) -> u16 {
-        self.revenge
     }
     pub(super) fn tile_features(self) -> [i16; 4] {
         let flags = i16::from(self.used)
@@ -331,7 +313,7 @@ impl LegendUnit {
             | (i16::from(self.poison) << 4)
             | (i16::from(self.confuse) << 5)
             | (i16::from(self.rebirth) << 6)
-            | (i16::from(self.has_speed_up()) << 7)
+            | (i16::from(self.speed_up != 0) << 7)
             | ((self.speed_up.min(127) as i16) << 8);
         [
             i16::from(self.job as u8) + 1,
@@ -342,12 +324,13 @@ impl LegendUnit {
     }
     pub(super) fn modifier_features(self) -> [i16; 5] {
         [
-            self.mark.min(i16::MAX as u16) as i16,
-            self.revenge.min(i16::MAX as u16) as i16,
-            self.damage_up.min(i16::MAX as u16) as i16,
-            self.damage_down.min(i16::MAX as u16) as i16,
-            i16::from(self.activated),
+            self.mark,
+            self.revenge,
+            self.damage_up,
+            self.damage_down,
+            u16::from(self.activated),
         ]
+        .map(|v| v.min(i16::MAX as u16) as i16)
     }
 }
 
@@ -396,30 +379,30 @@ pub struct LegendBattle {
 
 #[allow(dead_code)]
 impl LegendBattle {
-    /// Start the Legend encounter if its biome and enemy jobs are implemented.
-    /// Uses the oracle's fixed Templar, Acolyte and Gladiator deployments.
     pub fn first_encounter(seed: u64) -> Option<Self> {
         Self::for_encounter(seed, 0, 0)
     }
-
-    /// Starts an independent encounter with the battle RNG initialized from the seed.
-    /// Returns `None` for an out-of-range index or a roster with unsupported jobs.
     pub fn for_encounter(seed: u64, region: usize, encounter: usize) -> Option<Self> {
-        let setup = LegendSetup::from_seed(seed).encounter(region, encounter)?;
-        Self::from_setup(setup, Pcg32::new(seed), Pcg32::new(seed))
+        Self::for_basic_roster(
+            seed,
+            region,
+            encounter,
+            ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
+        )
     }
-
-    /// Independent Legend encounter with a custom roster's basic skills.
     pub fn for_basic_roster(
         seed: u64,
         region: usize,
         encounter: usize,
         roster: [&str; 3],
     ) -> Option<Self> {
-        let setup = LegendSetup::from_seed(seed).encounter(region, encounter)?;
-        Self::from_setup_with_roster(setup, Pcg32::new(seed), Pcg32::new(seed), roster)
+        Self::from_setup_with_roster(
+            LegendSetup::from_seed(seed).encounter(region, encounter)?,
+            Pcg32::new(seed),
+            Pcg32::new(seed),
+            roster,
+        )
     }
-
     pub(super) fn from_setup(
         setup: super::LegendEncounter,
         rng: Pcg32,
@@ -432,16 +415,22 @@ impl LegendBattle {
             ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
         )
     }
-
     pub(super) fn from_setup_with_roster(
         setup: super::LegendEncounter,
         rng: Pcg32,
         global_rng: Pcg32,
         roster: [&str; 3],
     ) -> Option<Self> {
-        Self::build(setup, rng, global_rng, roster, BattlePassives::default())
+        let mut b = Self::construct_inline(
+            Self::inline_from_encounter(setup)?,
+            rng,
+            global_rng,
+            roster,
+            BattlePassives::default(),
+        )?;
+        b.start_turn();
+        Some(b)
     }
-
     pub(super) fn from_party_inline(
         setup: super::InlineEncounter,
         rng: Pcg32,
@@ -450,37 +439,63 @@ impl LegendBattle {
     ) -> Option<Self> {
         Self::init_party(setup, rng, global_rng, party, true)
     }
-
     pub(super) fn from_setup_inline(
         setup: super::InlineEncounter,
         rng: Pcg32,
         global_rng: Pcg32,
     ) -> Option<Self> {
-        let mut battle = Self::construct_inline(
+        let mut b = Self::construct_inline(
             setup,
             rng,
             global_rng,
             ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
             BattlePassives::default(),
         )?;
-        battle.start_turn();
-        Some(battle)
+        b.start_turn();
+        Some(b)
+    }
+    pub(super) fn from_party(
+        setup: super::LegendEncounter,
+        rng: Pcg32,
+        global_rng: Pcg32,
+        party: &mut LegendParty,
+    ) -> Option<Self> {
+        Self::init_party(
+            Self::inline_from_encounter(setup)?,
+            rng,
+            global_rng,
+            party,
+            true,
+        )
+    }
+    #[cfg(test)]
+    pub(super) fn from_party_deferred(
+        setup: super::LegendEncounter,
+        rng: Pcg32,
+        global_rng: Pcg32,
+        party: &mut LegendParty,
+    ) -> Option<Self> {
+        Self::init_party(
+            Self::inline_from_encounter(setup)?,
+            rng,
+            global_rng,
+            party,
+            false,
+        )
     }
 
     fn inline_from_encounter(setup: super::LegendEncounter) -> Option<super::InlineEncounter> {
         let board = legend_board(setup.scenario_index)?;
-        let mut enemies = [(Job::Troll, 0u8, 0u16); 3];
-        let enemy_len = setup.enemies.len();
+        let (mut enemies, enemy_len) = ([(Job::Troll, 0u8, 0u16); 3], setup.enemies.len());
         if enemy_len > enemies.len() {
             return None;
         }
-        for (i, enemy) in setup.enemies.into_iter().enumerate() {
-            let job = Job::enemy_for_id(enemy.job_id)?;
+        for (i, e) in setup.enemies.into_iter().enumerate() {
             let tile = board
                 .coords
                 .iter()
-                .position(|p| p.map(i16::from) == enemy.coordinates)? as u8;
-            enemies[i] = (job, tile, enemy.health);
+                .position(|p| p.map(i16::from) == e.coordinates)? as u8;
+            enemies[i] = (Job::enemy_for_id(e.job_id)?, tile, e.health);
         }
         Some(super::InlineEncounter {
             encounter: setup.encounter,
@@ -503,25 +518,24 @@ impl LegendBattle {
             party.discover_opening_scroll(&mut rng);
         }
         let summons = BattleSummons::from_party(party, &mut rng);
-        let mut battle = Self::construct_inline(
+        let mut b = Self::construct_inline(
             setup,
             rng,
             global_rng,
             party.jobs(),
             BattlePassives::from_party(party),
         )?;
-        battle.summons = summons;
-        battle.equipped_upgrades = party.equipped().len() as u16;
-        battle.upgrades = UpgradeSet::from_party(party);
-        battle.upgrade_memory = [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES];
-        battle.sync_scroll_inventory(party);
-        battle.party_level = party.level();
-        upgrades::apply_stats(&mut battle);
-        upgrades::apply_abilities(&mut battle);
+        b.summons = summons;
+        b.equipped_upgrades = party.equipped().len() as u16;
+        b.upgrades = UpgradeSet::from_party(party);
+        b.sync_scroll_inventory(party);
+        b.party_level = party.level();
+        upgrades::apply_stats(&mut b);
+        upgrades::apply_abilities(&mut b);
         if start {
-            battle.start_turn();
+            b.start_turn();
         }
-        Some(battle)
+        Some(b)
     }
 
     fn construct_inline(
@@ -541,19 +555,17 @@ impl LegendBattle {
             "BOSS_BIOME" => None,
             _ => return None,
         };
-        let board = legend_board(setup.scenario_index)?;
-        let mut units = InlineUnits::new();
+        let (board, mut units, mut enemy_flags) =
+            (legend_board(setup.scenario_index)?, InlineUnits::new(), 0u8);
         for (role, id) in roster.into_iter().enumerate() {
             let job = Job::champion_for_id(id)?;
             if job.champion_role() != Some(role) {
                 return None;
             }
-            let mut champion =
-                LegendUnit::new(job, board.initial_pos[role], board.max_hp[role].into());
-            champion.rebirth = passives.has(P_SHIBBOLETH);
-            units.push(champion);
+            let mut c = LegendUnit::new(job, board.initial_pos[role], board.max_hp[role].into());
+            c.rebirth = passives.has(P_SHIBBOLETH);
+            units.push(c);
         }
-        let mut enemy_flags = 0u8;
         for &(job, tile, health) in &setup.enemies[..setup.enemy_len] {
             enemy_flags |= job.enemy_flag();
             units.push(LegendUnit::new(job, tile, health));
@@ -599,55 +611,6 @@ impl LegendBattle {
             scroll_cast_requests: Vec::new(),
             engine_modifier_dispatched: [0; 5],
         })
-    }
-
-    pub(super) fn from_party(
-        setup: super::LegendEncounter,
-        rng: Pcg32,
-        global_rng: Pcg32,
-        party: &mut LegendParty,
-    ) -> Option<Self> {
-        Self::init_party(
-            Self::inline_from_encounter(setup)?,
-            rng,
-            global_rng,
-            party,
-            true,
-        )
-    }
-
-    #[cfg(test)]
-    pub(super) fn from_party_deferred(
-        setup: super::LegendEncounter,
-        rng: Pcg32,
-        global_rng: Pcg32,
-        party: &mut LegendParty,
-    ) -> Option<Self> {
-        Self::init_party(
-            Self::inline_from_encounter(setup)?,
-            rng,
-            global_rng,
-            party,
-            false,
-        )
-    }
-
-    fn build(
-        setup: super::LegendEncounter,
-        rng: Pcg32,
-        global_rng: Pcg32,
-        roster: [&str; 3],
-        passives: BattlePassives,
-    ) -> Option<Self> {
-        let mut battle = Self::construct_inline(
-            Self::inline_from_encounter(setup)?,
-            rng,
-            global_rng,
-            roster,
-            passives,
-        )?;
-        battle.start_turn();
-        Some(battle)
     }
 
     pub(super) fn resample_tactical_rng(&mut self, seed: u64) {
@@ -843,66 +806,58 @@ impl LegendBattle {
             return;
         }
         let after = self.engine_modifier_mask();
-        let mut gained = after[4] & !before[4];
-        while gained != 0 {
-            let unit = gained.trailing_zeros() as usize;
-            gained &= gained - 1;
-            self.engine_modifier_dispatched[4] &= !(1u128 << unit);
-            upgrades::dispatch(
-                self,
-                &UpgradeEvent::ModifierChange {
-                    unit,
-                    modifier: upgrades::Modifier::Protect,
-                    value: 1,
-                    source: None,
-                },
-            );
-        }
-        let mut lost = (before[4] & !after[4]) & !self.engine_modifier_dispatched[4];
-        while lost != 0 {
-            let unit = lost.trailing_zeros() as usize;
-            lost &= lost - 1;
-            self.engine_modifier_dispatched[4] |= 1u128 << unit;
-            if unit < self.units.len() {
-                self.units[unit].protect = false;
-            }
-            upgrades::dispatch(
-                self,
-                &UpgradeEvent::ModifierChange {
-                    unit,
-                    modifier: upgrades::Modifier::Protect,
-                    value: -1,
-                    source: Self::damage_source_actor(self.damage_cause),
-                },
-            );
-        }
         let mods = [
             upgrades::Modifier::Fatigue,
             upgrades::Modifier::Poison,
             upgrades::Modifier::Curse,
             upgrades::Modifier::Confuse,
+            upgrades::Modifier::Protect,
         ];
-        for (flag, modifier) in mods.into_iter().enumerate() {
-            let mut changed = (before[flag] ^ after[flag]) & !self.engine_modifier_dispatched[flag];
-            while changed != 0 {
-                let unit = changed.trailing_zeros() as usize;
-                changed &= changed - 1;
-                let value = if after[flag] & (1u128 << unit) != 0 {
-                    1
-                } else {
-                    -1
-                };
+        let emit = |this: &mut Self,
+                    mut mask: u128,
+                    m: upgrades::Modifier,
+                    v: i16,
+                    src: Option<usize>,
+                    mark_slot: Option<usize>| {
+            while mask != 0 {
+                let unit = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                if let Some(s) = mark_slot {
+                    if v > 0 {
+                        this.engine_modifier_dispatched[s] &= !(1u128 << unit);
+                    } else {
+                        this.engine_modifier_dispatched[s] |= 1u128 << unit;
+                        if unit < this.units.len() {
+                            this.units[unit].protect = false;
+                        }
+                    }
+                }
                 upgrades::dispatch(
-                    self,
+                    this,
                     &UpgradeEvent::ModifierChange {
                         unit,
-                        modifier,
-                        value,
-                        source: None,
+                        modifier: m,
+                        value: v,
+                        source: src,
                     },
                 );
             }
-            self.engine_modifier_dispatched[flag] = 0;
+        };
+        emit(self, after[4] & !before[4], mods[4], 1, None, Some(4));
+        let src = Self::damage_source_actor(self.damage_cause);
+        emit(
+            self,
+            (before[4] & !after[4]) & !self.engine_modifier_dispatched[4],
+            mods[4],
+            -1,
+            src,
+            Some(4),
+        );
+        for (f, m) in mods[..4].iter().copied().enumerate() {
+            let ch = (before[f] ^ after[f]) & !self.engine_modifier_dispatched[f];
+            emit(self, ch & after[f], m, 1, None, None);
+            emit(self, ch & !after[f], m, -1, None, None);
+            self.engine_modifier_dispatched[f] = 0;
         }
     }
 
@@ -1519,12 +1474,10 @@ impl LegendBattle {
         let mut judgement_revenge = 0;
         let mut blinding_allies = 0;
         let mut study_power = 1;
-        let shifted_tiles = || {
-            swaps
-                .iter()
-                .filter_map(|&(index, _)| self.units.get(index))
-                .fold(0, |tiles, unit| tiles | (1 << unit.tile))
-        };
+        let shifted = swaps
+            .iter()
+            .filter_map(|&(i, _)| self.units.get(i))
+            .fold(0u32, |m, u| m | (1 << u.tile));
         let mods_before = self.engine_modifier_mask();
         let want_skill_events = self
             .upgrades
@@ -1541,175 +1494,51 @@ impl LegendBattle {
         let mut soul_channel_after_execution = 0;
         let mut damage_piercing = false;
         let mut damage = [0u16; TILE_COUNT];
-        let fill_mask = |dmg: &mut [u16; TILE_COUNT], mask: u32, amt: u16| {
-            for tile in BitIndexes(mask) {
-                dmg[tile] = amt;
-            }
-        };
-        let neighbors = self.board.neighbors[destination];
-        let rays = self.board.rays[destination];
-        let occ = self.occupancy();
-        match skill {
-            ShiftSkill::Basic(basic) => {
-                let (d, piercing) =
-                    self.basic_skill_damage(basic, actor, start, destination, path, &swaps);
-                damage_piercing = piercing;
-                damage = d;
-            }
-            ShiftSkill::Duplicate => {
-                for i in 0..self.units.len() {
-                    if rays & (1 << self.units[i].tile) != 0 {
-                        self.heal_living(i, 2);
-                    }
-                }
-            }
+        let (neighbors, rays, occ) = (
+            self.board.neighbors[destination],
+            self.board.rays[destination],
+            self.occupancy(),
+        );
+        let simple = match skill {
             ShiftSkill::Esoterica
             | ShiftSkill::OpenTheGate
             | ShiftSkill::BloodRite
-            | ShiftSkill::Flagellation => fill_mask(&mut damage, rays, 2),
+            | ShiftSkill::Flagellation => Some((rays, 2)),
             ShiftSkill::RazorWing | ShiftSkill::Transfigure | ShiftSkill::CircleOfLife => {
-                fill_mask(&mut damage, rays & occ, 3);
+                Some((rays & occ, 3))
             }
-            ShiftSkill::Siphon | ShiftSkill::Stalk => fill_mask(&mut damage, neighbors, 2),
-            ShiftSkill::FlashOfTalons => fill_mask(&mut damage, neighbors & occ, 1),
-            ShiftSkill::ManaRift => {
-                fill_mask(
-                    &mut damage,
-                    neighbors & occ,
-                    last_scroll.map_or(0, super::camp::scroll_power),
-                );
-            }
-            ShiftSkill::Reincarnate => fill_mask(&mut damage, shifted_tiles() & occ, 1),
+            ShiftSkill::Siphon | ShiftSkill::Stalk => Some((neighbors, 2)),
+            ShiftSkill::FlashOfTalons => Some((neighbors & occ, 1)),
+            ShiftSkill::ManaRift => Some((
+                neighbors & occ,
+                last_scroll.map_or(0, super::camp::scroll_power),
+            )),
+            ShiftSkill::Reincarnate => Some((shifted & occ, 1)),
             ShiftSkill::SleightOfHand | ShiftSkill::InvitationBeyond | ShiftSkill::Bloodlust => {
-                fill_mask(&mut damage, shifted_tiles(), 2);
+                Some((shifted, 2))
             }
-            ShiftSkill::Lightspeed => fill_mask(&mut damage, neighbors, u16::from(path.len)),
-            ShiftSkill::ReversePolarity => {
-                fill_mask(
-                    &mut damage,
-                    neighbors,
-                    u16::from(self.board.distance[usize::from(start)][destination]),
-                );
-            }
-            ShiftSkill::Earthshaker => fill_mask(&mut damage, shifted_tiles(), u16::from(path.len)),
-            ShiftSkill::Epiphany => {
-                let amt = party.as_deref().map_or(0, |p| {
+            ShiftSkill::Lightspeed => Some((neighbors, u16::from(path.len))),
+            ShiftSkill::ReversePolarity => Some((
+                neighbors,
+                u16::from(self.board.distance[usize::from(start)][destination]),
+            )),
+            ShiftSkill::Earthshaker => Some((shifted, u16::from(path.len))),
+            ShiftSkill::Epiphany => Some((
+                shifted,
+                party.as_deref().map_or(0, |p| {
                     p.scrolls().iter().filter(|s| s.is_none()).count() as u16
-                });
-                fill_mask(&mut damage, shifted_tiles(), amt);
-            }
-            ShiftSkill::Equalize => {
-                let mut targets = swaps
-                    .iter()
-                    .filter_map(|&(i, _)| (i < self.units.len()).then_some(i));
-                if let Some(donor) = targets.next() {
-                    steal_targets = 1 << self.units[donor].tile;
-                    stealer = targets.next_back().unwrap_or(actor);
-                }
-            }
-            ShiftSkill::Totality => {
-                for unit in self
-                    .units
-                    .iter()
-                    .filter(|u| u.health != 0 && rays & (1 << u.tile) != 0)
-                {
-                    let tile = usize::from(unit.tile);
-                    if unit.health >= self.units[actor].health {
-                        steal_targets |= 1 << tile;
-                    } else {
-                        secondary_damage[tile] = 3;
-                    }
-                }
-                followup_wave = true;
-            }
-            ShiftSkill::Sanctuary | ShiftSkill::IronBody => {
-                for (index, unit) in self.units.iter().enumerate().filter(|(_, u)| u.health != 0) {
-                    if neighbors & (1 << unit.tile) != 0 {
-                        if skill == ShiftSkill::IronBody {
-                            damage[usize::from(unit.tile)] = 2;
-                        } else if index < PARTY_SIZE {
-                            sanctuary_allies |= 1 << index;
-                        } else {
-                            damage[usize::from(unit.tile)] = 3;
-                        }
-                    }
-                    if skill == ShiftSkill::IronBody
-                        && unit.job.is_astral()
-                        && destroyed_obstacles != 0
-                    {
-                        secondary_damage[usize::from(unit.tile)] = 2 * destroyed_obstacles;
-                    }
-                }
-                if skill == ShiftSkill::IronBody {
-                    followup_wave = secondary_damage.iter().any(|&a| a != 0);
-                    if followup_wave || damage.iter().any(|&a| a != 0) {
-                        self.units[actor].protect = true;
-                    }
-                }
-            }
-            ShiftSkill::Motherlode | ShiftSkill::Terraform | ShiftSkill::Nothingness => {
-                if skill == ShiftSkill::Terraform {
-                    let free = !(occ | self.blocked);
-                    for tile in std::iter::once(start)
-                        .chain(path.steps[..usize::from(path.len)].iter().copied())
-                    {
-                        if free & (1 << tile) != 0 {
-                            self.spawn(Job::BombMinion, tile, 2);
-                        }
-                    }
-                } else if skill == ShiftSkill::Nothingness {
-                    soul_channel_after_execution = (neighbors & !occ).count_ones() as u16;
-                }
-                for unit in self.units.iter().filter(|u| u.health != 0) {
-                    let execute = match skill {
-                        ShiftSkill::Motherlode => {
-                            unit.job.is_minion()
-                                && unit.job != Job::BombMinion
-                                && rays & (1 << unit.tile) != 0
-                        }
-                        ShiftSkill::Terraform => unit.job == Job::BombMinion,
-                        _ => unit.job == Job::SoulMinion,
-                    };
-                    if execute {
-                        execution_area |= 1 << unit.tile;
-                    }
-                }
-            }
-            ShiftSkill::CullTheWeak | ShiftSkill::DeathsEcho | ShiftSkill::Gauntlet => {
-                if skill == ShiftSkill::Gauntlet {
-                    let health: u32 = self
-                        .units
-                        .iter()
-                        .filter(|u| u.health != 0 && neighbors & (1 << u.tile) != 0)
-                        .map(|u| u32::from(u.health))
-                        .sum();
-                    if health != 0 && health < u32::from(self.units[actor].health) {
-                        execution_area = neighbors;
-                        secondary_damage[destination] = self.units[actor].health / 2;
-                    }
-                } else {
-                    let area = if skill == ShiftSkill::CullTheWeak {
-                        rays
-                    } else {
-                        shifted_tiles()
-                    };
-                    execution_area = self
-                        .units
-                        .iter()
-                        .filter(|u| u.job.is_minion() && u.health != 0)
-                        .fold(0, |tiles, u| tiles | (area & (1 << u.tile)));
-                    if skill == ShiftSkill::DeathsEcho && execution_area != 0 {
-                        let amt = execution_area.count_ones() as u16;
-                        for u in self
-                            .units
-                            .iter()
-                            .filter(|u| u.job.is_astral() && u.health != 0)
-                        {
-                            secondary_damage[usize::from(u.tile)] = amt;
-                        }
-                    }
-                }
-                followup_wave = secondary_damage.iter().any(|&a| a != 0);
+                }),
+            )),
+            ShiftSkill::BurningDevotion => Some((rays | (1 << destination), 3)),
+            ShiftSkill::SolarBlade => Some((neighbors, self.equipped_upgrades)),
+            ShiftSkill::PlaneShift => Some((
+                rays,
+                4u16.saturating_sub((neighbors & occ).count_ones() as u16),
+            )),
+            ShiftSkill::Judgement => {
+                let targets = neighbors & occ;
+                judgement_revenge = targets.count_ones() as u16;
+                Some((targets, 2))
             }
             ShiftSkill::AberrantGrowth => {
                 let targets = neighbors & occ;
@@ -1717,7 +1546,9 @@ impl LegendBattle {
                     let u = self.units[actor];
                     let amt = 5.min(u.max_health() - u.health);
                     self.heal_living(actor, 5);
-                    fill_mask(&mut damage, targets, amt);
+                    Some((targets, amt))
+                } else {
+                    None
                 }
             }
             ShiftSkill::CombatStudy | ShiftSkill::Breakthrough => {
@@ -1745,53 +1576,7 @@ impl LegendBattle {
                         .max()
                         .unwrap_or(0)
                 };
-                fill_mask(&mut damage, targets, amt);
-            }
-            ShiftSkill::ConsecrateSelf | ShiftSkill::PredatorRush => {
-                for &(index, _) in &swaps {
-                    if let Some(unit) = self.units.get_mut(index) {
-                        if skill == ShiftSkill::PredatorRush && index >= PARTY_SIZE {
-                            add_cap(&mut unit.mark, 2);
-                        }
-                        damage[usize::from(unit.tile)] = 1;
-                    }
-                }
-            }
-            ShiftSkill::Sharpen => {
-                for unit in &mut self.units[PARTY_SIZE..] {
-                    if unit.health != 0 && rays & (1 << unit.tile) != 0 {
-                        add_cap(&mut unit.mark, 2);
-                    }
-                }
-            }
-            ShiftSkill::BurningDevotion | ShiftSkill::SolarBlade => {
-                let burning = skill == ShiftSkill::BurningDevotion;
-                fill_mask(
-                    &mut damage,
-                    if burning {
-                        rays | (1 << destination)
-                    } else {
-                        neighbors
-                    },
-                    if burning { 3 } else { self.equipped_upgrades },
-                );
-            }
-            ShiftSkill::Intercession
-            | ShiftSkill::SkySplitter
-            | ShiftSkill::TempestCoil
-            | ShiftSkill::Twister
-            | ShiftSkill::BlinkStrike
-            | ShiftSkill::VortexPoint
-            | ShiftSkill::Overgrowth
-            | ShiftSkill::Overwhelm
-            | ShiftSkill::Stampede
-            | ShiftSkill::VerdantBlitz => {
-                damage = self.contextual_summon_damage(skill, destination, &swaps);
-            }
-            ShiftSkill::Judgement => {
-                let targets = neighbors & occ;
-                judgement_revenge = targets.count_ones() as u16;
-                fill_mask(&mut damage, targets, 2);
+                Some((targets, amt))
             }
             ShiftSkill::BlindingLight => {
                 for u in &self.units[..PARTY_SIZE] {
@@ -1799,75 +1584,233 @@ impl LegendBattle {
                         blinding_allies |= neighbors & (1 << u.tile);
                     }
                 }
-                fill_mask(
-                    &mut damage,
+                Some((
                     neighbors & !blinding_allies,
                     3 + blinding_allies.count_ones() as u16,
-                );
+                ))
             }
-            ShiftSkill::HeavensSpear => {
-                let max_hp = self
-                    .units
-                    .iter()
-                    .filter(|u| u.health != 0 && rays & (1 << u.tile) != 0)
-                    .map(|u| u.health)
-                    .max()
-                    .unwrap_or(0);
-                for u in self
-                    .units
-                    .iter()
-                    .filter(|u| u.health != 0 && rays & (1 << u.tile) != 0)
-                {
-                    damage[usize::from(u.tile)] = 1 + 5 * u16::from(u.health == max_hp);
+            _ => None,
+        };
+        if let Some((mask, amt)) = simple {
+            for tile in BitIndexes(mask) {
+                damage[tile] = amt;
+            }
+        } else {
+            match skill {
+                ShiftSkill::Basic(basic) => {
+                    let (d, piercing) =
+                        self.basic_skill_damage(basic, actor, start, destination, path, &swaps);
+                    damage_piercing = piercing;
+                    damage = d;
                 }
-            }
-            ShiftSkill::PlaneShift => {
-                let amt = 4u16.saturating_sub((neighbors & occ).count_ones() as u16);
-                fill_mask(&mut damage, rays, amt);
-            }
-            ShiftSkill::HopesReturn => {
-                let amt = if self.units[actor].health <= 4 { 6 } else { 3 };
-                for u in &self.units[PARTY_SIZE..] {
-                    if rays & (1 << u.tile) != 0 {
-                        damage[usize::from(u.tile)] = amt;
+                ShiftSkill::Duplicate => {
+                    for i in 0..self.units.len() {
+                        if rays & (1 << self.units[i].tile) != 0 {
+                            self.heal_living(i, 2);
+                        }
                     }
                 }
-            }
-            ShiftSkill::MercyAndFury | ShiftSkill::WonderGuard => {
-                for &(index, _) in &swaps {
-                    if index != usize::MAX && index >= PARTY_SIZE {
-                        damage[usize::from(self.units[index].tile)] = 3;
+                ShiftSkill::Equalize => {
+                    let mut targets = swaps
+                        .iter()
+                        .filter_map(|&(i, _)| (i < self.units.len()).then_some(i));
+                    if let Some(donor) = targets.next() {
+                        steal_targets = 1 << self.units[donor].tile;
+                        stealer = targets.next_back().unwrap_or(actor);
                     }
                 }
-            }
-            ShiftSkill::Pursuit => {
-                if let Some(&(i, _)) = swaps
-                    .iter()
-                    .find(|&&(i, _)| i != usize::MAX && i >= PARTY_SIZE)
-                {
-                    add_cap(&mut self.units[i].mark, 2);
+                ShiftSkill::Totality => {
+                    for u in self
+                        .units
+                        .iter()
+                        .filter(|u| u.health != 0 && rays & (1 << u.tile) != 0)
+                    {
+                        if u.health >= self.units[actor].health {
+                            steal_targets |= 1 << u.tile;
+                        } else {
+                            secondary_damage[usize::from(u.tile)] = 3;
+                        }
+                    }
+                    followup_wave = true;
                 }
-            }
-            ShiftSkill::ClusterBomb => {
-                for tile in BitIndexes(neighbors & !(occ | self.blocked)) {
-                    self.spawn(Job::BombMinion, tile as u8, 2);
-                }
-            }
-            ShiftSkill::Rescue => {
-                for u in &mut self.units[..PARTY_SIZE] {
-                    if u.health != 0 && neighbors & (1 << u.tile) != 0 {
-                        u.protect = true;
+                ShiftSkill::Sanctuary | ShiftSkill::IronBody => {
+                    for (index, u) in self.units.iter().enumerate().filter(|(_, u)| u.health != 0) {
+                        if neighbors & (1 << u.tile) != 0 {
+                            if skill == ShiftSkill::IronBody {
+                                damage[usize::from(u.tile)] = 2;
+                            } else if index < PARTY_SIZE {
+                                sanctuary_allies |= 1 << index;
+                            } else {
+                                damage[usize::from(u.tile)] = 3;
+                            }
+                        }
+                        if skill == ShiftSkill::IronBody
+                            && u.job.is_astral()
+                            && destroyed_obstacles != 0
+                        {
+                            secondary_damage[usize::from(u.tile)] = 2 * destroyed_obstacles;
+                        }
+                    }
+                    if skill == ShiftSkill::IronBody {
+                        followup_wave = secondary_damage.iter().any(|&a| a != 0);
+                        if followup_wave || damage.iter().any(|&a| a != 0) {
+                            self.units[actor].protect = true;
+                        }
                     }
                 }
+                ShiftSkill::Motherlode | ShiftSkill::Terraform | ShiftSkill::Nothingness => {
+                    if skill == ShiftSkill::Terraform {
+                        let free = !(occ | self.blocked);
+                        for tile in std::iter::once(start)
+                            .chain(path.steps[..usize::from(path.len)].iter().copied())
+                        {
+                            if free & (1 << tile) != 0 {
+                                self.spawn(Job::BombMinion, tile, 2);
+                            }
+                        }
+                    } else if skill == ShiftSkill::Nothingness {
+                        soul_channel_after_execution = (neighbors & !occ).count_ones() as u16;
+                    }
+                    for u in self.units.iter().filter(|u| u.health != 0) {
+                        let exec = match skill {
+                            ShiftSkill::Motherlode => {
+                                u.job.is_minion()
+                                    && u.job != Job::BombMinion
+                                    && rays & (1 << u.tile) != 0
+                            }
+                            ShiftSkill::Terraform => u.job == Job::BombMinion,
+                            _ => u.job == Job::SoulMinion,
+                        };
+                        if exec {
+                            execution_area |= 1 << u.tile;
+                        }
+                    }
+                }
+                ShiftSkill::CullTheWeak | ShiftSkill::DeathsEcho | ShiftSkill::Gauntlet => {
+                    if skill == ShiftSkill::Gauntlet {
+                        let hp: u32 = self
+                            .units
+                            .iter()
+                            .filter(|u| u.health != 0 && neighbors & (1 << u.tile) != 0)
+                            .map(|u| u32::from(u.health))
+                            .sum();
+                        if hp != 0 && hp < u32::from(self.units[actor].health) {
+                            execution_area = neighbors;
+                            secondary_damage[destination] = self.units[actor].health / 2;
+                        }
+                    } else {
+                        let area = if skill == ShiftSkill::CullTheWeak {
+                            rays
+                        } else {
+                            shifted
+                        };
+                        execution_area = self
+                            .units
+                            .iter()
+                            .filter(|u| u.job.is_minion() && u.health != 0)
+                            .fold(0, |t, u| t | (area & (1 << u.tile)));
+                        if skill == ShiftSkill::DeathsEcho && execution_area != 0 {
+                            let amt = execution_area.count_ones() as u16;
+                            for u in self
+                                .units
+                                .iter()
+                                .filter(|u| u.job.is_astral() && u.health != 0)
+                            {
+                                secondary_damage[usize::from(u.tile)] = amt;
+                            }
+                        }
+                    }
+                    followup_wave = secondary_damage.iter().any(|&a| a != 0);
+                }
+                ShiftSkill::ConsecrateSelf | ShiftSkill::PredatorRush => {
+                    for &(i, _) in &swaps {
+                        if let Some(u) = self.units.get_mut(i) {
+                            if skill == ShiftSkill::PredatorRush && i >= PARTY_SIZE {
+                                add_cap(&mut u.mark, 2);
+                            }
+                            damage[usize::from(u.tile)] = 1;
+                        }
+                    }
+                }
+                ShiftSkill::Sharpen => {
+                    for u in &mut self.units[PARTY_SIZE..] {
+                        if u.health != 0 && rays & (1 << u.tile) != 0 {
+                            add_cap(&mut u.mark, 2);
+                        }
+                    }
+                }
+                ShiftSkill::Intercession
+                | ShiftSkill::SkySplitter
+                | ShiftSkill::TempestCoil
+                | ShiftSkill::Twister
+                | ShiftSkill::BlinkStrike
+                | ShiftSkill::VortexPoint
+                | ShiftSkill::Overgrowth
+                | ShiftSkill::Overwhelm
+                | ShiftSkill::Stampede
+                | ShiftSkill::VerdantBlitz => {
+                    damage = self.contextual_summon_damage(skill, destination, &swaps);
+                }
+                ShiftSkill::HeavensSpear => {
+                    let max_hp = self
+                        .units
+                        .iter()
+                        .filter(|u| u.health != 0 && rays & (1 << u.tile) != 0)
+                        .map(|u| u.health)
+                        .max()
+                        .unwrap_or(0);
+                    for u in self
+                        .units
+                        .iter()
+                        .filter(|u| u.health != 0 && rays & (1 << u.tile) != 0)
+                    {
+                        damage[usize::from(u.tile)] = 1 + 5 * u16::from(u.health == max_hp);
+                    }
+                }
+                ShiftSkill::HopesReturn => {
+                    let amt = if self.units[actor].health <= 4 { 6 } else { 3 };
+                    for u in &self.units[PARTY_SIZE..] {
+                        if rays & (1 << u.tile) != 0 {
+                            damage[usize::from(u.tile)] = amt;
+                        }
+                    }
+                }
+                ShiftSkill::MercyAndFury | ShiftSkill::WonderGuard => {
+                    for &(i, _) in &swaps {
+                        if i != usize::MAX && i >= PARTY_SIZE {
+                            damage[usize::from(self.units[i].tile)] = 3;
+                        }
+                    }
+                }
+                ShiftSkill::Pursuit => {
+                    if let Some(&(i, _)) = swaps
+                        .iter()
+                        .find(|&&(i, _)| i != usize::MAX && i >= PARTY_SIZE)
+                    {
+                        add_cap(&mut self.units[i].mark, 2);
+                    }
+                }
+                ShiftSkill::ClusterBomb => {
+                    for t in BitIndexes(neighbors & !(occ | self.blocked)) {
+                        self.spawn(Job::BombMinion, t as u8, 2);
+                    }
+                }
+                ShiftSkill::Rescue => {
+                    for u in &mut self.units[..PARTY_SIZE] {
+                        if u.health != 0 && neighbors & (1 << u.tile) != 0 {
+                            u.protect = true;
+                        }
+                    }
+                }
+                ShiftSkill::SacredFlame => {
+                    let occ_steps = swaps.iter().filter(|(i, _)| *i != usize::MAX).count() as u16;
+                    add_cap(
+                        &mut self.units[actor].revenge,
+                        u16::from(path.len) - occ_steps,
+                    );
+                }
+                _ => {}
             }
-            ShiftSkill::SacredFlame => {
-                let occ_steps = swaps.iter().filter(|(i, _)| *i != usize::MAX).count() as u16;
-                add_cap(
-                    &mut self.units[actor].revenge,
-                    u16::from(path.len) - occ_steps,
-                );
-            }
-            _ => {}
         }
         let mut revenge_targets = [0u8; 32];
         let mut revenge_len = 0usize;
@@ -2429,8 +2372,6 @@ impl LegendBattle {
         if self.outcome != Outcome::Ongoing {
             return;
         }
-        // The root skill resolves Curse, Confuse and Poison in that order.
-        // Rebirth can interrupt any of their deaths. Shibboleth responds later.
         if self.units[actor].curse && self.units[actor].health != 0 {
             if astral_deaths != 0 {
                 self.units[actor].curse = false;
@@ -2442,20 +2383,29 @@ impl LegendBattle {
                 self.check_outcome();
             }
         }
-        if self.units[actor].health != 0 && std::mem::take(&mut self.units[actor].confuse) {
-            dealt_damage |= self.damage(actor, damaged_tiles.count_ones() as u16) > 0;
-            champion_deaths += usize::from(self.units[actor].health == 0);
-            self.resolve_champion_rebirth(true);
-            self.check_outcome();
-        }
-        if self.units[actor].health != 0 && std::mem::take(&mut self.units[actor].poison) {
-            let previous_cause = self.damage_cause;
-            self.damage_cause = upgrades::DamageSource::Modifier;
-            dealt_damage |= self.damage(actor, path.len.into()) > 0;
-            self.damage_cause = previous_cause;
-            champion_deaths += usize::from(self.units[actor].health == 0);
-            self.resolve_champion_rebirth(true);
-            self.check_outcome();
+        for is_poison in [false, true] {
+            let active = self.units[actor].health != 0
+                && std::mem::take(if is_poison {
+                    &mut self.units[actor].poison
+                } else {
+                    &mut self.units[actor].confuse
+                });
+            if active {
+                let prev = self.damage_cause;
+                if is_poison {
+                    self.damage_cause = DamageSource::Modifier;
+                }
+                let amt = if is_poison {
+                    u16::from(path.len)
+                } else {
+                    damaged_tiles.count_ones() as u16
+                };
+                dealt_damage |= self.damage(actor, amt) > 0;
+                self.damage_cause = prev;
+                champion_deaths += usize::from(self.units[actor].health == 0);
+                self.resolve_champion_rebirth(true);
+                self.check_outcome();
+            }
         }
         self.units[actor].fatigue = false;
         self.resolve_lunge(actor);
