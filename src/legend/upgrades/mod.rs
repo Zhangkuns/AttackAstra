@@ -1362,4 +1362,98 @@ mod tests {
         }
         assert_eq!(battle.take_scroll_cast_requests(), vec![0]);
     }
+
+    #[test]
+    fn all_216_upgrades_preserve_battle_invariants_under_random_rollouts() {
+        use crate::Outcome;
+        use crate::legend::{LegendParty, LegendSetup, legend_champions};
+        use crate::rng::Pcg32;
+
+        let champs = legend_champions();
+        let mut state = 0x5EED_CAFE_BABE_1234u64;
+        let mut next_u64 = || {
+            state = state.wrapping_add(0x9e3779b97f4a7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+            z ^ (z >> 31)
+        };
+
+        for (idx, (id, data)) in catalog().iter().enumerate() {
+            let owner_champ = champs.iter().find(|c| c.id == data.owner).unwrap();
+            let mut roster = ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"];
+            roster[owner_champ.role] = owner_champ.id.as_str();
+            if let Some(pair_id) = data.pair_champion_job.as_deref()
+                && let Some(pair_champ) = champs.iter().find(|c| c.id == pair_id)
+            {
+                roster[pair_champ.role] = pair_champ.id.as_str();
+            }
+            let seed = 42 + idx as u64;
+            let setup = LegendSetup::from_seed(seed).encounter(0, 0).unwrap();
+            let mut party = LegendParty::new(seed, roster, owner_champ.role, true).unwrap();
+            party.equip_for_fixture(owner_champ.id.as_str(), id.as_str());
+            let mut battle =
+                LegendBattle::from_party(setup, Pcg32::new(seed), Pcg32::new(seed), &mut party)
+                    .unwrap();
+
+            for step in 0..24 {
+                // Check core battle invariants after every step
+                let blocked = battle.blocked_tiles();
+                let mut occupied = 0u32;
+                let mut living_champs = 0;
+                let mut living_astrals = 0;
+                for (u_idx, u) in battle.units().iter().enumerate() {
+                    assert!(usize::from(u.tile()) < TILE_COUNT, "{id} step {step}");
+                    assert!(u.max_health() >= 1, "{id} step {step} unit {u_idx}");
+                    assert!(
+                        u.health() <= u.max_health(),
+                        "{id} step {step} unit {u_idx} hp {} > max {}",
+                        u.health(),
+                        u.max_health()
+                    );
+                    if u.health() != 0 {
+                        let bit = 1u32 << u.tile();
+                        assert_eq!(
+                            occupied & bit,
+                            0,
+                            "{id} step {step} overlap tile {}",
+                            u.tile()
+                        );
+                        assert_eq!(
+                            blocked & bit,
+                            0,
+                            "{id} step {step} unit on blocked tile {}",
+                            u.tile()
+                        );
+                        occupied |= bit;
+                        if u_idx < PARTY_SIZE {
+                            living_champs += 1;
+                        } else if !u.is_minion() {
+                            living_astrals += 1;
+                        }
+                    }
+                }
+                assert_eq!(
+                    battle.upgrade_event_depth(),
+                    0,
+                    "{id} step {step} leaked depth"
+                );
+                if battle.outcome() == Outcome::Ongoing {
+                    assert!(living_champs > 0, "{id} step {step}: Ongoing with 0 champs");
+                    assert!(
+                        living_astrals > 0,
+                        "{id} step {step}: Ongoing with 0 astrals"
+                    );
+                } else {
+                    break;
+                }
+                let legal: Vec<u16> = battle.legal_actions().iter().collect();
+                assert!(!legal.is_empty(), "{id} step {step}: empty legal actions");
+                let act = legal[(next_u64() as usize) % legal.len()];
+                battle
+                    .step(act)
+                    .unwrap_or_else(|e| panic!("{id} step {step} act {act}: {e:?}"));
+            }
+        }
+    }
 }

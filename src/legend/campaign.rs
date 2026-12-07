@@ -315,32 +315,8 @@ impl LegendCampaign {
                 } else {
                     battle.step(action)?;
                 }
-                let outcome = battle.outcome();
-                let victory = (outcome == Outcome::Victory)
-                    .then(|| battle.victory_xp().expect("victory settlement"));
                 self.drain_battle_upgrade_scrolls();
-                match outcome {
-                    Outcome::Ongoing => {}
-                    Outcome::Defeat => self.phase = LegendPhase::Defeat,
-                    Outcome::Victory => {
-                        let result = victory.expect("victory settlement");
-                        self.progress
-                            .stage(result)
-                            .expect("previous victory claimed");
-                        self.progress.claim();
-                        if self.encounter_index + 1 == ENCOUNTER_COUNT {
-                            self.phase = LegendPhase::Victory;
-                        } else {
-                            let region_cleared = self.location().1 == 2;
-                            if let Some(party) = &mut self.party {
-                                party
-                                    .enter_camp(self.progress.level() as u8, region_cleared)
-                                    .expect("camp starts after claiming victory XP");
-                            }
-                            self.phase = LegendPhase::Camp;
-                        }
-                    }
-                }
+                self.settle_battle_outcome();
             }
             LegendPhase::Camp => self.step_camp(action)?,
             LegendPhase::Draft => self.step_draft(action)?,
@@ -503,6 +479,33 @@ impl LegendCampaign {
         // REVISION can queue a cast during the TurnStart that `from_party` runs;
         // resolve it before the first action of this battle.
         self.drain_battle_upgrade_scrolls();
+        self.settle_battle_outcome();
+    }
+
+    fn settle_battle_outcome(&mut self) {
+        let outcome = self.battle().outcome();
+        match outcome {
+            Outcome::Ongoing => {}
+            Outcome::Defeat => self.phase = LegendPhase::Defeat,
+            Outcome::Victory => {
+                let result = self.battle().victory_xp().expect("victory settlement");
+                self.progress
+                    .stage(result)
+                    .expect("previous victory claimed");
+                self.progress.claim();
+                if self.encounter_index + 1 == ENCOUNTER_COUNT {
+                    self.phase = LegendPhase::Victory;
+                } else {
+                    let region_cleared = self.location().1 == 2;
+                    if let Some(party) = &mut self.party {
+                        party
+                            .enter_camp(self.progress.level() as u8, region_cleared)
+                            .expect("camp starts after claiming victory XP");
+                    }
+                    self.phase = LegendPhase::Camp;
+                }
+            }
+        }
     }
 }
 

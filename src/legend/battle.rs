@@ -425,7 +425,7 @@ pub struct LegendBattle {
     upgrade_heal_log: Vec<(usize, u16)>,
     /// Protect losses already reported by a synchronous path (damage
     /// consumption), so the phase-level mask diff does not double-dispatch.
-    protect_loss_dispatched: u32,
+    protect_loss_dispatched: u128,
     /// Interceptor override for the current Damage event's `piercing` flag.
     intercept_piercing: Option<bool>,
     /// The victory BattleEnd event fires once per battle.
@@ -440,8 +440,8 @@ pub struct LegendBattle {
     /// REVISION: party scroll slots a responder asked the campaign to cast.
     scroll_cast_requests: Vec<usize>,
     /// Debuff ModifierChange events already emitted synchronously this phase
-    /// (bit = unit*4 + flag), so the phase diff does not double-dispatch.
-    engine_modifier_dispatched: u128,
+    /// (indexed by debuff 0..4, bit = unit index), so the phase diff does not double-dispatch.
+    engine_modifier_dispatched: [u128; 4],
 }
 
 #[allow(dead_code)]
@@ -670,7 +670,7 @@ impl LegendBattle {
             execute_death_responses: false,
             player_template_bonus: 0,
             scroll_cast_requests: Vec::new(),
-            engine_modifier_dispatched: 0,
+            engine_modifier_dispatched: [0; 4],
         };
         Some(battle)
     }
@@ -787,6 +787,10 @@ impl LegendBattle {
         if stolen != 0 && stealer < self.units.len() {
             self.heal_living(stealer, stolen);
         }
+        if self.units[target].health == 0 {
+            self.resolve_champion_rebirth(false);
+            self.check_outcome();
+        }
         stolen
     }
 
@@ -862,9 +866,9 @@ impl LegendBattle {
             unit.protect = value;
             previous != value
         };
-        if value {
+        if value && index < 128 {
             // A new Protect instance: a future loss is a fresh event.
-            self.protect_loss_dispatched &= !(1 << index);
+            self.protect_loss_dispatched &= !(1u128 << index);
         }
         if changed && !self.upgrades.is_empty() && self.upgrade_event_depth < 7 {
             upgrades::dispatch(
@@ -879,85 +883,94 @@ impl LegendBattle {
         }
     }
 
-    fn engine_debuff_mask(&self) -> u128 {
-        let mut mask = 0u128;
-        for (index, unit) in self.units.iter().enumerate() {
+    fn engine_debuff_mask(&self) -> [u128; 4] {
+        if self.upgrades.is_empty() {
+            return [0; 4];
+        }
+        let mut masks = [0u128; 4];
+        for (index, unit) in self.units.iter().enumerate().take(128) {
             if unit.health == 0 {
                 continue;
             }
-            let base = index * 4;
-            for (flag, set) in [
-                (0, unit.fatigue),
-                (1, unit.poison),
-                (2, unit.curse),
-                (3, unit.confuse),
-            ] {
-                if set {
-                    mask |= 1 << (base + flag);
-                }
+            let bit = 1u128 << index;
+            if unit.fatigue {
+                masks[0] |= bit;
+            }
+            if unit.poison {
+                masks[1] |= bit;
+            }
+            if unit.curse {
+                masks[2] |= bit;
+            }
+            if unit.confuse {
+                masks[3] |= bit;
             }
         }
-        mask
+        masks
     }
 
     /// Dispatches the engine's direct debuff writes (fatigue/poison/curse/
     /// confuse) as `ModifierChange` events, once per change in the enclosing
     /// phase. `GLEAM` reads these with the original value/source timing.
-    fn emit_engine_modifier_changes(&mut self, before: u128) {
+    fn emit_engine_modifier_changes(&mut self, before: [u128; 4]) {
         if self.upgrades.is_empty() {
             return;
         }
         let after = self.engine_debuff_mask();
-        let changed = before ^ after;
-        for bit in 0..128usize {
-            if changed & (1u128 << bit) == 0 {
-                continue;
+        let mods = [
+            upgrades::Modifier::Fatigue,
+            upgrades::Modifier::Poison,
+            upgrades::Modifier::Curse,
+            upgrades::Modifier::Confuse,
+        ];
+        for (flag, modifier) in mods.into_iter().enumerate() {
+            let mut changed = (before[flag] ^ after[flag]) & !self.engine_modifier_dispatched[flag];
+            while changed != 0 {
+                let index = changed.trailing_zeros() as usize;
+                changed &= changed - 1;
+                let value = if after[flag] & (1u128 << index) != 0 {
+                    1
+                } else {
+                    -1
+                };
+                upgrades::dispatch(
+                    self,
+                    &UpgradeEvent::ModifierChange {
+                        unit: index,
+                        modifier,
+                        value,
+                        source: None,
+                    },
+                );
             }
-            if self.engine_modifier_dispatched & (1u128 << bit) != 0 {
-                continue;
-            }
-            let index = bit / 4;
-            let modifier = match bit % 4 {
-                0 => upgrades::Modifier::Fatigue,
-                1 => upgrades::Modifier::Poison,
-                2 => upgrades::Modifier::Curse,
-                _ => upgrades::Modifier::Confuse,
-            };
-            let value = if after & (1u128 << bit) != 0 { 1 } else { -1 };
-            upgrades::dispatch(
-                self,
-                &UpgradeEvent::ModifierChange {
-                    unit: index,
-                    modifier,
-                    value,
-                    source: None,
-                },
-            );
         }
-        self.engine_modifier_dispatched = 0;
+        self.engine_modifier_dispatched = [0; 4];
     }
 
-    fn upgrade_protect_mask(&self) -> u32 {
-        self.units
-            .iter()
-            .enumerate()
-            .filter(|(_, unit)| unit.health != 0 && unit.protect)
-            .fold(0, |mask, (index, _)| mask | (1 << index))
+    fn upgrade_protect_mask(&self) -> u128 {
+        if self.upgrades.is_empty() {
+            return 0;
+        }
+        let mut mask = 0u128;
+        for (index, unit) in self.units.iter().enumerate().take(128) {
+            if unit.health != 0 && unit.protect {
+                mask |= 1u128 << index;
+            }
+        }
+        mask
     }
 
     /// Emits Protect gain/remove events for every change between two masks.
-    fn emit_protect_changes(&mut self, before: u32) {
+    fn emit_protect_changes(&mut self, before: u128) {
         if self.upgrades.is_empty() {
             return;
         }
         let after = self.upgrade_protect_mask();
-        for index in BitIndexes(after & !before) {
-            // A fresh Protect instance; allow a later loss to be reported.
-            self.protect_loss_dispatched &= !(1 << index);
-            // The engine already wrote the field (SPELL_GUARD, Dwarf, IronBody,
-            // ...), so `upgrade_set_protect` would see `previous == true` and
-            // suppress the event. Dispatch the gain directly, like the loss
-            // branch below; `dispatch` applies its own depth guard.
+        let mut gained = after & !before;
+        while gained != 0 {
+            let index = gained.trailing_zeros() as usize;
+            gained &= gained - 1;
+            self.protect_loss_dispatched &= !(1u128 << index);
             upgrades::dispatch(
                 self,
                 &UpgradeEvent::ModifierChange {
@@ -968,12 +981,11 @@ impl LegendBattle {
                 },
             );
         }
-        for index in BitIndexes(before & !after) {
-            if self.protect_loss_dispatched & (1 << index) != 0 {
-                // `apply_damage` already reported this consumption synchronously.
-                continue;
-            }
-            self.protect_loss_dispatched |= 1 << index;
+        let mut lost = (before & !after) & !self.protect_loss_dispatched;
+        while lost != 0 {
+            let index = lost.trailing_zeros() as usize;
+            lost &= lost - 1;
+            self.protect_loss_dispatched |= 1u128 << index;
             if index < self.units.len() && self.units[index].protect {
                 self.units[index].protect = false;
             }
@@ -1108,11 +1120,17 @@ impl LegendBattle {
         self.damage_cause = DamageSource::Upgrade;
         let dealt = self.apply_damage(index, amount, piercing);
         self.damage_cause = previous;
+        if dealt != 0 && self.units[index].health == 0 {
+            self.resolve_champion_rebirth(false);
+            self.check_outcome();
+        }
         dealt
     }
 
     pub(in crate::legend) fn upgrade_execute(&mut self, index: usize) {
         self.execute_unit(index);
+        self.resolve_champion_rebirth(false);
+        self.check_outcome();
     }
 
     pub(in crate::legend) fn upgrade_heal(&mut self, index: usize, amount: u16) -> u16 {
@@ -1145,9 +1163,9 @@ impl LegendBattle {
             _ => None,
         };
         if let Some(flag) = flag
-            && index < 32
+            && index < 128
         {
-            self.engine_modifier_dispatched |= 1u128 << (index * 4 + flag);
+            self.engine_modifier_dispatched[flag] |= 1u128 << index;
         }
         let unit = &mut self.units[index];
         let positive = value > 0;
@@ -1434,7 +1452,8 @@ impl LegendBattle {
             | DamageSource::Modifier
             | DamageSource::Other => None,
         };
-        if let DamageSource::Scroll(id) = cause
+        if self.level3_scroll_damage_bonus != 0
+            && let DamageSource::Scroll(id) = cause
             && super::camp::scroll_power_static(id) == 3
         {
             amount = amount.saturating_add(self.level3_scroll_damage_bonus);
@@ -1463,7 +1482,9 @@ impl LegendBattle {
         let unit = &mut self.units[index];
         if unit.protect && !piercing {
             unit.protect = false;
-            self.protect_loss_dispatched |= 1 << index;
+            if index < 128 {
+                self.protect_loss_dispatched |= 1u128 << index;
+            }
             upgrades::dispatch(
                 self,
                 &UpgradeEvent::ModifierChange {
@@ -1769,7 +1790,6 @@ impl LegendBattle {
                 .filter_map(|&(index, _)| self.units.get(index))
                 .fold(0, |tiles, unit| tiles | (1 << unit.tile))
         };
-        let alive_before = self.living_mask();
         let protect_before = self.upgrade_protect_mask();
         let debuffs_before = self.engine_debuff_mask();
         let health_before: Vec<u16> = self.units.iter().map(|unit| unit.health).collect();
@@ -2905,7 +2925,9 @@ impl LegendBattle {
             .units
             .iter()
             .enumerate()
-            .filter(|(_, unit)| unit.health == 0 && alive_before & (1 << unit.tile) != 0)
+            .filter(|&(index, unit)| {
+                unit.health == 0 && (index >= health_before.len() || health_before[index] != 0)
+            })
             .map(|(index, _)| index)
             .collect();
         let damaged: Vec<usize> = (0..health_before.len())
@@ -2967,13 +2989,7 @@ impl LegendBattle {
                 },
             );
         }
-    }
-
-    fn living_mask(&self) -> u32 {
-        self.units
-            .iter()
-            .filter(|unit| unit.health != 0)
-            .fold(0, |mask, unit| mask | (1 << unit.tile))
+        self.check_outcome();
     }
 
     fn wurm_obstacles(&mut self, actor_tile: u8) {
@@ -3065,7 +3081,9 @@ impl LegendBattle {
                 .position(|u| u.job == job && u.health == 0)
         {
             self.units[index] = unit;
-            self.protect_loss_dispatched &= !(1 << index);
+            if index < 128 {
+                self.protect_loss_dispatched &= !(1u128 << index);
+            }
             if !self.upgrades.is_empty() {
                 upgrades::dispatch(self, &UpgradeEvent::EnemySpawn { unit: index });
             }
@@ -3073,7 +3091,9 @@ impl LegendBattle {
         }
         self.units.push(unit);
         let index = self.units.len() - 1;
-        self.protect_loss_dispatched &= !(1 << index);
+        if index < 128 {
+            self.protect_loss_dispatched &= !(1u128 << index);
+        }
         if !self.upgrades.is_empty() {
             upgrades::dispatch(self, &UpgradeEvent::EnemySpawn { unit: index });
         }
@@ -3220,10 +3240,9 @@ impl LegendBattle {
         }
         if self.minion_job.is_none() {
             self.lich_wave();
-            self.finish_turn_start();
-            return;
+        } else {
+            self.spawn_minion_wave();
         }
-        self.spawn_minion_wave();
         self.emit_protect_changes(protect_before);
         self.emit_engine_modifier_changes(debuffs_before);
         self.finish_turn_start();
@@ -3234,6 +3253,10 @@ impl LegendBattle {
         // party, so their TurnStart responses run first.
         self.apply_turn_start_champion_passives();
         upgrades::dispatch(self, &UpgradeEvent::TurnStart);
+        self.check_outcome();
+        if self.outcome != Outcome::Ongoing {
+            return;
+        }
         self.apply_basilisk_poison();
         self.turn_start_health = std::array::from_fn(|i| self.units[i].health);
     }
@@ -3434,6 +3457,10 @@ impl LegendBattle {
 
     fn end_turn(&mut self) {
         upgrades::dispatch(self, &UpgradeEvent::TurnEnd);
+        self.check_outcome();
+        if self.outcome != Outcome::Ongoing {
+            return;
+        }
         for champion in &mut self.units[..PARTY_SIZE] {
             champion.haste = 0;
         }
