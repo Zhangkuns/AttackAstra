@@ -26,20 +26,20 @@ mod tests {
         .find(|r| r["kind"] == "capture" && r["id"] == "victory-race")
         .unwrap();
         let seed = cap["seed"].as_u64().unwrap();
-        let mut party = LegendParty::new(
+        let mut p = LegendParty::new(
             seed,
             ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"],
             0,
             false,
         )
         .unwrap();
-        party.equip_for_fixture("ACOLYTE_JOB", static_upgrade("FASTING"));
-        party.clear_summons_for_fixture();
+        p.equip_for_fixture("ACOLYTE_JOB", static_upgrade("FASTING"));
+        p.clear_summons_for_fixture();
         let mut b = LegendBattle::from_party(
             LegendSetup::from_seed(seed).encounter(0, 0).unwrap(),
             Pcg32::new(seed),
             Pcg32::new(seed),
-            &mut party,
+            &mut p,
         )
         .unwrap();
         for u in b.units_mut().iter_mut().filter(|u| u.job.is_astral()) {
@@ -121,10 +121,12 @@ mod tests {
             })
             .collect();
         mins.sort_by_key(|r| r[0].as_u64().unwrap());
-        assert_eq!(mins, *f["minions"].as_array().unwrap());
         assert_eq!(
-            b.blocked_tiles() as u64,
-            f["blocked_tiles"].as_u64().unwrap()
+            (mins, b.blocked_tiles() as u64),
+            (
+                f["minions"].as_array().unwrap().clone(),
+                f["blocked_tiles"].as_u64().unwrap()
+            )
         );
     }
 
@@ -139,14 +141,19 @@ mod tests {
         assert_traj_state(c.battle(), &fs[0]);
         for (off, f) in fs.iter().enumerate().skip(1) {
             let a = br["actions"][1][off - 1].as_u64().unwrap() as u16;
-            assert_eq!(f["action"].as_u64().unwrap() as u16, a);
             let exp: Vec<u16> = f["legal"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|v| v.as_u64().unwrap() as u16)
                 .collect();
-            assert_eq!(c.legal_actions().collect::<Vec<_>>(), exp);
+            assert_eq!(
+                (
+                    f["action"].as_u64().unwrap() as u16,
+                    c.legal_actions().collect::<Vec<_>>()
+                ),
+                (a, exp)
+            );
             c.step(a).unwrap();
             assert_traj_state(c.battle(), f);
             if let Some(d) = br["detail_units"]
@@ -170,10 +177,14 @@ mod tests {
                 }
             }
         }
-        assert_eq!(c.phase(), LegendPhase::Camp);
         assert_eq!(
-            (c.progress().xp() as u64, c.progress().level() as u64),
             (
+                c.phase(),
+                c.progress().xp() as u64,
+                c.progress().level() as u64
+            ),
+            (
+                LegendPhase::Camp,
                 br["progress"][0].as_u64().unwrap(),
                 br["progress"][1].as_u64().unwrap()
             )

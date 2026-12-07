@@ -1,22 +1,9 @@
 //! Camp upgrades owned by GLADIATOR and ARCHITECT (36 ids).
-use super::{
-    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp,
-};
-use crate::legend::LegendUnit;
+use super::{DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp};
 use crate::legend::battle::Job;
 use crate::legend::camp::SCROLL_SLOTS;
 
 const ENEMY: usize = PARTY_SIZE;
-
-fn unique_buff_count(u: &LegendUnit) -> u16 {
-    u16::from(u.protect)
-        + u16::from(u.haste != 0)
-        + u16::from(u.speed_up != 0)
-        + u16::from(u.revenge != 0)
-        + u16::from(u.rebirth)
-        + u16::from(u.damage_up != 0)
-        + u16::from(u.health_up != 0)
-}
 
 fn realm_map_mod(ctx: &mut UpgradeCtx<'_>) -> bool {
     let (m, v) = if ctx.unit(ctx.owner).protect {
@@ -56,20 +43,6 @@ fn polymath_copy(ctx: &mut UpgradeCtx<'_>, changes: &[(usize, Modifier, i16)]) -
     copied
 }
 
-pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    if ctx.id == "RELENTLESS" {
-        ctx.add_max_health(ctx.owner, -(ctx.hp_t(1) as i16));
-    }
-}
-
-pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "FIST_WRAPS" => ctx.b.units[ctx.owner].ignore_obstacles = true,
-        "FOLK_HERO" => ctx.b.player_template_bonus = ctx.b.player_template_bonus.saturating_add(1),
-        _ => {}
-    }
-}
-
 pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     match (ctx.id, event) {
         ("AGAINST_THE_ODDS", UpgradeEvent::TurnStart) => {
@@ -86,8 +59,9 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             }
         }
         ("COUNTER", UpgradeEvent::TurnStart) => {
-            let u = ctx.unit(ctx.owner);
-            let missing = i16::try_from(u.max_health - u.health).unwrap_or(0);
+            let missing =
+                i16::try_from(ctx.unit(ctx.owner).max_health - ctx.unit(ctx.owner).health)
+                    .unwrap_or(0);
             missing != 0 && {
                 ctx.add_modifier(ctx.owner, Modifier::Revenge, missing);
                 true
@@ -108,8 +82,8 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 .collect();
             let own = ts.contains(&ctx.owner);
             ctx.heal_each(ts, amt) && {
-                if own && ctx.scroll_slots_free() != 0 {
-                    ctx.b.upgrade_scroll_levels.push(3);
+                if own {
+                    ctx.gain_scroll_lvl(3);
                 }
                 true
             }
@@ -155,29 +129,30 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         }
         ("BATTLE_BOOTS", UpgradeEvent::TurnStart) => {
             let has_sc = ctx.b.scroll_inventory.iter().any(Option::is_some);
-            if (ctx.b.turn > 1 && has_sc) || ctx.scroll_slots_free() == 0 {
-                return false;
+            !(ctx.b.turn > 1 && has_sc) && ctx.scroll_slots_free() != 0 && {
+                ctx.b.on_scroll_gained("SPELL_RUSH");
+                ctx.b.cast_scroll("SPELL_RUSH");
+                true
             }
-            ctx.b.on_scroll_gained("SPELL_RUSH");
-            ctx.b.cast_scroll("SPELL_RUSH");
-            true
         }
         ("DIPLOMACY", UpgradeEvent::TurnEnd)
-            if ctx.scroll_slots_free() != 0
-                && ctx.living_champions().all(|i| ctx.unit(i).protect) =>
+            if ctx.living_champions().all(|i| ctx.unit(i).protect) =>
         {
-            ctx.b.upgrade_scroll_levels.push(3);
-            true
+            ctx.gain_scroll_lvl(3)
         }
         ("ACROBATICS", UpgradeEvent::SkillExecution { actor, moved, .. })
             if *actor == ctx.owner =>
         {
-            let amt = ctx.hp_t(1);
-            let ts: Vec<_> = moved
-                .iter()
-                .copied()
-                .filter(|&i| i >= ENEMY && ctx.unit(i).health != 0 && !ctx.unit(i).job.is_minion())
-                .collect();
+            let (amt, ts): (_, Vec<_>) = (
+                ctx.hp_t(1),
+                moved
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        i >= ENEMY && ctx.unit(i).health != 0 && !ctx.unit(i).job.is_minion()
+                    })
+                    .collect(),
+            );
             !ts.is_empty() && {
                 for i in ts {
                     ctx.b.upgrade_steal_health(i, amt, ctx.owner);
@@ -193,8 +168,10 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             ctx.allow_move_again(ctx.owner)
         }
         ("BATON_PASS", UpgradeEvent::SkillExecution { actor, .. }) if *actor == ctx.owner => {
-            let (m, v) = ctx.mod_or(1, Modifier::Haste);
-            let ts: Vec<_> = ctx.living_champions().filter(|&i| i != ctx.owner).collect();
+            let ((m, v), ts): (_, Vec<_>) = (
+                ctx.mod_or(1, Modifier::Haste),
+                ctx.living_champions().filter(|&i| i != ctx.owner).collect(),
+            );
             ctx.mod_each(ts, m, v)
         }
         (
@@ -312,12 +289,14 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             true
         }
         ("ABACUS" | "SKEPTICISM", UpgradeEvent::SpellGain { .. }) => {
-            let def = if ctx.id == "ABACUS" {
-                Modifier::Haste
-            } else {
-                Modifier::Revenge
-            };
-            let (m, v) = ctx.mod_or(1, def);
+            let (m, v) = ctx.mod_or(
+                1,
+                if ctx.id == "ABACUS" {
+                    Modifier::Haste
+                } else {
+                    Modifier::Revenge
+                },
+            );
             ctx.add_modifier(ctx.owner, m, v);
             true
         }
@@ -327,20 +306,18 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 return false;
             }
             let orig = usize::from(ctx.unit(ctx.owner).tile);
-            let (mut best, mut near) = (u8::MAX, Vec::new());
-            for i in ENEMY..ctx.b.units.len() {
-                if ctx.unit(i).health == 0 {
-                    continue;
-                }
-                let d = ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)];
-                if d < best {
-                    best = d;
-                    near.clear();
-                }
-                if d == best {
-                    near.push(i);
-                }
-            }
+            let live: Vec<_> = (ENEMY..ctx.b.units.len())
+                .filter(|&i| ctx.unit(i).health != 0)
+                .collect();
+            let best = live
+                .iter()
+                .map(|&i| ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)])
+                .min()
+                .unwrap_or(u8::MAX);
+            let near: Vec<_> = live
+                .into_iter()
+                .filter(|&i| ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)] == best)
+                .collect();
             ctx.random_of(&near).is_some_and(|t| ctx.damage(t, pw) != 0)
         }
         ("WINDUP_GEARBOX", UpgradeEvent::SpellGain { .. }) => {
@@ -358,11 +335,12 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 && ctx.gain_scroll_if_room("SPELL_SQUARE")
         }
         ("DODGE", UpgradeEvent::Death { unit, .. }) if ctx.unit(*unit).job.is_astral() => {
-            let (m, v) = ctx.mod_or(1, Modifier::Protect);
-            let ts: Vec<_> = ctx
-                .living_champions()
-                .filter(|&i| ctx.unit(i).haste != 0)
-                .collect();
+            let ((m, v), ts): (_, Vec<_>) = (
+                ctx.mod_or(1, Modifier::Protect),
+                ctx.living_champions()
+                    .filter(|&i| ctx.unit(i).haste != 0)
+                    .collect(),
+            );
             ctx.mod_each(ts, m, v)
         }
         ("JADE_TOMAHAWK", UpgradeEvent::Death { unit, cause, .. })
@@ -410,47 +388,10 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     }
 }
 
-pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    if ctx.id == "CONSTITUTION"
-        && let UpgradeEvent::Damage {
-            target,
-            cause: DamageSource::Modifier,
-            ..
-        } = event
-        && *target < PARTY_SIZE
-        && *amount > 0
-    {
-        *amount = ctx.dmg_or(1, 1);
-    }
-    false
-}
-
-pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
-    match ctx.upgrade {
-        Some("CALISTHENICS") => {
-            for d in ctx.damage.iter_mut().filter(|d| **d != 0) {
-                *d = d.saturating_add(1);
-            }
-        }
-        Some("ENLIGHTENMENT") => {
-            let targets = ctx.damage.iter().filter(|&&d| d != 0).count() as u16;
-            if targets == 0 {
-                return;
-            }
-            let buffs = unique_buff_count(&ctx.battle.units[ctx.actor]);
-            for d in ctx.damage.iter_mut().filter(|d| **d == 1 + targets) {
-                *d = 1 + 2 * buffs;
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
     use super::*;
-    use crate::legend::{LegendBattle, LegendParty};
     use serde_json::{Value, json};
 
     const FIXTURE: &str =
@@ -458,140 +399,18 @@ mod tests {
     fn rec(c: &str, v: &str) -> Value {
         find_record(FIXTURE, c, v)
     }
-    fn build(r: &Value) -> (LegendBattle, LegendParty) {
-        build_deferred(r, true, false)
-    }
-
-    fn replay(r: &Value) {
-        let (mut b, mut p) = build(r);
-        if let Some(ts) = r.get("turn_start") {
-            let mut ch: Vec<Value> = (0..PARTY_SIZE)
-                .map(|i| {
-                    let u = b.units()[i];
-                    json!([u.job_id(), u.health, u.max_health])
-                })
-                .collect();
-            ch.sort_by(|a, b| a[0].as_str().cmp(&b[0].as_str()));
-            assert_eq!(Value::Array(ch), ts["after"]);
-        }
-        for f in r["frames"].as_array().unwrap() {
-            let idx = f["index"].as_i64().unwrap();
-            let lbl = format!("{} {} f{idx}", r["case"], r["variant"]);
-            if idx == -1 {
-                assert_oracle_frame(r, &b, f, OracleStyle::Gladiator);
-                if let Some(sc) = f.get("scrolls").and_then(Value::as_array) {
-                    let (reqs, queued) =
-                        (b.take_random_scroll_requests(), b.take_upgrade_scrolls());
-                    let mut extra = 0;
-                    for (slot, exp) in sc.iter().enumerate() {
-                        match (b.scroll_inventory[slot], exp.as_str()) {
-                            (Some(a), Some(e)) => assert_eq!(a, e, "{lbl} s{slot}"),
-                            (None, Some(_)) => extra += 1,
-                            (None, None) => {}
-                            (Some(a), None) => panic!("{lbl}: unexpected {a}"),
-                        }
-                    }
-                    assert_eq!(extra, queued.len() + reqs.len(), "{lbl} pending");
-                }
-                continue;
-            }
-            let got: Vec<u16> = b.legal_actions().iter().filter(|&a| a < 94).collect();
-            let exp: Vec<u16> = f["legal"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_u64().unwrap() as u16)
-                .filter(|&a| a < 94)
-                .collect();
-            assert_eq!(got, exp, "{lbl} legal");
-            let a = f["action"].as_u64().unwrap() as u16;
-            if a >= 220 {
-                p.cast_battle_summon(&mut b, a).unwrap();
-            } else if let Some(sp) = f.get("cast").and_then(Value::as_str) {
-                b.cast_scroll(leak(sp));
-                if let Some(g) = f.get("gained").and_then(Value::as_array) {
-                    if sp == "SPELL_AGGREGATE" {
-                        for id in g {
-                            b.on_scroll_gained(leak(id.as_str().unwrap()));
-                        }
-                    } else {
-                        assert_eq!(
-                            b.take_random_scroll_requests().len() + b.take_upgrade_scrolls().len(),
-                            g.len()
-                        );
-                    }
-                }
-            } else {
-                b.step(a).unwrap();
-                if let Some(g) = f.get("gained").and_then(Value::as_array) {
-                    let (q, r) = (b.take_upgrade_scrolls(), b.take_random_scroll_requests());
-                    if q.is_empty() {
-                        assert_eq!(r.len(), g.len());
-                    } else {
-                        assert_eq!(q.into_iter().map(|s| json!(s)).collect::<Vec<_>>(), *g);
-                    }
-                }
-            }
-            assert_oracle_frame(r, &b, f, OracleStyle::Gladiator);
-            if let Some(sc) = f.get("scrolls").and_then(Value::as_array) {
-                p.set_scrolls_for_fixture(std::array::from_fn(|i| {
-                    sc.get(i).and_then(Value::as_str).map(leak)
-                }));
-                b.sync_scroll_inventory(&p);
-            }
-        }
-    }
 
     #[test]
     fn gladiator_architect_batch_matches_godot_oracle() {
-        for case in [
-            "counter",
-            "against-the-odds",
-            "relentless",
-            "drafting-kit",
-            "baton-pass",
-            "adrenaline",
-            "shockwave",
-            "calisthenics",
-            "enlightenment",
-            "dodge",
-            "kinetics",
-            "abacus",
-            "skepticism",
-            "windup-gearbox",
-            "berserker-root",
-            "battle-boots",
-            "realm-map",
-            "jade-tomahawk",
-            "silver-compass",
-            "acrobatics",
-            "travelers-log",
-            "diplomacy",
-            "weathervane",
-            "spherecraft",
-            "folk-hero",
-            "constitution-poison",
-            "constitution-fatigue",
-            "polymath-guard",
-        ] {
+        for case in "counter against-the-odds relentless drafting-kit baton-pass adrenaline shockwave calisthenics enlightenment dodge kinetics abacus skepticism windup-gearbox berserker-root battle-boots realm-map jade-tomahawk silver-compass acrobatics travelers-log diplomacy weathervane spherecraft folk-hero constitution-poison constitution-fatigue polymath-guard".split_ascii_whitespace() {
             let (eq, ctrl) = (rec(case, "equipped"), rec(case, "control"));
-            replay(&eq);
-            replay(&ctrl);
-            assert_ne!(
-                eq["frames"].to_string(),
-                ctrl["frames"].to_string(),
-                "{case}"
-            );
+            replay_oracle(&eq, OracleStyle::Gladiator);
+            replay_oracle(&ctrl, OracleStyle::Gladiator);
+            assert_ne!(eq["frames"].to_string(), ctrl["frames"].to_string(), "{case}");
         }
-        for (c, v) in [
-            ("polymath-rush", "equipped"),
-            ("polymath-rush", "control"),
-            ("scrappy", "equipped"),
-            ("scrappy", "low-health"),
-            ("scrappy", "control"),
-            ("fist-wraps", "equipped"),
-        ] {
-            replay(&rec(c, v));
+        for pair in "polymath-rush/equipped polymath-rush/control scrappy/equipped scrappy/low-health scrappy/control fist-wraps/equipped".split_ascii_whitespace() {
+            let (c, v) = pair.split_once('/').unwrap();
+            replay_oracle(&rec(c, v), OracleStyle::Gladiator);
         }
         for (v, lv) in [
             ("equipped", vec![1]),
@@ -599,7 +418,7 @@ mod tests {
             ("control", vec![]),
         ] {
             let r = rec("scrappy", v);
-            let (mut b, _) = build(&r);
+            let (mut b, _) = build_deferred(&r, true, false);
             for f in r["frames"].as_array().unwrap() {
                 if let Some(a) = f["action"].as_u64() {
                     b.step(a as u16).unwrap();
@@ -609,8 +428,7 @@ mod tests {
         }
         for (v, exp) in [("equipped", Some("SPELL_SQUARE")), ("control", None)] {
             let r = rec("apotropaic-ward", v);
-            let (mut b, _) = build(&r);
-            let mut g = Vec::new();
+            let (mut b, mut g) = (build_deferred(&r, true, false).0, Vec::new());
             for f in r["frames"].as_array().unwrap() {
                 if let Some(sp) = f["cast"].as_str() {
                     b.cast_scroll(leak(sp));
@@ -629,7 +447,7 @@ mod tests {
             );
         }
         let r = rec("revision", "equipped");
-        let (mut b, mut p) = build(&r);
+        let (mut b, mut p) = build_deferred(&r, true, false);
         let reqs = b.take_scroll_cast_requests();
         assert_eq!(reqs.len(), 1);
         for slot in reqs {
@@ -656,17 +474,21 @@ mod tests {
             2
         );
         assert!(
-            build(&rec("revision", "control"))
+            build_deferred(&rec("revision", "control"), true, false)
                 .0
                 .take_scroll_cast_requests()
                 .is_empty()
         );
         let r = rec("fist-wraps", "control-illegal");
-        let (b, _) = build(&json!({
-            "case": r["case"], "variant": r["variant"], "seed": r["seed"], "region": r["region"],
-            "encounter": r["encounter"], "roster": r["roster"], "leader": r["leader"],
-            "equip": [], "presets": [], "enemy_count": 3
-        }));
+        let (b, _) = build_deferred(
+            &json!({
+                "case": r["case"], "variant": r["variant"], "seed": r["seed"], "region": r["region"],
+                "encounter": r["encounter"], "roster": r["roster"], "leader": r["leader"],
+                "equip": [], "presets": [], "enemy_count": 3
+            }),
+            true,
+            false,
+        );
         assert!(!b.legal_actions().contains(74));
         for (id, sp) in [
             ("APOTROPAIC_WARD", "SPELL_SQUARE"),

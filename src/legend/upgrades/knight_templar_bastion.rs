@@ -1,24 +1,7 @@
 //! Camp upgrades owned by TEMPLAR and BASTION (36 ids).
-use super::{
-    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp,
-};
+use super::{Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp};
 
-const TEMPLAR_SPELLS: &[&str] = &[
-    "SPELL_BLITZ",
-    "SPELL_CLEANSE",
-    "SPELL_CONSECRATE",
-    "SPELL_ENFLAME",
-    "SPELL_INFERNO",
-    "SPELL_INNER_FIRE",
-    "SPELL_INTIMIDATE",
-    "SPELL_LUNGE",
-    "SPELL_PURGE",
-    "SPELL_SACRED_GROUND",
-    "SPELL_SANCTIFY",
-    "SPELL_SMITE",
-    "SPELL_SUNDER",
-    "SPELL_ZEALOTRY",
-];
+const TEMPLAR_SPELLS: &str = "SPELL_BLITZ SPELL_CLEANSE SPELL_CONSECRATE SPELL_ENFLAME SPELL_INFERNO SPELL_INNER_FIRE SPELL_INTIMIDATE SPELL_LUNGE SPELL_PURGE SPELL_SACRED_GROUND SPELL_SANCTIFY SPELL_SMITE SPELL_SUNDER SPELL_ZEALOTRY";
 
 fn last_mover(ctx: &UpgradeCtx<'_>) -> Option<usize> {
     let mut found = None;
@@ -33,21 +16,6 @@ fn last_mover(ctx: &UpgradeCtx<'_>) -> Option<usize> {
     }
     found
 }
-
-pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "BRAND" => {
-            let loss = ctx.hp_t(1) as i16;
-            for i in 0..PARTY_SIZE {
-                ctx.add_max_health(i, -loss);
-            }
-        }
-        "TITANIC_STRENGTH" => ctx.add_max_health(ctx.owner, ctx.hp_t(1) as i16),
-        _ => {}
-    }
-}
-
-pub(super) fn apply_abilities(_ctx: &mut UpgradeCtx<'_>) {}
 
 pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     if ctx.unit(ctx.owner).health == 0 {
@@ -94,24 +62,28 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             !fams.is_empty()
         }
         ("DEUS_EX_MACHINA", UpgradeEvent::TurnStart) => {
-            let max_hp = ctx.hp_t(1);
-            ctx.b.units[..PARTY_SIZE].iter().all(|u| u.health <= max_hp)
+            ctx.b.units[..PARTY_SIZE]
+                .iter()
+                .all(|u| u.health <= ctx.hp_t(1))
                 && ctx.gain_scroll_if_room("SPELL_INFERNO")
         }
         ("MITHRIL_MAIL", UpgradeEvent::TurnStart) => {
-            if ctx.b.units[PARTY_SIZE..]
+            !ctx.b.units[PARTY_SIZE..]
                 .iter()
                 .any(|u| u.job.is_astral() && u.health == 0)
-            {
-                return false;
-            }
-            ctx.grant_mod(ctx.owner, 1);
-            ctx.grant_mod(ctx.owner, 2);
-            true
+                && {
+                    ctx.grant_mod(ctx.owner, 1);
+                    ctx.grant_mod(ctx.owner, 2);
+                    true
+                }
         }
         ("PEARLESCENT_ARMOR", UpgradeEvent::TurnStart) => {
-            let (first, bonus, thr) = (ctx.hp_t(1), ctx.hp_t(2), ctx.mod_val(1, 0).max(0) as u16);
-            let mut healed = false;
+            let (first, bonus, thr, mut healed) = (
+                ctx.hp_t(1),
+                ctx.hp_t(2),
+                ctx.mod_val(1, 0).max(0) as u16,
+                false,
+            );
             for i in 0..PARTY_SIZE {
                 let u = ctx.unit(i);
                 if u.health != 0 && u.revenge != 0 {
@@ -128,12 +100,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 .into_iter()
                 .filter(|&i| i < PARTY_SIZE)
                 .count();
-            adj != 0 && ctx.scroll_slots_free() != 0 && {
-                ctx.b
-                    .upgrade_scroll_levels
-                    .push(if adj == 2 { 3 } else { 1 });
-                true
-            }
+            adj != 0 && ctx.gain_scroll_lvl(if adj == 2 { 3 } else { 1 })
         }
         ("HELPING_HAND", UpgradeEvent::TurnEnd) => {
             !ctx.b.units[..PARTY_SIZE]
@@ -202,17 +169,19 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) if *minion_deaths > 0 && ctx.unit(*actor).health != 0 => {
-            let v = ctx
-                .mod_val(1, 0)
-                .saturating_mul(i16::try_from(*minion_deaths).unwrap_or(i16::MAX));
-            ctx.add_modifier(*actor, Modifier::Revenge, v);
+            ctx.add_modifier(
+                *actor,
+                Modifier::Revenge,
+                ctx.mod_val(1, 0)
+                    .saturating_mul(i16::try_from(*minion_deaths).unwrap_or(i16::MAX)),
+            );
             true
         }
         ("OASIS_CRYSTAL", UpgradeEvent::SkillExecution { actor, .. })
             if *actor != ctx.owner
                 && *actor < PARTY_SIZE
                 && ctx.unit(*actor).health != 0
-                && ctx.adjacent_mask(ctx.owner) & (1 << ctx.unit(*actor).tile) != 0
+                && ctx.adj_pair(ctx.owner, *actor)
                 && ctx.once_this_turn(0) =>
         {
             ctx.grant_mod(*actor, 1)
@@ -229,12 +198,13 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             ctx.add_modifier(ctx.owner, Modifier::SpeedUp, ctx.res_val(1, 0));
             true
         }
-        ("CENSOR", UpgradeEvent::SpellCast { spell, .. }) if !TEMPLAR_SPELLS.contains(spell) => {
+        ("CENSOR", UpgradeEvent::SpellCast { spell, .. })
+            if !TEMPLAR_SPELLS.split_ascii_whitespace().any(|s| s == *spell) =>
+        {
             ctx.grant_mod(ctx.owner, 1)
         }
         ("RUNE_OF_RESONANCE", UpgradeEvent::SpellCast { astral_hits, .. }) if *astral_hits > 0 => {
-            let amt = ctx.dmg_t(1);
-            let mut hit = false;
+            let (amt, mut hit) = (ctx.dmg_t(1), false);
             for _ in 0..*astral_hits {
                 let ts = ctx.adjacent_enemies(ctx.owner);
                 if !ctx.dmg_each(ts, amt, false) {
@@ -274,9 +244,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 for t in ts {
                     ctx.grant_mod(t, 1);
                 }
-                if ctx.scroll_slots_free() != 0 {
-                    ctx.b.upgrade_scroll_levels.push(3);
-                }
+                ctx.gain_scroll_lvl(3);
                 true
             }
         }
@@ -284,8 +252,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             if ctx.unit(*unit).job.is_astral() && ctx.scratch() == 0 =>
         {
             ctx.set_scratch(1);
-            let hp = ctx.hp_t(1).min(ctx.unit(ctx.owner).max_health);
-            ctx.b.units[ctx.owner].health = hp;
+            ctx.b.units[ctx.owner].health = ctx.hp_t(1).min(ctx.unit(ctx.owner).max_health);
             ctx.grant_mod(ctx.owner, 1)
         }
         (
@@ -324,7 +291,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ) if *value < 0
             && *unit < PARTY_SIZE
             && ctx.unit(*unit).health != 0
-            && ctx.adjacent_mask(ctx.owner) & (1 << ctx.unit(*unit).tile) != 0 =>
+            && ctx.adj_pair(ctx.owner, *unit) =>
         {
             let (ts, amt) = (ctx.living_astrals(), ctx.dmg_t(1));
             ctx.dmg_each(ts, amt, false)
@@ -379,149 +346,21 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     }
 }
 
-pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    if ctx.id == "CRUMPLE"
-        && let UpgradeEvent::Damage {
-            target,
-            source,
-            cause,
-            ..
-        } = event
-        && *source == Some(ctx.owner)
-        && *cause == DamageSource::Basic(ctx.owner)
-    {
-        *amount = amount.saturating_add(ctx.unit(*target).mark);
-    }
-    false
-}
-
-pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
-    match ctx.upgrade {
-        Some("FLAMETONGUE") => {
-            let u = ctx.battle.units[ctx.actor];
-            let moved_mask = ctx
-                .moved
-                .iter()
-                .fold(0u32, |m, &i| m | (1 << ctx.battle.units[i].tile));
-            for (tile, amt) in ctx.damage.iter_mut().enumerate() {
-                if *amt != 0 {
-                    *amt = if moved_mask & (1 << tile) != 0 {
-                        3 + u.skill_damage_1_bonus
-                            + u16::from(ctx.path_len)
-                            + u.skill_damage_2_bonus
-                    } else {
-                        amt.saturating_add(1)
-                    };
-                }
-            }
-        }
-        Some("SHIELDMASTER")
-            if ctx.battle.units[..PARTY_SIZE]
-                .iter()
-                .any(|u| u.health != 0 && u.protect) =>
-        {
-            for amt in ctx.damage.iter_mut().filter(|d| **d != 0) {
-                *amt = amt.saturating_add(2);
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
     use super::*;
-    use crate::legend::{LegendBattle, LegendParty};
+    use crate::legend::LegendBattle;
     use crate::rng::Pcg32;
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
     const FIXTURE: &str =
         include_str!("../../../tests/legend-upgrade-knight_templar_bastion-oracle.jsonl");
     fn rec(c: &str, v: &str) -> Value {
         find_record(FIXTURE, c, v)
     }
-    fn deferred(r: &Value) -> (LegendBattle, LegendParty) {
-        build_deferred(r, true, true)
-    }
-    fn assert_scrolls(r: &Value, p: &LegendParty, frame: i64) {
-        if let Some(row) = r["scrolls"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r[1].as_i64() == Some(frame))
-        {
-            assert_eq!(json!(p.scrolls()), row[2]);
-        }
-    }
-    fn replay(r: &Value) -> (LegendBattle, LegendParty) {
-        let (mut b, mut p) = if r["presets"].as_array().unwrap().is_empty() {
-            let (setup, mut p) = (setup_for(r), party_for_fixture(r, true, true));
-            let s = r["seed"].as_u64().unwrap();
-            (
-                LegendBattle::from_party(setup, Pcg32::new(s), Pcg32::new(s), &mut p).unwrap(),
-                p,
-            )
-        } else {
-            deferred(r)
-        };
-        let fs = r["frames"].as_array().unwrap();
-        assert_oracle_frame(r, &b, &fs[0], OracleStyle::Templar);
-        assert_scrolls(r, &p, -1);
-        for f in &fs[1..] {
-            let mut exp: Vec<u16> = f["legal"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_u64().unwrap() as u16)
-                .collect();
-            let mut got: Vec<u16> = b.legal_actions().iter().collect();
-            if r["scroll_actions"].as_bool() == Some(true) {
-                for slot in 0..4 {
-                    if r["initial_scrolls"][slot]
-                        .as_str()
-                        .is_some_and(|id| b.can_cast_scroll(id))
-                    {
-                        got.push(216 + slot as u16);
-                    }
-                }
-            }
-            if r.get("summons").is_some() {
-                got.extend(b.summon_actions(b.legal_actions()));
-            }
-            exp.sort_unstable();
-            got.sort_unstable();
-            assert_eq!(got, exp, "{}/{} f{}", r["case"], r["variant"], f["index"]);
-            match f["action"].as_u64().unwrap() as u16 {
-                a @ 0..=215 => b.step(a).unwrap(),
-                a @ 216..=219 => {
-                    let slot = usize::from(a - 216);
-                    let id = leak(r["initial_scrolls"][slot].as_str().unwrap());
-                    let mut slots = *p.scrolls();
-                    slots[slot] = None;
-                    p.set_scrolls_for_fixture(slots);
-                    b.sync_scroll_inventory(&p);
-                    let rw = b.cast_scroll(id);
-                    for s in rw
-                        .fixed_scroll
-                        .into_iter()
-                        .chain(rw.power.and_then(|pw| p.draw_scroll_for_upgrade(pw)))
-                    {
-                        if p.add_battle_scroll(s) {
-                            b.on_scroll_gained(s);
-                        }
-                    }
-                }
-                a => b.cast_summon(a).unwrap(),
-            }
-            drain_scrolls(&mut b, &mut p);
-            assert_oracle_frame(r, &b, f, OracleStyle::Templar);
-            assert_scrolls(r, &p, f["index"].as_i64().unwrap());
-        }
-        (b, p)
-    }
     fn no_wave(r: &Value) -> LegendBattle {
-        let (mut b, _) = deferred(r);
+        let (mut b, _) = build_deferred(r, true, true);
         for u in b.units_mut()[PARTY_SIZE..]
             .iter_mut()
             .filter(|u| u.job.is_minion())
@@ -533,68 +372,33 @@ mod tests {
 
     #[test]
     fn templar_bastion_batch_matches_godot_oracle() {
-        for (c, v) in [
-            ("brand", "equipped"),
-            ("brand", "control"),
-            ("shield_toss", "equipped"),
-            ("shield_toss", "control"),
-            ("mithril_mail", "equipped"),
-            ("mithril_mail", "control"),
-            ("deus_ex_machina", "equipped"),
-            ("deus_ex_machina", "control"),
-            ("helping_hand", "equipped"),
-            ("helping_hand", "control"),
-            ("meditation", "equipped"),
-            ("zeal", "equipped"),
-            ("oasis_crystal", "equipped"),
-            ("sadism", "equipped"),
-            ("sainthood", "equipped"),
-            ("frenzy", "equipped"),
-            ("indignation", "equipped"),
-            ("censor", "non-templar"),
-            ("censor", "templar-control"),
-            ("static_shield", "equipped"),
-            ("runic_hammer", "equipped"),
-            ("rune_of_resonance", "equipped"),
-            ("formation", "one"),
-            ("formation", "two"),
-            ("crumple", "marked"),
-            ("crumple", "control"),
-            ("shieldmaster", "protected"),
-            ("shieldmaster", "control"),
-            ("flametongue", "equipped"),
-            ("flametongue", "control"),
-            ("battlefield_memorial", "equipped"),
-            ("dance_of_death", "below-threshold"),
-            ("dance_of_death", "control"),
-            ("dance_of_death", "kills"),
-            ("en_garde", "equipped"),
-            ("ruby_vintage", "equipped"),
-            ("gleam", "equipped"),
-            ("gleam", "control"),
-        ] {
-            replay(&rec(c, v));
+        for pair in "brand/equipped brand/control shield_toss/equipped shield_toss/control mithril_mail/equipped mithril_mail/control deus_ex_machina/equipped deus_ex_machina/control helping_hand/equipped helping_hand/control meditation/equipped zeal/equipped oasis_crystal/equipped sadism/equipped sainthood/equipped frenzy/equipped indignation/equipped censor/non-templar censor/templar-control static_shield/equipped runic_hammer/equipped rune_of_resonance/equipped formation/one formation/two crumple/marked crumple/control shieldmaster/protected shieldmaster/control flametongue/equipped flametongue/control battlefield_memorial/equipped dance_of_death/below-threshold dance_of_death/control dance_of_death/kills en_garde/equipped ruby_vintage/equipped gleam/equipped gleam/control".split_ascii_whitespace() {
+            let (c, v) = pair.split_once('/').unwrap();
+            replay_oracle(&rec(c, v), OracleStyle::Templar);
         }
         assert_eq!(
-            replay(&rec("night_watch", "equipped"))
+            replay_oracle(&rec("night_watch", "equipped"), OracleStyle::Templar)
                 .0
                 .summons
                 .skill_ids(0)
                 .len(),
-            replay(&rec("night_watch", "control"))
+            replay_oracle(&rec("night_watch", "control"), OracleStyle::Templar)
                 .0
                 .summons
                 .skill_ids(0)
                 .len()
                 + 3
         );
-        let (b, _) = deferred(&rec("mithril_mail", "dead-astral"));
+        let (b, _) = build_deferred(&rec("mithril_mail", "dead-astral"), true, true);
         let i = champion_index(&b, "BASTION_JOB");
         assert!(!b.units()[i].protect && b.units()[i].haste == 0);
         let r = rec("vengeance", "equipped");
-        let (setup, mut p) = (setup_for(&r), party_for_fixture(&r, true, true));
-        let s = r["seed"].as_u64().unwrap();
-        let mut b = LegendBattle::from_party(setup, Pcg32::new(s), Pcg32::new(s), &mut p).unwrap();
+        let (mut p, s) = (
+            party_for_fixture(&r, true, true),
+            r["seed"].as_u64().unwrap(),
+        );
+        let mut b =
+            LegendBattle::from_party(setup_for(&r), Pcg32::new(s), Pcg32::new(s), &mut p).unwrap();
         let ac = champion_index(&b, "ACOLYTE_JOB");
         b.upgrade_damage(ac, 2, false);
         assert_eq!(b.units()[ac].revenge, 0);
@@ -604,7 +408,7 @@ mod tests {
             ("dispel", "SPELL_GUARD", true),
             ("spellblade", "SPELL_SMITE", false),
         ] {
-            let (mut b, mut p) = deferred(&rec(c, "equipped"));
+            let (mut b, mut p) = build_deferred(&rec(c, "equipped"), true, true);
             let mut sl = *p.scrolls();
             sl[0] = None;
             p.set_scrolls_for_fixture(sl);

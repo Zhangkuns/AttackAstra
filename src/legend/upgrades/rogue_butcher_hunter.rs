@@ -1,7 +1,5 @@
 //! Camp upgrades owned by BUTCHER and HUNTER (36 ids).
-use super::{
-    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent,
-};
+use super::{DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent};
 use crate::legend::battle::Job;
 
 const ENEMY: usize = PARTY_SIZE;
@@ -20,35 +18,9 @@ fn player_champ(cause: DamageSource) -> Option<usize> {
 
 fn obsidian_overkill(ctx: &UpgradeCtx<'_>, unit: usize, overkill: u16) -> u16 {
     if !ctx.has_upgrade("OBSIDIAN") {
-        return overkill;
-    }
-    overkill.saturating_add(if ctx.unit(unit).job.is_minion() { 1 } else { 3 })
-}
-
-pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "ABOMINATION" => ctx.add_max_health(ctx.owner, -(ctx.hp_t(1) as i16)),
-        "STYGIAN_SHACKLE" => ctx.b.units[ctx.owner].move_range_bonus -= 1,
-        _ => {}
-    }
-}
-
-pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "ABOMINATION" | "STYGIAN_SHACKLE" => {
-            let d = ctx.dmg_t(1);
-            let b = &mut ctx.b.units[ctx.owner].skill_damage_2_bonus;
-            *b = b.saturating_add(d);
-        }
-        "CAMOUFLAGE" => ctx.b.units[ctx.owner].ignore_obstacles = true,
-        "GLOOM" => {
-            let amt = ctx.hp_t(1) as i16;
-            for i in 0..PARTY_SIZE {
-                let b = &mut ctx.b.units[i].execute_threshold_bonus;
-                *b = b.saturating_add(amt);
-            }
-        }
-        _ => {}
+        overkill
+    } else {
+        overkill.saturating_add(if ctx.unit(unit).job.is_minion() { 1 } else { 3 })
     }
 }
 
@@ -274,7 +246,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             && *amount != 0
             && *src >= ENEMY
             && ctx.unit(*src).job.is_astral()
-            && ctx.adjacent_mask(*src) & (1 << ctx.unit(ctx.owner).tile) != 0 =>
+            && ctx.adj_pair(*src, ctx.owner) =>
         {
             ctx.add_modifier(*src, Modifier::Mark, ctx.mod_val(1, 0));
             true
@@ -323,12 +295,16 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) if *actor < PARTY_SIZE && *destroyed_obstacles != 0 => {
-            let v = ctx.mod_val(1, 0);
-            let ts: Vec<_> = moved
-                .iter()
-                .copied()
-                .filter(|&i| i >= ENEMY && ctx.unit(i).health != 0 && ctx.unit(i).job.is_astral())
-                .collect();
+            let (v, ts): (_, Vec<_>) = (
+                ctx.mod_val(1, 0),
+                moved
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        i >= ENEMY && ctx.unit(i).health != 0 && ctx.unit(i).job.is_astral()
+                    })
+                    .collect(),
+            );
             ctx.mod_each(ts, Modifier::Mark, v)
         }
         (
@@ -352,12 +328,13 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) if *actor < PARTY_SIZE => {
-            let amt = ctx.dmg_t(1);
-            let ts: Vec<_> = ctx
-                .living_astrals()
-                .into_iter()
-                .filter(|&i| ctx.unit(i).mark != 0)
-                .collect();
+            let (amt, ts): (_, Vec<_>) = (
+                ctx.dmg_t(1),
+                ctx.living_astrals()
+                    .into_iter()
+                    .filter(|&i| ctx.unit(i).mark != 0)
+                    .collect(),
+            );
             ctx.dmg_each(ts, amt, false)
         }
         (
@@ -432,21 +409,6 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         _ => false,
     }
 }
-
-pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    if ctx.id == "SCRIMSHAW"
-        && let UpgradeEvent::Damage {
-            target,
-            cause: DamageSource::Scroll(_),
-            ..
-        } = event
-    {
-        *amount = amount.saturating_add(ctx.unit(*target).mark);
-    }
-    false
-}
-
-pub(super) fn adjust_basic_damage(_ctx: &mut BasicDamageCtx<'_>) {}
 
 #[cfg(test)]
 mod tests {
@@ -524,18 +486,19 @@ mod tests {
             er["butcher"]["damage_2"].as_u64().unwrap()
                 - cr["butcher"]["damage_2"].as_u64().unwrap()
         );
+
         for v in ["equipped", "control"] {
-            let (r, b) = (
-                rec("hunter_camouflage_mask", v),
-                b_for(&rec("hunter_camouflage_mask", v), false),
-            );
+            let r = rec("hunter_camouflage_mask", v);
+            let b = b_for(&r, false);
             assert_eq!(
-                json!(b.legal_actions().iter().collect::<Vec<_>>()),
-                r["legal"]
-            );
-            assert_eq!(
-                b.units()[2].ignore_obstacles,
-                r["ignores_obstacles"].as_bool().unwrap()
+                (
+                    json!(b.legal_actions().iter().collect::<Vec<_>>()),
+                    b.units()[2].ignore_obstacles
+                ),
+                (
+                    r["legal"].clone(),
+                    r["ignores_obstacles"].as_bool().unwrap()
+                )
             );
         }
         let b = b_for(&rec("butcher_battle_start", "equipped"), false);
@@ -545,6 +508,7 @@ mod tests {
         let a = first_enemy(&b, true);
         b.dispatch_upgrade_event(death_evt(a, DamageSource::Basic(0), 0, 0));
         assert_eq!(b.take_upgrade_scrolls(), vec!["SPELL_HUNT"]);
+
         let (er, cr) = (
             rec("butcher_turn_boundaries", "equipped"),
             rec("butcher_turn_boundaries", "control"),
@@ -599,16 +563,20 @@ mod tests {
         let big = r["big_hit"].as_u64().unwrap() as u16;
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "BREAK")]);
         let a = first_enemy(&b, true);
-        b.dispatch_upgrade_event(dmg_evt(a, 1, DamageSource::Basic(2), Some(2)));
-        b.dispatch_upgrade_event(dmg_evt(a, 1, DamageSource::Scroll("SPELL_TRAP"), None));
-        b.dispatch_upgrade_event(dmg_evt(a, 2, DamageSource::Basic(2), Some(2)));
+        for (amt, src, o) in [
+            (1, DamageSource::Basic(2), Some(2)),
+            (1, DamageSource::Scroll("SPELL_TRAP"), None),
+            (2, DamageSource::Basic(2), Some(2)),
+        ] {
+            b.dispatch_upgrade_event(dmg_evt(a, amt, src, o));
+        }
         assert_eq!(b.units()[a].mark, 4);
+
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "PACK_TACTICS")]);
         let a = first_enemy(&b, true);
         b.dispatch_upgrade_event(dmg_evt(a, big, DamageSource::Basic(2), Some(2)));
-        for i in 0..3 {
-            assert_eq!(json!(b.units()[i].haste), r["pack_haste"][i][1]);
-        }
+        assert!((0..3).all(|i| json!(b.units()[i].haste) == r["pack_haste"][i][1]));
+
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "THROWING_DAGGERS")]);
         let a = first_enemy(&b, true);
         b.units_mut()[a].health = 10;
@@ -617,27 +585,32 @@ mod tests {
             b.units()[a].health,
             10 - r["dagger"][0][1].as_u64().unwrap() as u16
         );
+
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "BLOODHOUND")]);
         let a = first_enemy(&b, true);
         b.units_mut()[2].used = true;
         b.dispatch_upgrade_event(dmg_evt(a, 8, DamageSource::Basic(0), Some(0)));
         assert!(!b.units()[2].used);
+
         let (bsk, hsk) = (
             SkillKind::Basic(BasicSkill::base(Job::Butcher)),
             SkillKind::Basic(BasicSkill::base(Job::Hunter)),
         );
         let mut b = simple(11, BUTCHER, &[("BUTCHER_JOB", "HUNGER")]);
-        b.dispatch_upgrade_event(sk_evt(2, bsk, vec![], vec![], 1, 0, false, 0));
+        b.dispatch_upgrade_event(sk_ad(2, bsk, 1));
         assert_eq!(b.take_upgrade_scrolls(), vec!["SPELL_CONSUME"]);
+
         let mut b = simple(11, BUTCHER, &[("BUTCHER_JOB", "VAMPIRISM")]);
         let a = first_enemy(&b, true);
         b.units_mut()[0].health = 3;
         b.dispatch_upgrade_event(death_evt(a, DamageSource::Basic(0), 2, 0));
         assert_eq!(b.units()[0].health, 5);
+
         let mut b = simple(11, BUTCHER, &[("BUTCHER_JOB", "MASK_OF_RAGE")]);
         let a = first_enemy(&b, true);
         b.dispatch_upgrade_event(death_evt(a, DamageSource::Basic(2), 3, 0));
         assert_eq!(b.take_random_scroll_requests(), vec![1]);
+
         for (roster, owner, upg, is_astral) in [
             (BUTCHER, "BUTCHER_JOB", "ONYX", false),
             (HUNTER, "HUNTER_JOB", "SHATTER", true),
@@ -659,6 +632,7 @@ mod tests {
         let a = first_enemy(&b, true);
         b.dispatch_upgrade_event(death_evt(a, DamageSource::Basic(2), 3, 0));
         assert_eq!(b.take_upgrade_scrolls(), vec!["SPELL_TRAP"]);
+
         let mut b = simple(
             11,
             HUNTER,
@@ -667,14 +641,17 @@ mod tests {
         let a = first_enemy(&b, true);
         b.dispatch_upgrade_event(death_evt(a, DamageSource::Basic(2), 0, 0));
         assert_eq!(b.units()[2].haste, 3);
+
         let mut b = simple(11, HUNTER, &[("HUNTER_JOB", "BOUNTY")]);
         let a = first_enemy(&b, true);
         b.dispatch_upgrade_event(death_evt(a, DamageSource::Basic(0), 0, 2));
         assert_eq!(b.units()[0].speed_up, 2);
+
         let mut b = simple(7, BUTCHER, &[("BUTCHER_JOB", "BRAIN_SCREWS")]);
         b.units_mut()[2].health = 8;
         b.dispatch_upgrade_event(sk0(2, bsk));
         assert_eq!((b.units()[2].health, b.units()[2].used), (5, false));
+
         for (upgs, exp) in [
             (&[("BUTCHER_JOB", "TOXIC")][..], 3),
             (&[("BUTCHER_JOB", "TOXIC"), ("BUTCHER_JOB", "GLOOM")][..], 0),
@@ -682,7 +659,7 @@ mod tests {
             let mut b = simple(7, BUTCHER, upgs);
             let a = first_enemy(&b, true);
             b.units_mut()[a].health = 3;
-            b.dispatch_upgrade_event(sk_evt(2, bsk, vec![a], vec![], 0, 0, false, 0));
+            b.dispatch_upgrade_event(sk_mv(2, bsk, vec![a], 0));
             assert_eq!(b.units()[a].health, exp);
         }
         let mut b = simple(7, HUNTER, &[("HUNTER_JOB", "NOMAD")]);
@@ -699,34 +676,30 @@ mod tests {
         }
         b.dispatch_upgrade_event(sk0(2, SkillKind::Summon("SKILL_HUNTER_SUMMON")));
         assert!(ms.iter().all(|&i| b.units()[i].health == 8));
+
         let mut b = simple(7, BUTCHER, &[("BUTCHER_JOB", "PUPPET")]);
         b.units_mut()[2].used = true;
-        b.dispatch_upgrade_event(sk_evt(
-            2,
-            SkillKind::Summon("SKILL_BUTCHER_SUMMON"),
-            vec![],
-            vec![],
-            1,
-            0,
-            false,
-            0,
-        ));
+        b.dispatch_upgrade_event(sk_ad(2, SkillKind::Summon("SKILL_BUTCHER_SUMMON"), 1));
         assert!(b.units()[2].confuse && !b.units()[2].used);
+
         let mut b = simple(7, HUNTER, &[("HUNTER_JOB", "CAMOUFLAGE")]);
         let a = first_enemy(&b, true);
-        b.dispatch_upgrade_event(sk_evt(2, hsk, vec![a], vec![], 0, 0, false, 1));
+        b.dispatch_upgrade_event(sk_mv(2, hsk, vec![a], 1));
         assert_eq!(b.units()[a].mark, 1);
+
         let mut b = simple(7, HUNTER, &[("HUNTER_JOB", "SNARE")]);
         let a = first_enemy(&b, true);
         b.units_mut()[a].health = 40;
         b.dispatch_upgrade_event(sk0(2, hsk));
         assert_eq!(b.units()[a].mark, 2);
+
         let mut b = simple(7, BUTCHER, &[("BUTCHER_JOB", "UNLEASH")]);
         b.units_mut()[0].used = true;
         b.units_mut()[1].used = true;
         b.dispatch_upgrade_event(sk0(0, bsk));
         b.dispatch_upgrade_event(sk0(0, bsk));
         assert_eq!(b.units()[2].haste, 2);
+
         let mut b = simple(42, BUTCHER, &[("BUTCHER_JOB", "DISRUPTOR")]);
         let m0 = b.units()[3..]
             .iter()
@@ -741,6 +714,7 @@ mod tests {
                 + 1,
             m0
         );
+
         let mut b = simple(42, BUTCHER, &[("BUTCHER_JOB", "EXORCISE")]);
         b.dispatch_upgrade_event(dmg_evt(2, 3, DamageSource::Basic(0), None));
         assert_eq!(
@@ -751,6 +725,7 @@ mod tests {
                 .max_health,
             3
         );
+
         let adj_move = |b: &mut LegendBattle, u: usize, anchor: usize| {
             let free = b.board().neighbors[usize::from(b.units()[anchor].tile)]
                 & !(b.occupancy() | b.blocked_tiles());
@@ -766,11 +741,13 @@ mod tests {
             source: None,
         });
         assert_eq!(b.units()[a].mark, 1);
+
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "GRUDGE")]);
         let a = first_enemy(&b, true);
         adj_move(&mut b, a, 2);
         b.dispatch_upgrade_event(dmg_evt(2, 1, DamageSource::Astral(a), Some(a)));
         assert_eq!(b.units()[a].mark, 1);
+
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "SUPERSTITION")]);
         let s = first_enemy(&b, false);
         b.units_mut()[s].job = Job::SoulMinion;
@@ -781,6 +758,7 @@ mod tests {
                 .filter(|u| u.health != 0 && u.job.is_astral())
                 .all(|u| u.mark == 1)
         );
+
         let mut b = simple(42, HUNTER, &[("HUNTER_JOB", "VOLLEY")]);
         let (bef, ch_m): (Vec<_>, u32) = (
             b.units().iter().map(|u| u.health).collect(),
@@ -799,6 +777,7 @@ mod tests {
         for (i, adj) in exp {
             assert_eq!(bef[i] - b.units()[i].health, if adj { 0 } else { 2 });
         }
+
         let sc_dmg = |upgs: &[(&'static str, &'static str)]| {
             let mut b = simple(42, HUNTER, upgs);
             for u in b.units_mut()[3..]
@@ -816,6 +795,7 @@ mod tests {
             (sc_dmg(&[("HUNTER_JOB", "SCRIMSHAW")]), sc_dmg(&[])),
             (5, 2)
         );
+
         let mut p = LegendParty::new(11, BUTCHER, 0, false).unwrap();
         p.equip_for_fixture("BUTCHER_JOB", "VOLATILE");
         let mut b = LegendBattle::from_party_deferred(

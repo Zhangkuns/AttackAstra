@@ -1,26 +1,6 @@
 //! Camp upgrades owned by ACOLYTE_JOB + DRUID_JOB (36 ids).
-use super::{BasicDamageCtx, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp};
+use super::{Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp};
 use crate::legend::battle::Job;
-
-pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "RABBIT_FOOT" => ctx.b.units[ctx.owner].move_range_bonus += ctx.res_val(1, 1).max(0),
-        "DRYAD" => ctx.b.units[ctx.owner].move_range_bonus -= ctx.res_val(1, 1).max(0),
-        _ => {}
-    }
-}
-
-pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "DRYAD" => {
-            let d = ctx.dmg_or(1, 2);
-            let b = &mut ctx.b.units[ctx.owner].skill_damage_1_bonus;
-            *b = b.saturating_add(d);
-        }
-        "REFORESTATION" => ctx.b.units[ctx.owner].ignore_obstacles = true,
-        _ => {}
-    }
-}
 
 fn reforestation(ctx: &mut UpgradeCtx<'_>) -> bool {
     let count = ctx.scratch();
@@ -34,29 +14,28 @@ fn reforestation(ctx: &mut UpgradeCtx<'_>) -> bool {
     );
     let hit = ctx.dmg_each(ts, dmg, false);
     let (board, blocked, occupied) = (ctx.b.board, ctx.b.blocked, ctx.b.occupancy());
-    let (mut s0, mut s1, mut s2) = (Vec::new(), Vec::new(), Vec::new());
+    let mut s = [Vec::new(), Vec::new(), Vec::new()];
     for t in (0..crate::TILE_COUNT).filter(|&t| (occupied | blocked) & (1 << t) == 0) {
-        match (board.neighbors[t] & !blocked).count_ones() {
-            0 => s0.push(t),
-            1 => s1.push(t),
-            2 => s2.push(t),
-            _ => {}
+        let open = (board.neighbors[t] & !blocked).count_ones() as usize;
+        if open < 3 {
+            s[open].push(t);
         }
     }
     let occ_nb = |t: usize| (board.neighbors[t] & !(blocked | occupied)).count_ones();
-    s1.sort_by_key(|&t| std::cmp::Reverse(occ_nb(t)));
-    s2.sort_by_key(|&t| std::cmp::Reverse(occ_nb(t)));
+    for v in &mut s[1..] {
+        v.sort_by_key(|&t| std::cmp::Reverse(occ_nb(t)));
+    }
     let ok =
         |t: usize| crate::legend::battle::pathing::connected(board, blocked | (1 << t), occupied);
     let mut placed = false;
     for _ in 0..count {
-        let next = if s0.is_empty() {
-            s1.iter().chain(&s2).copied().find(|&t| ok(t))
+        let next = if s[0].is_empty() {
+            s[1].iter().chain(&s[2]).copied().find(|&t| ok(t))
         } else {
-            let pick = ctx.rng_bounded(s0.len());
-            s0[pick..]
+            let pick = ctx.rng_bounded(s[0].len());
+            s[0][pick..]
                 .iter()
-                .chain(&s0[..pick])
+                .chain(&s[0][..pick])
                 .copied()
                 .find(|&t| ok(t))
         };
@@ -76,8 +55,7 @@ fn flush_heal_batch(ctx: &mut UpgradeCtx<'_>) -> bool {
     ctx.set_scratch(0);
     match ctx.id {
         "VIPER_BITE" => {
-            let amt = ctx.dmg_or(1, 1);
-            let mut hit = false;
+            let (amt, mut hit) = (ctx.dmg_or(1, 1), false);
             for _ in 0..count {
                 let ts = ctx.highest_health_astrals();
                 if !ctx.dmg_each(ts, amt, false) {
@@ -93,18 +71,16 @@ fn flush_heal_batch(ctx: &mut UpgradeCtx<'_>) -> bool {
             true
         }
         "BLACK_ROSE" => {
-            let orig = usize::from(ctx.unit(ctx.owner).tile);
-            let (mut far, mut cands) = (0u8, Vec::new());
-            for i in ctx.living_astrals() {
-                let d = ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)];
-                if d > far {
-                    far = d;
-                    cands.clear();
-                }
-                if d == far {
-                    cands.push(i);
-                }
-            }
+            let (orig, asts) = (usize::from(ctx.unit(ctx.owner).tile), ctx.living_astrals());
+            let far = asts
+                .iter()
+                .map(|&i| ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)])
+                .max()
+                .unwrap_or(0);
+            let cands: Vec<_> = asts
+                .into_iter()
+                .filter(|&i| ctx.b.board.distance[orig][usize::from(ctx.unit(i).tile)] == far)
+                .collect();
             ctx.random_of(&cands).is_some_and(|v| {
                 ctx.b.upgrade_steal_health(
                     v,
@@ -271,17 +247,12 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 .filter(|(t, _)| *t < PARTY_SIZE)
                 .map(|(_, a)| *a)
                 .sum();
-            if total < ctx.hp_or(1, 5) {
-                return false;
-            }
-            if ctx.id == "GREEN_THUMB" {
-                ctx.scroll_slots_free() != 0 && {
-                    ctx.b.upgrade_scroll_levels.push(3);
-                    true
+            total >= ctx.hp_or(1, 5)
+                && if ctx.id == "GREEN_THUMB" {
+                    ctx.gain_scroll_lvl(3)
+                } else {
+                    ctx.allow_move_again(ctx.owner)
                 }
-            } else {
-                ctx.allow_move_again(ctx.owner)
-            }
         }
         ("OFFERING", UpgradeEvent::UnitExecution { .. }) => {
             ctx.b.channel_soul(ctx.hp_or(1, 1));
@@ -376,32 +347,38 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) => {
-            let v = ctx.mod_val(1, 1);
-            let ts: Vec<_> = friendly_fire
-                .iter()
-                .copied()
-                .filter(|&i| i != *actor && ctx.unit(i).health != 0)
-                .collect();
+            let (v, ts): (_, Vec<_>) = (
+                ctx.mod_val(1, 1),
+                friendly_fire
+                    .iter()
+                    .copied()
+                    .filter(|&i| i != *actor && ctx.unit(i).health != 0)
+                    .collect(),
+            );
             ctx.mod_each(ts, Modifier::Protect, v)
         }
         ("WITHER", UpgradeEvent::SkillExecution { actor, moved, .. }) if *actor == ctx.owner => {
-            let amt = ctx.dmg_or(1, 2);
-            let ts: Vec<_> = moved
-                .iter()
-                .copied()
-                .filter(|&i| i >= PARTY_SIZE && ctx.unit(i).health != 0)
-                .collect();
+            let (amt, ts): (_, Vec<_>) = (
+                ctx.dmg_or(1, 2),
+                moved
+                    .iter()
+                    .copied()
+                    .filter(|&i| i >= PARTY_SIZE && ctx.unit(i).health != 0)
+                    .collect(),
+            );
             ctx.dmg_each(ts, amt, false)
         }
         ("TOAD_SKIN", UpgradeEvent::SkillExecution { actor, moved, .. }) if *actor == ctx.owner => {
-            let v = ctx.mod_val(1, 1);
-            let ts: Vec<_> = moved
-                .iter()
-                .copied()
-                .filter(|&i| {
-                    i >= PARTY_SIZE && ctx.unit(i).health != 0 && ctx.unit(i).job.is_astral()
-                })
-                .collect();
+            let (v, ts): (_, Vec<_>) = (
+                ctx.mod_val(1, 1),
+                moved
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        i >= PARTY_SIZE && ctx.unit(i).health != 0 && ctx.unit(i).job.is_astral()
+                    })
+                    .collect(),
+            );
             ctx.mod_each(ts, Modifier::Mark, v)
         }
         ("SPARROW_SONG", UpgradeEvent::SkillExecution { actor, moved, .. })
@@ -438,37 +415,6 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     }
 }
 
-pub(super) fn intercept(
-    _ctx: &mut UpgradeCtx<'_>,
-    _event: &UpgradeEvent,
-    _amount: &mut u16,
-) -> bool {
-    false
-}
-
-pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
-    match ctx.upgrade {
-        Some("POLLINATION") => {
-            for u in &ctx.battle.units[..PARTY_SIZE] {
-                if u.health != 0 && ctx.area & (1 << u.tile) != 0 {
-                    ctx.damage[usize::from(u.tile)] = 0;
-                }
-            }
-        }
-        Some("SPEAKER_OF_THE_FLAME") => {
-            let at = usize::from(ctx.battle.units[ctx.actor].tile);
-            for u in &ctx.battle.units[PARTY_SIZE..] {
-                if u.health != 0 && ctx.area & (1 << u.tile) != 0 {
-                    ctx.damage[usize::from(u.tile)] =
-                        ctx.damage[usize::from(u.tile)].saturating_add(1);
-                }
-            }
-            ctx.damage[at] = ctx.damage[at].saturating_add(1);
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
@@ -491,14 +437,19 @@ mod tests {
             .map(|a| a.iter().map(|v| v.as_str().unwrap()).collect())
             .unwrap_or_else(|| r["upgrade"].as_str().into_iter().collect());
         for u in upgs {
-            if u == "ARSENAL" {
-                p.equip_for_fixture("BOMBARD_JOB", "ARSENAL");
+            let o = if u == "ARSENAL" {
+                "BOMBARD_JOB"
             } else {
-                p.equip_for_fixture(
-                    static_job(&catalog_entry(u).unwrap().owner),
-                    static_upgrade(u),
-                );
-            }
+                static_job(&catalog_entry(u).unwrap().owner)
+            };
+            p.equip_for_fixture(
+                o,
+                if u == "ARSENAL" {
+                    "ARSENAL"
+                } else {
+                    static_upgrade(u)
+                },
+            );
         }
         p.clear_summons_for_fixture();
         let setup = setup_for(r);
@@ -528,10 +479,9 @@ mod tests {
                 .position(|u| u.job_id() == job && u.health != 0)
                 .unwrap();
             for (id, v) in mods.as_object().unwrap() {
-                let v = v.as_i64().unwrap();
                 match id.as_str() {
-                    "REBIRTH" => b.units_mut()[i].rebirth = v > 0,
-                    "REVENGE" => b.units_mut()[i].revenge = v.max(0) as u16,
+                    "REBIRTH" => b.units_mut()[i].rebirth = v.as_i64().unwrap() > 0,
+                    "REVENGE" => b.units_mut()[i].revenge = v.as_i64().unwrap().max(0) as u16,
                     o => panic!("{o}"),
                 }
             }
@@ -564,32 +514,16 @@ mod tests {
                     .map(|v| v.as_u64().unwrap() as usize)
                     .collect();
                 let sk = b.basic_skill(1);
-                assert!(b.dispatch_upgrade_event(sk_evt(
-                    1,
-                    SkillKind::Basic(sk),
-                    mv,
-                    vec![],
-                    0,
-                    0,
-                    false,
-                    0
-                )));
+                assert!(b.dispatch_upgrade_event(sk_mv(1, SkillKind::Basic(sk), mv, 0)));
                 let mut ctrl = r.clone();
                 ctrl["upgrade"] = Value::Null;
                 let mut pb = build(&ctrl, false);
                 prep(&mut pb, &ctrl);
                 let sk = pb.basic_skill(1);
-                assert!(!pb.dispatch_upgrade_event(sk_evt(
-                    1,
-                    SkillKind::Basic(sk),
-                    vec![0],
-                    vec![],
-                    0,
-                    0,
-                    false,
-                    0
-                )));
-                assert_eq!(pb.units()[1].health, 5);
+                assert!(
+                    !pb.dispatch_upgrade_event(sk_mv(1, SkillKind::Basic(sk), vec![0], 0))
+                        && pb.units()[1].health == 5
+                );
             } else if c.starts_with("ash_key") {
                 b.cast_scroll("SPELL_EVOKE");
                 assert!(soul_hp(&b).is_some());

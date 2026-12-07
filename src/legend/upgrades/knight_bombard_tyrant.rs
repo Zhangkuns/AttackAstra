@@ -1,7 +1,5 @@
 //! Camp upgrades owned by BOMBARD and TYRANT (36 ids).
-use super::{
-    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent,
-};
+use super::{DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent};
 use crate::legend::battle::Job;
 
 const ENEMY: usize = PARTY_SIZE;
@@ -28,18 +26,17 @@ fn steal_amount(ctx: &UpgradeCtx<'_>) -> u16 {
 }
 
 fn steal_many(ctx: &mut UpgradeCtx<'_>, ts: Vec<usize>, allow_zero: bool) -> bool {
-    if ts.is_empty() {
-        return false;
+    !ts.is_empty() && {
+        let amt = steal_amount(ctx);
+        let stolen: u16 = ts
+            .into_iter()
+            .map(|t| ctx.b.upgrade_steal_health(t, amt, ctx.owner))
+            .sum();
+        stolen != 0 || (allow_zero && amt == 0)
     }
-    let amt = steal_amount(ctx);
-    let stolen: u16 = ts
-        .into_iter()
-        .map(|t| ctx.b.upgrade_steal_health(t, amt, ctx.owner))
-        .sum();
-    stolen != 0 || (allow_zero && amt == 0)
 }
 
-fn empty_center_tiles(ctx: &mut UpgradeCtx<'_>, count: usize) -> Vec<u8> {
+fn spawn_center_bombs(ctx: &mut UpgradeCtx<'_>, count: usize) -> bool {
     let center = ctx.center_tile();
     let mut cands: Vec<(u8, u8)> = ctx
         .empty_tiles()
@@ -47,22 +44,15 @@ fn empty_center_tiles(ctx: &mut UpgradeCtx<'_>, count: usize) -> Vec<u8> {
         .map(|t| (ctx.b.board.distance[center][usize::from(t)], t))
         .collect();
     cands.sort_unstable();
-    let mut out = Vec::new();
-    while out.len() < count && !cands.is_empty() {
+    let mut n = 0;
+    while n < count && !cands.is_empty() {
         let ring = cands[0].0;
         let len = cands.iter().take_while(|(d, _)| *d == ring).count();
         let pick = ctx.rng_bounded(len);
-        out.push(cands.remove(pick).1);
+        ctx.b.spawn(Job::BombMinion, cands.remove(pick).1, 2);
+        n += 1;
     }
-    out
-}
-
-fn spawn_center_bombs(ctx: &mut UpgradeCtx<'_>, count: usize) -> bool {
-    let tiles = empty_center_tiles(ctx, count);
-    for &t in &tiles {
-        ctx.b.spawn(Job::BombMinion, t, 2);
-    }
-    !tiles.is_empty()
+    n != 0
 }
 
 fn spawn_edge_obstacles(ctx: &mut UpgradeCtx<'_>, count: usize) -> usize {
@@ -87,26 +77,6 @@ fn spawn_edge_obstacles(ctx: &mut UpgradeCtx<'_>, count: usize) -> usize {
     }
     ctx.add_obstacles(mask);
     n
-}
-
-pub(super) fn apply_stats(ctx: &mut UpgradeCtx<'_>) {
-    if ctx.id == "HEAVYWEIGHT" {
-        ctx.add_max_health(ctx.owner, ctx.hp_t(1) as i16);
-    }
-}
-
-pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "HEAVYWEIGHT" => ctx.b.units[ctx.owner].ignore_obstacles = true,
-        "MUNITIONS_CACHE" | "SHORT_FUSE" => {
-            ctx.b.bomb_damage_bonus = ctx.b.bomb_damage_bonus.saturating_add(ctx.dmg_t(1));
-            if ctx.id == "SHORT_FUSE" {
-                ctx.b.execute_death_responses = true;
-            }
-        }
-        "SABOTAGE" => ctx.b.execute_death_responses = true,
-        _ => {}
-    }
 }
 
 pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
@@ -216,11 +186,11 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) if *unit >= ENEMY && ctx.unit(*unit).job.is_astral() => {
-            let tile = usize::from(ctx.unit(*unit).tile);
-            let free = ((1u32 << tile) | ctx.b.board.neighbors[tile])
-                & !(ctx.b.occupancy() | ctx.b.blocked);
-            for t in crate::BitIndexes(free) {
-                ctx.b.spawn(Job::BombMinion, t as u8, 2);
+            let t = usize::from(ctx.unit(*unit).tile);
+            let free =
+                ((1u32 << t) | ctx.b.board.neighbors[t]) & !(ctx.b.occupancy() | ctx.b.blocked);
+            for tile in crate::BitIndexes(free) {
+                ctx.b.spawn(Job::BombMinion, tile as u8, 2);
             }
             free != 0
         }
@@ -322,17 +292,16 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ctx.adjacent_astrals(*unit),
                 ctx.b.blocked & ctx.adjacent_mask(*unit),
             );
-            if ts.is_empty() && obs == 0 {
-                return false;
+            (!ts.is_empty() || obs != 0) && {
+                if obs != 0 {
+                    ctx.b.destroy_obstacles(obs);
+                }
+                let amt = steal_amount(ctx);
+                for t in ts {
+                    ctx.b.upgrade_steal_health(t, amt, ctx.owner);
+                }
+                true
             }
-            if obs != 0 {
-                ctx.b.destroy_obstacles(obs);
-            }
-            let amt = steal_amount(ctx);
-            for t in ts {
-                ctx.b.upgrade_steal_health(t, amt, ctx.owner);
-            }
-            true
         }
         ("QUIETUS", UpgradeEvent::MinionActionAggregate { deaths, .. }) => {
             deaths
@@ -480,50 +449,10 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     }
 }
 
-pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
-    match ctx.upgrade {
-        Some("OPTIMIZE") => {
-            for tile in 0..crate::TILE_COUNT {
-                if ctx.damage[tile] != 0 {
-                    ctx.damage[tile] = ctx.damage[tile].saturating_add(
-                        (ctx.battle.blocked & ctx.battle.board.neighbors[tile]).count_ones() as u16,
-                    );
-                }
-            }
-        }
-        Some("USURPER") => {
-            ctx.piercing = true;
-            let ah = ctx.battle.units[ctx.actor].health;
-            for u in ctx.battle.units.iter() {
-                if u.health > ah && ctx.damage[usize::from(u.tile)] != 0 {
-                    ctx.damage[usize::from(u.tile)] =
-                        ctx.damage[usize::from(u.tile)].saturating_add(2);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, _amount: &mut u16) -> bool {
-    if ctx.id == "PERFECT_BLACK"
-        && matches!(
-            event,
-            UpgradeEvent::Damage {
-                cause: DamageSource::Scroll(_),
-                ..
-            }
-        )
-    {
-        ctx.b.intercept_piercing = Some(true);
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
-    use crate::legend::{LegendBattle, LegendParty};
+    use crate::legend::LegendBattle;
     use crate::rng::Pcg32;
     use serde_json::Value;
 
@@ -532,84 +461,14 @@ mod tests {
     fn rec(c: &str, v: &str) -> Value {
         find_record(FIXTURE, c, v)
     }
-    fn build(r: &Value) -> (LegendBattle, LegendParty) {
-        let mut p = party_for_fixture(r, false, false);
-        let s = r["seed"].as_u64().unwrap();
-        let mut b =
-            LegendBattle::from_party(setup_for(r), Pcg32::new(s), Pcg32::new(s), &mut p).unwrap();
-        apply_presets(&mut b, &r["presets"], None);
-        (b, p)
-    }
-    fn perform(r: &Value, b: &mut LegendBattle, p: &mut LegendParty, a: u16) {
-        match a {
-            216..=219 => {
-                b.cast_scroll(leak(r["inventory"][usize::from(a - 216)].as_str().unwrap()));
-            }
-            220.. => p.cast_battle_summon(b, a).unwrap(),
-            _ => b.step(a).unwrap(),
-        }
-    }
-    fn replay(r: &Value) -> (LegendBattle, LegendParty) {
-        let (mut b, mut p) = build(r);
-        let fs = r["frames"].as_array().unwrap();
-        assert_oracle_frame(r, &b, &fs[0], OracleStyle::Bombard);
-        for f in &fs[1..] {
-            let exp: Vec<u16> = f["legal"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_u64().unwrap() as u16)
-                .filter(|&a| a < 216)
-                .collect();
-            assert_eq!(
-                b.legal_actions().iter().collect::<Vec<_>>(),
-                exp,
-                "{}/{} f{}",
-                r["case"],
-                r["variant"],
-                f["index"]
-            );
-            perform(r, &mut b, &mut p, f["action"].as_u64().unwrap() as u16);
-            assert_oracle_frame(r, &b, f, OracleStyle::Bombard);
-        }
-        (b, p)
-    }
+
     #[test]
     fn bombard_tyrant_batch_matches_godot_oracle() {
-        for c in [
-            "opt",
-            "heavy",
-            "sabotage",
-            "conquerors",
-            "siege",
-            "reverb",
-            "landmines",
-            "quake-swap",
-            "pillage2",
-            "blasphemy2",
-            "munitions",
-            "firestarter",
-            "impact",
-            "tax",
-            "quietus",
-            "usurper-bonus",
-            "usurper-protect",
-            "pillage",
-            "selfdestruct",
-            "ancient6",
-            "perfectblack2",
-            "shortfuse",
-            "recycle",
-            "totalwar",
-            "bombdefense",
-            "firecrackers",
-            "tracer",
-            "noxsteel-baton",
-        ] {
-            replay(&rec(c, "equipped"));
-            replay(&rec(c, "control"));
+        for c in "opt heavy sabotage conquerors siege reverb landmines quake-swap pillage2 blasphemy2 munitions firestarter impact tax quietus usurper-bonus usurper-protect pillage selfdestruct ancient6 perfectblack2 shortfuse recycle totalwar bombdefense firecrackers tracer noxsteel-baton".split_ascii_whitespace() {
+            replay_oracle(&rec(c, "equipped"), OracleStyle::Bombard);
+            replay_oracle(&rec(c, "control"), OracleStyle::Bombard);
         }
-        replay(&rec("quake", "equipped"));
+        replay_oracle(&rec("quake", "equipped"), OracleStyle::Bombard);
         for (c, want) in [
             ("shadowcloak", vec!["SPELL_REPULSE"]),
             ("tinker", vec!["SPELL_DETONATE"]),
@@ -619,7 +478,10 @@ mod tests {
             ("warhorn", vec!["SPELL_LIGHTNING_BOLT"]),
             ("blackmagic-grant", vec!["SPELL_DISTORTION"]),
         ] {
-            let (mut eb, mut cb) = (replay(&rec(c, "equipped")).0, replay(&rec(c, "control")).0);
+            let (mut eb, mut cb) = (
+                replay_oracle(&rec(c, "equipped"), OracleStyle::Bombard).0,
+                replay_oracle(&rec(c, "control"), OracleStyle::Bombard).0,
+            );
             assert_eq!(
                 (eb.take_upgrade_scrolls(), cb.take_upgrade_scrolls()),
                 (want, vec![]),
@@ -634,22 +496,41 @@ mod tests {
         ] {
             assert_eq!(
                 (
-                    replay(&rec(c, "equipped")).1.scrolls()[0],
-                    replay(&rec(c, "control")).1.scrolls()[0]
+                    replay_oracle(&rec(c, "equipped"), OracleStyle::Bombard)
+                        .1
+                        .scrolls()[0],
+                    replay_oracle(&rec(c, "control"), OracleStyle::Bombard)
+                        .1
+                        .scrolls()[0]
                 ),
                 (eq, ctrl),
                 "{c}"
             );
         }
-        let (r, rc) = (rec("wrecking5", "equipped"), rec("wrecking5", "control"));
-        let (mut b, mut p) = build(&r);
-        assert!(b.legal_actions().contains(18));
-        perform(&r, &mut b, &mut p, 18);
-        assert!(!b.units()[0].used && b.actions() == 0 && b.units()[0].move_range_bonus == -1);
-        perform(&r, &mut b, &mut p, 17);
-        assert!(b.units()[0].used && b.actions() == 1);
-        let (mut b, mut p) = build(&rc);
-        perform(&rc, &mut b, &mut p, 18);
-        assert!(b.units()[0].used && b.actions() == 1 && b.units()[0].move_range_bonus == 0);
+        for (v, after1) in [("equipped", (false, 0, -1)), ("control", (true, 1, 0))] {
+            let r = rec("wrecking5", v);
+            let (mut p, s) = (
+                party_for_fixture(&r, false, false),
+                r["seed"].as_u64().unwrap(),
+            );
+            let mut b =
+                LegendBattle::from_party(setup_for(&r), Pcg32::new(s), Pcg32::new(s), &mut p)
+                    .unwrap();
+            apply_presets(&mut b, &r["presets"], None);
+            assert!(b.legal_actions().contains(18));
+            b.step(18).unwrap();
+            assert_eq!(
+                (
+                    b.units()[0].used,
+                    b.actions(),
+                    b.units()[0].move_range_bonus
+                ),
+                after1
+            );
+            if v == "equipped" {
+                b.step(17).unwrap();
+                assert!(b.units()[0].used && b.actions() == 1);
+            }
+        }
     }
 }

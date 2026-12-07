@@ -1,7 +1,5 @@
 //! Camp upgrades owned by ORACLE and SORCERER (36 ids).
-use super::{
-    BasicDamageCtx, DamageSource, Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp,
-};
+use super::{Modifier, PARTY_SIZE, SkillKind, UpgradeCtx, UpgradeEvent, camp};
 use crate::legend::battle::Job;
 use crate::{BitIndexes, TILE_COUNT};
 
@@ -12,27 +10,20 @@ fn astral_kills(ctx: &UpgradeCtx<'_>, damaged: &[usize]) -> u16 {
         .count() as u16
 }
 
-fn empty_center_tiles(ctx: &mut UpgradeCtx<'_>, count: usize) -> Vec<usize> {
-    let center = ctx.center_tile();
+fn empty_center_tile(ctx: &mut UpgradeCtx<'_>) -> Option<usize> {
+    let (center, board) = (ctx.center_tile(), ctx.b.board);
     let free = ((1u32 << TILE_COUNT) - 1) & !(ctx.b.occupancy() | ctx.b.blocked);
-    let board = ctx.b.board;
-    let (mut selected, mut tiles) = (0u32, Vec::new());
     for radius in 1..5u8 {
-        let mut choices: Vec<usize> = (0..TILE_COUNT)
+        let choices: Vec<usize> = (0..TILE_COUNT)
             .filter(|&t| t != center && board.distance[center][t] <= radius)
             .chain([center])
-            .filter(|&t| (free & !selected) & (1 << t) != 0)
+            .filter(|&t| free & (1 << t) != 0)
             .collect();
-        while tiles.len() < count && !choices.is_empty() {
-            let t = choices.remove(ctx.b.rng.next() as usize % choices.len());
-            selected |= 1 << t;
-            tiles.push(t);
-        }
-        if tiles.len() == count {
-            break;
+        if !choices.is_empty() {
+            return Some(choices[ctx.b.rng.next() as usize % choices.len()]);
         }
     }
-    tiles
+    None
 }
 
 fn nearest_free_tile(ctx: &mut UpgradeCtx<'_>) -> Option<usize> {
@@ -52,35 +43,6 @@ fn nearest_free_tile(ctx: &mut UpgradeCtx<'_>) -> Option<usize> {
     let best = BitIndexes(free).map(near).min()?;
     let ties: Vec<_> = BitIndexes(free).filter(|&t| near(t) == best).collect();
     ctx.random_of(&ties)
-}
-
-fn rand_minion_and_astral(ctx: &mut UpgradeCtx<'_>, dmg: u16) -> bool {
-    let mut ts = Vec::new();
-    let (mins, asts) = (ctx.living_minions(), ctx.living_astrals());
-    if let Some(i) = ctx.random_of(&mins) {
-        ts.push(i);
-    }
-    if let Some(i) = ctx.random_of(&asts) {
-        ts.push(i);
-    }
-    ctx.dmg_each(ts, dmg, false)
-}
-
-pub(super) fn apply_stats(_ctx: &mut UpgradeCtx<'_>) {}
-
-pub(super) fn apply_abilities(ctx: &mut UpgradeCtx<'_>) {
-    match ctx.id {
-        "FORGOTTEN_CIPHER" => {
-            let d = ctx.dmg_t(1);
-            ctx.b.level3_scroll_damage_bonus = ctx.b.level3_scroll_damage_bonus.saturating_add(d);
-        }
-        "DREAMCATCHER" => {
-            for i in ctx.living_champions().collect::<Vec<_>>() {
-                ctx.b.units[i].summons_repeatable = true;
-            }
-        }
-        _ => {}
-    }
 }
 
 pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
@@ -141,10 +103,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             if astrals.len() != 1 {
                 return false;
             }
-            let Some(tile) = empty_center_tiles(ctx, 1)
-                .pop()
-                .or_else(|| nearest_free_tile(ctx))
-            else {
+            let Some(tile) = empty_center_tile(ctx).or_else(|| nearest_free_tile(ctx)) else {
                 return false;
             };
             let g = ctx.b.spawn(Job::Goblin, tile as u8, 16);
@@ -216,11 +175,10 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             ctx.exec_each(ts)
         }
         ("SANDSTORM", UpgradeEvent::ObstacleDestruction { tiles }) if *tiles != 0 => {
-            let amt = ctx.dmg_t(1);
-            let mut hit = false;
+            let (amt, mut hit) = (ctx.dmg_t(1), false);
             if amt != 0 {
                 for _ in 0..tiles.count_ones() {
-                    if !rand_minion_and_astral(ctx, amt) {
+                    if !ctx.rand_minion_and_astral(amt) {
                         break;
                     }
                     hit = true;
@@ -275,22 +233,21 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         }
         ("LEY_LINE", UpgradeEvent::TurnStart) => {
             let (center, from) = (ctx.center_tile(), ctx.unit(ctx.owner).tile);
-            if usize::from(from) == center {
-                return false;
+            usize::from(from) != center && {
+                let occ = ctx
+                    .b
+                    .units
+                    .iter()
+                    .position(|u| u.health != 0 && usize::from(u.tile) == center);
+                if ctx.b.blocked & (1 << center) != 0 {
+                    ctx.b.destroy_obstacles(1 << center);
+                }
+                ctx.b.units[ctx.owner].tile = center as u8;
+                if let Some(o) = occ {
+                    ctx.b.units[o].tile = from;
+                }
+                true
             }
-            let occ = ctx
-                .b
-                .units
-                .iter()
-                .position(|u| u.health != 0 && usize::from(u.tile) == center);
-            if ctx.b.blocked & (1 << center) != 0 {
-                ctx.b.destroy_obstacles(1 << center);
-            }
-            ctx.b.units[ctx.owner].tile = center as u8;
-            if let Some(o) = occ {
-                ctx.b.units[o].tile = from;
-            }
-            true
         }
         (
             "DOUBLECAST",
@@ -314,8 +271,7 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
         ("CHAIN_LIGHTNING", UpgradeEvent::SkillExecution { actor, moved, .. })
             if *actor < PARTY_SIZE && moved.contains(&ctx.owner) =>
         {
-            let amt = ctx.dmg_t(1);
-            let mut ts = Vec::new();
+            let (amt, mut ts) = (ctx.dmg_t(1), Vec::new());
             for &i in moved {
                 if i >= PARTY_SIZE && ctx.unit(i).health != 0 && !ts.contains(&i) {
                     ts.push(i);
@@ -451,13 +407,13 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
                 ..
             },
         ) if *actor < PARTY_SIZE => {
-            let obs = empty_center_tiles(ctx, 1);
-            let mut sp = empty_center_tiles(ctx, 1);
-            if let Some(&t) = obs.first() {
+            let obs = empty_center_tile(ctx);
+            let mut sp = empty_center_tile(ctx);
+            if let Some(t) = obs {
                 ctx.add_obstacles(1 << t);
-                sp = empty_center_tiles(ctx, 1);
+                sp = empty_center_tile(ctx);
             }
-            if let Some(&t) = sp.first() {
+            if let Some(t) = sp {
                 ctx.b.spawn(Job::BombMinion, t as u8, 2);
             }
             true
@@ -487,118 +443,10 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
     }
 }
 
-pub(super) fn intercept(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent, amount: &mut u16) -> bool {
-    let UpgradeEvent::Damage {
-        target,
-        amount: ev_amt,
-        piercing,
-        cause,
-        ..
-    } = event
-    else {
-        return false;
-    };
-    match ctx.id {
-        "COUNTERSPELL"
-            if *target < PARTY_SIZE
-                && *amount > 0
-                && !*piercing
-                && matches!(cause, DamageSource::Scroll(_)) =>
-        {
-            *amount = 0;
-            true
-        }
-        "FLICKER"
-            if *target == ctx.owner
-                && *amount > 0
-                && matches!(cause, DamageSource::Basic(a) | DamageSource::Summon(a) if *a < PARTY_SIZE && *a != ctx.owner) =>
-        {
-            *amount = 0;
-            true
-        }
-        "OVERWATCH" if *target >= PARTY_SIZE && *ev_amt > 0 => {
-            let u = *ctx.unit(*target);
-            if u.health != 0 && !u.job.is_minion() && (!u.protect || *piercing) {
-                let dealt = if !*piercing && matches!(u.job, Job::Gargoyle | Job::Lich) {
-                    *ev_amt / 2
-                } else {
-                    *ev_amt
-                };
-                if dealt >= u.health && u.mark >= 1 {
-                    let ts: Vec<_> = ctx
-                        .living_astrals()
-                        .into_iter()
-                        .filter(|&i| i != *target)
-                        .collect();
-                    ctx.mod_each(ts, Modifier::Mark, u.mark as i16);
-                }
-            }
-            false
-        }
-        "STATIC_DISCHARGE" if *target < PARTY_SIZE && *ev_amt > 0 && !*piercing => {
-            let (u, dmg) = (*ctx.unit(*target), ctx.dmg_t(1));
-            if u.health != 0 && u.protect && dmg != 0 {
-                rand_minion_and_astral(ctx, dmg);
-            }
-            false
-        }
-        _ => false,
-    }
-}
-
-pub(super) fn adjust_basic_damage(ctx: &mut BasicDamageCtx<'_>) {
-    let Some(dest) = ctx.destination else { return };
-    let (occ, board) = (ctx.battle.occupancy(), ctx.battle.board);
-    match ctx.upgrade {
-        Some("PROPHECY") => {
-            let (mut rays, mut singles) = (0u32, 0u32);
-            for ray in board.directional_rays[dest] {
-                let hits = ray & occ;
-                if hits != 0 {
-                    rays += 1;
-                    if hits.is_power_of_two() {
-                        singles |= hits;
-                    }
-                }
-            }
-            let mult = if rays == 1 { 2 } else { 1 };
-            for (t, d) in ctx.damage.iter_mut().enumerate().filter(|(_, d)| **d != 0) {
-                *d = (if singles & (1 << t) != 0 { 2 } else { 3 }) * mult;
-            }
-        }
-        Some("NIMBUS") => {
-            let Some(slot) = ctx
-                .battle
-                .upgrades
-                .entries()
-                .iter()
-                .position(|e| usize::from(e.owner) == ctx.actor && e.id() == "NIMBUS")
-            else {
-                return;
-            };
-            let delta = 2
-                * (ctx
-                    .battle
-                    .upgrade_memory
-                    .get(slot)
-                    .map_or(0, |m| m.scratch.max(0))
-                    - 1);
-            if delta == 0 {
-                return;
-            }
-            for ray in board.directional_rays[dest] {
-                if let Some(t) = BitIndexes(ray & occ).min_by_key(|&t| board.distance[dest][t]) {
-                    ctx.damage[t] = (i32::from(ctx.damage[t]) + delta).max(0) as u16;
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_util::*;
+    use super::super::{BasicDamageCtx, adjust_basic_damage};
     use super::*;
     use crate::legend::{LegendBattle, LegendParty, LegendSetup};
     use crate::rng::Pcg32;
@@ -667,6 +515,7 @@ mod tests {
         );
         b.units_mut()[PARTY_SIZE].health = 0;
         assert!(!b.dispatch_upgrade_event(UpgradeEvent::UnitExecution { unit: PARTY_SIZE }));
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "ATMOS")), true);
         b.units_mut()[PARTY_SIZE + 2].health = 0;
         let bef = e_hp(&b);
@@ -675,24 +524,17 @@ mod tests {
             bef.iter().zip(e_hp(&b)).filter(|&(a, b)| *a > b).count() as u16,
             u16v("ATMOS", "hits")
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "AURORA")), false);
         let d = u16v("AURORA", "astral_deaths");
-        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], d, 0, true, 0)));
+        assert!(b.dispatch_upgrade_event(sk_ad(1, SPEAR, d)));
         assert_eq!(
             b.take_upgrade_scrolls(),
             vec![obs("AURORA")["spell"].as_str().unwrap(); usize::from(d)]
         );
         let bs = b.basic_skill(1);
-        assert!(!b.dispatch_upgrade_event(sk_evt(
-            1,
-            SkillKind::Basic(bs),
-            vec![],
-            vec![],
-            1,
-            0,
-            true,
-            0
-        )));
+        assert!(!b.dispatch_upgrade_event(sk_ad(1, SkillKind::Basic(bs), 1)));
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "AVALANCHE")), false);
         let bb = b.blocked_tiles().count_ones();
         assert!(b.dispatch_upgrade_event(sk0(1, SPEAR)));
@@ -707,10 +549,11 @@ mod tests {
                 .count() as u16,
             u16v("AVALANCHE", "bombs")
         );
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "BLIZZARD")), false);
-        b.units_mut()[PARTY_SIZE].health = 5;
-        b.units_mut()[PARTY_SIZE + 1].health = 5;
-        b.units_mut()[PARTY_SIZE + 2].health = 0;
+        for (o, hp) in [(0, 5), (1, 5), (2, 0)] {
+            b.units_mut()[PARTY_SIZE + o].health = hp;
+        }
         assert!(b.dispatch_upgrade_event(cast_evt(
             "SPELL_CHILL",
             1,
@@ -726,22 +569,20 @@ mod tests {
                 )
             );
         }
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "CHAIN_LIGHTNING")), false);
         let s0 = b.basic_skill(0);
-        assert!(b.dispatch_upgrade_event(sk_evt(
+        assert!(b.dispatch_upgrade_event(sk_mv(
             0,
             SkillKind::Basic(s0),
             vec![1, PARTY_SIZE + 2],
-            vec![],
-            0,
-            0,
-            true,
             0
         )));
         assert_eq!(
             b.units()[PARTY_SIZE + 2].health,
             6 - u16v("CHAIN_LIGHTNING", "dealt")
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "CONFLUENCE")), false);
         let s = leak(obs("CONFLUENCE")["skill"].as_str().unwrap());
         assert!(b.dispatch_upgrade_event(sk0(0, SkillKind::Summon(s))));
@@ -749,6 +590,7 @@ mod tests {
             b.summons.skill_ids(1).contains(&s)
                 && !b.dispatch_upgrade_event(sk0(1, SkillKind::Summon(s)))
         );
+
         for (upg, key) in [
             (Some(("SORCERER_JOB", "COUNTERSPELL")), "champion_damage"),
             (None, "control_champion_damage"),
@@ -764,6 +606,7 @@ mod tests {
                     .all(|(x, u)| x - u.health == u16v("COUNTERSPELL", key))
             );
         }
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "DOUBLECAST")), false);
         b.units_mut()[PARTY_SIZE + 2].health = 0;
         let bef = e_hp(&b);
@@ -778,21 +621,14 @@ mod tests {
             u16v("DOUBLECAST", "damage")
         );
         assert!(!b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", 2, 1, vec![])));
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "ESPERS_MARK")), false);
-        assert!(b.dispatch_upgrade_event(sk_evt(
-            1,
-            SPEAR,
-            vec![],
-            vec![],
-            u16v("ESPERS_MARK", "astral_deaths"),
-            0,
-            true,
-            0
-        )));
+        assert!(b.dispatch_upgrade_event(sk_ad(1, SPEAR, u16v("ESPERS_MARK", "astral_deaths"))));
         assert_eq!(
             b.take_upgrade_scrolls()[0],
             obs("ESPERS_MARK")["spell"].as_str().unwrap()
         );
+
         for (upg, key) in [
             (Some(("SORCERER_JOB", "FLICKER")), "sorcerer_damage"),
             (None, "control_sorcerer_damage"),
@@ -801,40 +637,27 @@ mod tests {
             b.step(12).unwrap();
             assert_eq!(8 - b.units()[1].health, u16v("FLICKER", key));
         }
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "ICICLES")), false);
         b.units_mut()[0].revenge = u16v("ICICLES", "threshold");
         b.units_mut()[0].used = true;
         let s0 = b.basic_skill(0);
-        assert!(b.dispatch_upgrade_event(sk_evt(
-            0,
-            SkillKind::Basic(s0),
-            vec![],
-            vec![],
-            0,
-            0,
-            true,
-            0
-        )));
+        assert!(b.dispatch_upgrade_event(sk0(0, SkillKind::Basic(s0))));
         assert!(b.units()[0].fatigue && b.units()[0].revenge == 0 && !b.units()[0].used);
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "IMPALE")), true);
         b.units_mut()[PARTY_SIZE + 3].health = 1;
         assert!(
-            b.dispatch_upgrade_event(sk_evt(
-                1,
-                SPEAR,
-                vec![],
-                vec![PARTY_SIZE + 3],
-                0,
-                0,
-                true,
-                0
-            )) && b.units()[PARTY_SIZE + 3].health == 0
+            b.dispatch_upgrade_event(sk_dm(1, SPEAR, vec![PARTY_SIZE + 3]))
+                && b.units()[PARTY_SIZE + 3].health == 0
         );
+
         let (b, _) = new_b(SORC, Some(("SORCERER_JOB", "LEY_LINE")), true);
         assert_eq!(
             json!(b.board().coords[usize::from(b.units()[1].tile)]),
             obs("LEY_LINE")["to"]
         );
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "LIBRARY_OBELISK")), false);
         let pw = u16v("LIBRARY_OBELISK", "power");
         assert!(
@@ -843,6 +666,7 @@ mod tests {
         );
         b.start_turn_for_fixture();
         assert!(b.dispatch_upgrade_event(cast_evt("SPELL_BARRAGE", pw, 0, vec![])));
+
         let run_basic = |b: &mut LegendBattle, job, init: u16| {
             let (s, mut dmg) = (b.basic_skill(1), [0u16; TILE_COUNT]);
             dmg[24] = init;
@@ -886,6 +710,7 @@ mod tests {
             run_basic(&mut new_b(ORACLE, None, true).0, Job::Oracle, 6),
             u16v("PROPHECY", "control_damage")
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "OVERWATCH")), false);
         let mk = u16v("OVERWATCH", "mark");
         b.units_mut()[PARTY_SIZE + 2].health = 1;
@@ -897,6 +722,7 @@ mod tests {
                 .count() as u16,
             u16v("OVERWATCH", "copied_to")
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "RECALL")), false);
         let sp = leak(obs("RECALL")["spell"].as_str().unwrap());
         assert!(
@@ -905,6 +731,7 @@ mod tests {
                 && b.take_upgrade_scrolls() == vec![sp]
                 && !b.dispatch_upgrade_event(cast_evt(sp, 1, 0, vec![]))
         );
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "SANDSTORM")), true);
         b.units_mut()[PARTY_SIZE + 2].health = 0;
         let (mb, ab): (u16, u16) = (
@@ -933,24 +760,25 @@ mod tests {
                 u16v("SANDSTORM", "astral_damage")
             )
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "SINGING_BOWL")), false);
         let lo = u16v("SINGING_BOWL", "lowest_health");
         for (o, hp) in [(0, 10), (1, 8), (2, lo)] {
             b.units_mut()[PARTY_SIZE + o].health = hp;
         }
-        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, true, 0)));
-        assert_eq!(
-            b.units()[PARTY_SIZE + 2].health,
-            lo - u16v("SINGING_BOWL", "damage")
+        assert!(
+            b.dispatch_upgrade_event(sk0(1, SPEAR))
+                && b.units()[PARTY_SIZE + 2].health == lo - u16v("SINGING_BOWL", "damage")
         );
         b.units_mut()[PARTY_SIZE].health = 0;
         b.units_mut()[PARTY_SIZE + 1].health = 0;
         let prev = b.units()[PARTY_SIZE + 2].health;
-        assert!(b.dispatch_upgrade_event(sk_evt(1, SPEAR, vec![], vec![], 0, 0, true, 0)));
-        assert_eq!(
-            prev - b.units()[PARTY_SIZE + 2].health,
-            u16v("SINGING_BOWL", "single_astral_damage")
+        assert!(
+            b.dispatch_upgrade_event(sk0(1, SPEAR))
+                && prev - b.units()[PARTY_SIZE + 2].health
+                    == u16v("SINGING_BOWL", "single_astral_damage")
         );
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "STATIC_DISCHARGE")), true);
         b.units_mut()[0].protect = true;
         let mb: u16 = b.units()[PARTY_SIZE + 3..].iter().map(|u| u.health).sum();
@@ -962,15 +790,18 @@ mod tests {
                 .sum::<u16>(),
             u16v("STATIC_DISCHARGE", "minion_damage")
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "THAW")), true);
         let f = (0..3).find(|&i| b.units()[i].fatigue).unwrap();
-        assert!(b.dispatch_upgrade_event(UpgradeEvent::ModifierChange {
-            unit: f,
-            modifier: Modifier::Fatigue,
-            value: -1,
-            source: None
-        }));
-        assert_eq!(b.units()[f].speed_up, u16v("THAW", "speed_up"));
+        assert!(
+            b.dispatch_upgrade_event(UpgradeEvent::ModifierChange {
+                unit: f,
+                modifier: Modifier::Fatigue,
+                value: -1,
+                source: None
+            }) && b.units()[f].speed_up == u16v("THAW", "speed_up")
+        );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "CELESTIAL_BEACON")), false);
         b.units_mut()[PARTY_SIZE].health = 0;
         b.units_mut()[PARTY_SIZE + 2].health = 0;
@@ -980,6 +811,7 @@ mod tests {
             (g.health, g.max_health, b.units()[PARTY_SIZE + 1].health),
             (u16v("CELESTIAL_BEACON", "goblin_health"), 16, 0)
         );
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "ICE_WITCH")), false);
         b.units_mut()[0].tile = 11;
         b.units_mut()[0].health = 10;
@@ -990,6 +822,7 @@ mod tests {
             (u16v("ICE_WITCH", "health"), false)
         );
         assert!(!b.dispatch_upgrade_event(sk0(0, SkillKind::Basic(s0))));
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "FLOAT")), false);
         let s1 = b.basic_skill(1);
         b.dispatch_upgrade_event(sk_evt(
@@ -1003,6 +836,7 @@ mod tests {
             0,
         ));
         assert_eq!(b.take_random_scroll_requests(), vec![1]);
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "CONSULTATION")), false);
         b.units_mut()[PARTY_SIZE].health = 0;
         b.units_mut()[PARTY_SIZE + 1].health = 0;
@@ -1014,22 +848,16 @@ mod tests {
                 vec![PARTY_SIZE, PARTY_SIZE + 1]
             )) && b.take_upgrade_scrolls() == vec!["SPELL_FORESIGHT"]
         );
-        let mut p = LegendParty::new(42, ORACLE, 0, false).unwrap();
-        p.clear_summons_for_fixture();
-        p.add_summon_for_fixture(1, "SKILL_HEAVENS_SPEAR");
-        p.equip_for_fixture("ORACLE_JOB", "ASTRONOMY");
-        let mut b = LegendBattle::from_party_deferred(
-            LegendSetup::from_seed(42).encounter(0, 0).unwrap(),
-            Pcg32::new(42),
-            Pcg32::new(42),
-            &mut p,
-        )
-        .unwrap();
+
+        let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "ASTRONOMY")), false);
+        b.summons.add_for_upgrade(1, "SKILL_HEAVENS_SPEAR");
         assert!(b.dispatch_upgrade_event(sk0(1, SPEAR)));
         let s = b.summons.skill_ids(1);
         assert!(s.len() == 1 && s[0] != "SKILL_HEAVENS_SPEAR");
+
         let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "DREAMCATCHER")), false);
         assert!(b.units()[1].summons_repeatable && b.dispatch_upgrade_event(sk0(1, SPEAR)));
+
         for (upg, key) in [
             (None, "damage_control"),
             (
@@ -1049,6 +877,7 @@ mod tests {
                 2 * u16v("FORGOTTEN_CIPHER", key)
             );
         }
+
         let (mut b, mut p) = new_b(ORACLE, Some(("ORACLE_JOB", "TIMELESS_TOTEM")), false);
         p.set_scrolls_for_fixture([None; 4]);
         b.sync_scroll_inventory(&p);
@@ -1067,40 +896,25 @@ mod tests {
                 > m0
                 && b.take_upgrade_scrolls().contains(&"SPELL_CRYSTALLIZE")
         );
+
         let (mut b, mut p) = new_b(SORC, Some(("SORCERER_JOB", "SCHISM")), false);
         p.set_scrolls_for_fixture([None; 4]);
         b.sync_scroll_inventory(&p);
-        let bef: u16 = e_hp(&b).iter().sum();
-        let s1 = b.basic_skill(1);
-        assert!(b.dispatch_upgrade_event(sk_evt(
-            1,
-            SkillKind::Basic(s1),
-            vec![3, 4, 5],
-            vec![],
-            0,
-            0,
-            false,
-            0
-        )));
+        let (bef, s1): (u16, _) = (e_hp(&b).iter().sum(), b.basic_skill(1));
+        assert!(b.dispatch_upgrade_event(sk_mv(1, SkillKind::Basic(s1), vec![3, 4, 5], 0)));
         assert!(
             b.take_upgrade_scrolls().contains(&"SPELL_CHAOS_BOLT")
                 && e_hp(&b).iter().sum::<u16>() < bef
         );
+
         let (mut b, _) = new_b(SORC, Some(("SORCERER_JOB", "POWER_SURGE")), false);
         b.units_mut()[1].used = true;
         let s1 = b.basic_skill(1);
         assert!(
-            b.dispatch_upgrade_event(sk_evt(
-                1,
-                SkillKind::Basic(s1),
-                vec![],
-                (3..9).collect(),
-                0,
-                0,
-                false,
-                0
-            )) && !b.units()[1].used
+            b.dispatch_upgrade_event(sk_dm(1, SkillKind::Basic(s1), (3..9).collect()))
+                && !b.units()[1].used
         );
+
         for (roster, owner, upg, init, want) in [
             (
                 ORACLE,
