@@ -2,7 +2,10 @@
 mod battle;
 mod camp;
 mod campaign;
+mod deep_search;
+mod seed;
 mod tactics;
+mod teacher;
 mod upgrades;
 use crate::rng::Pcg32;
 pub use battle::{LegendBattle, LegendUnit};
@@ -17,9 +20,14 @@ pub use campaign::{
     LegendPhase, legend_scroll_action,
 };
 pub(crate) use campaign::{LEGEND_OBS, LEGEND_V2_OBS, LEGEND_V3_OBS, LEGEND_V5_OBS};
+pub use deep_search::{CandidateScore, SearchConfig, SearchResult, legend_deep_search};
 use serde::Deserialize;
 use std::sync::OnceLock;
 pub use tactics::{legend_one_step_action, legend_tactical_action};
+pub use teacher::{
+    BattleTeacher, CampaignStats, SEARCH_SEED_SALT, TEAM_SEED_SALT, TeacherDecision,
+    legend_camp_action, legend_leader_action, legend_teacher_decision, mix_seed, play_campaign,
+};
 
 const REGIONAL: [(&str, &str, &str); 6] = [
     ("MOUNTAIN_BIOME", "ZOMBIE_JOB", "GOLEM_JOB"),

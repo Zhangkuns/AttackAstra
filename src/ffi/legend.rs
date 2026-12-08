@@ -120,6 +120,47 @@ legend_abi_v64! {
     astrals_v6_legend_layout, astrals_v6_legend_create, 6, LEGEND_FULL_OBS, LEGEND_FULL_ACTIONS;
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn astrals_v7_legend_layout() -> u64 {
+    ((7u64) << 48)
+        | ((LEGEND_FULL_OBS as u64) << 32)
+        | ((LEGEND_FULL_ACTIONS as u64) << 16)
+        | RESULT as u64
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v7_legend_create(
+    seeds: *const u64,
+    count: usize,
+    workers: usize,
+) -> *mut LegendHandle {
+    unsafe { create_random(seeds, count, workers) }
+}
+
+unsafe fn create_random(seeds: *const u64, count: usize, workers: usize) -> *mut LegendHandle {
+    if seeds.is_null()
+        || count == 0
+        || count > isize::MAX as usize / (2 * LEGEND_FULL_OBS)
+        || workers == 0
+    {
+        return ptr::null_mut();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let seeds = unsafe { slice::from_raw_parts(seeds, count) };
+        let batch = LegendBatch::full_unlock_random(seeds, workers).ok()?;
+        Some(Box::into_raw(Box::new(LegendHandle {
+            batch,
+            obs_width: LEGEND_FULL_OBS,
+            actions: vec![None; count],
+            results: vec![None; count],
+            seeds: vec![None; count],
+        })))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}
+
 unsafe fn create(
     seeds: *const u64,
     count: usize,

@@ -26,7 +26,9 @@ LEGEND_MINIONS_KILLED = 446
 LEGEND_LAST_SCROLL = 447
 # Squire v1 keeps the Fire Waves row and exposes static terrain separately.
 SCENARIOS = {"simple-arena": OBS_SIZE, "fire-waves": FIRE_OBS_SIZE,
-             "camp-arena": 29, "squire-ruins": FIRE_OBS_SIZE, "legend": LEGEND_BATTLE_OBS, "legend-full": LEGEND_LAST_SCROLL + 1}
+             "camp-arena": 29, "squire-ruins": FIRE_OBS_SIZE, "legend": LEGEND_BATTLE_OBS,
+             "legend-full": LEGEND_LAST_SCROLL + 1,
+             "legend-full-random": LEGEND_LAST_SCROLL + 1}
 ACTION_COUNT = 94
 ACTION_COUNTS = {name: ACTION_COUNT + 3 * (name == "camp-arena") + (name == "legend")
                  for name in SCENARIOS}
@@ -34,6 +36,7 @@ LEGEND_CAST_SCROLL = 216
 LEGEND_CAST_SUMMON = LEGEND_CAST_SCROLL + 4
 TILE_COUNT = (ACTION_COUNT - 1) // 3
 ACTION_COUNTS["legend-full"] = LEGEND_CAST_SUMMON + 3 * 4 * TILE_COUNT
+ACTION_COUNTS["legend-full-random"] = ACTION_COUNTS["legend-full"]
 _RESULT_SIZE = 4
 
 
@@ -53,7 +56,8 @@ def _library(camp=False, squire=False, legend=False):
     path = Path(os.environ.get("ASTRALS_SIM_LIBRARY", default)).resolve()
     lib = C.CDLL(str(path))
     ptr, count = C.c_void_p, C.c_size_t
-    full = legend == "legend-full"
+    full = legend in ("legend-full", "legend-full-random")
+    random_roster = legend == "legend-full-random"
     signatures = {
         "layout": (C.c_uint64 if full else C.c_uint32, []),
         "create": (ptr, [ptr, count, count]),
@@ -69,13 +73,17 @@ def _library(camp=False, squire=False, legend=False):
                           squire_map_count=(count, []), squire_tiles=(C.c_int32, [count, ptr]))
     prefix = "astrals_v1_legend_" if legend else ("astrals_v1_camp_" if camp else "astrals_v1_")
     for name, (result, args) in signatures.items():
-        symbol_prefix = "astrals_v6_legend_" if full and name in ("layout", "create") else prefix
+        if full and name in ("layout", "create"):
+            symbol_prefix = "astrals_v7_legend_" if random_roster else "astrals_v6_legend_"
+        else:
+            symbol_prefix = prefix
         symbol = getattr(lib, symbol_prefix + name)
         symbol.argtypes, symbol.restype = args, result
         setattr(lib, name, symbol)
     scenario = legend or ("camp-arena" if camp else "simple-arena")
     width = 16 if full else 8
-    expected = ((6 if full else 1) << (3 * width) | SCENARIOS[scenario] << (2 * width)
+    version = 7 if random_roster else (6 if full else 1)
+    expected = (version << (3 * width) | SCENARIOS[scenario] << (2 * width)
                 | ACTION_COUNTS[scenario] << width | _RESULT_SIZE)
     if (lib.layout() != expected
             or (not camp and not legend and lib.fire_obs_size() != FIRE_OBS_SIZE)):
@@ -156,7 +164,11 @@ class Batch:
         self._step_args = (self._actions.ctypes.data, result.ctypes.data, *self._observe_args)
         self._observation = (_readonly(obs), _readonly(mask))
         self._transition = (*self._observation, _readonly(result))
-        self._lib = _library(scenario == "camp-arena", squire, scenario if scenario in ("legend", "legend-full") else False)
+        self._lib = _library(
+            scenario == "camp-arena",
+            squire,
+            scenario if scenario in ("legend", "legend-full", "legend-full-random") else False,
+        )
         create_args = (self._seeds.ctypes.data, self._n, min(workers, self._n))
         self._maps = self._tiles = None
         if squire:

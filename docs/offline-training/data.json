@@ -1,0 +1,106 @@
+{
+ "format": "legend-offline-v1",
+ "manifest_sha256": "34fe1cbf677e50a3b7c00f949601f888db91971d93bb11122d97c5a933e6d4b3",
+ "episodes": 512,
+ "decisions": 102652,
+ "branches": 4119,
+ "wins": 137,
+ "win_rate": 0.267578125,
+ "wilson_95": [
+  0.23106627591428444,
+  0.3075517804813222
+ ],
+ "truncated": 12,
+ "cleared_histogram": {
+  "0": 12,
+  "1": 23,
+  "2": 72,
+  "3": 38,
+  "4": 25,
+  "5": 53,
+  "6": 33,
+  "7": 18,
+  "8": 10,
+  "9": 2,
+  "10": 16,
+  "11": 73,
+  "12": 137
+ },
+ "unique_rosters": 64,
+ "roster_max_share": 0.03125,
+ "leaders": {
+  "0": 179,
+  "1": 184,
+  "2": 149
+ },
+ "phases": {
+  "draft": 512,
+  "battle": 86590,
+  "camp": 15550
+ },
+ "action_families": {
+  "draft_leader": 512,
+  "battle_basic": 44059,
+  "cast_scroll": 7149,
+  "end_turn": 29096,
+  "camp_open_or_skip": 6009,
+  "camp_upgrade": 1546,
+  "camp_scroll": 3535,
+  "camp_continue": 3538,
+  "cast_summon": 6286,
+  "camp_summon": 922
+ },
+ "first_actions": {
+  "draft_leader": 512
+ },
+ "legal_size": {
+  "p50": 21,
+  "p95": 68,
+  "max": 183
+ },
+ "search_decisions": 83659,
+ "search_coverage": 0.9661508257304539,
+ "candidate_count_p50": 6,
+ "terminal_flags": {
+  "terminated=False,truncated=False": 102140,
+  "terminated=True,truncated=False": 500,
+  "terminated=False,truncated=True": 12
+ },
+ "battle_labels": {
+  "None": 512,
+  "win": 89529,
+  "loss": 9539,
+  "truncated": 3072
+ },
+ "future_clear_known": 102652,
+ "branch_outcomes": {
+  "win": 2921,
+  "loss": 1152,
+  "truncated": 46
+ },
+ "branch_roots": 823,
+ "branch_roots_with_both_win_and_loss": 323,
+ "branch_root_phases": {
+  "draft": 411,
+  "camp": 824,
+  "battle": 2884
+ },
+ "branch_continuation": {
+  "deep-light": 4119
+ },
+ "episodes_with_branches": 137,
+ "decisions_per_episode_p50": 214.0,
+ "run_directory": ".local/offline-training/train-v1",
+ "config": {
+  "teacher": "deep",
+  "boundaries": 3,
+  "beam_width": 24,
+  "samples": 8,
+  "max_steps": 24000,
+  "max_round_actions": 10,
+  "fallback_battle_actions": 64,
+  "max_battle_actions": 256
+ },
+ "shards": 32,
+ "bytes": 169898264
+}

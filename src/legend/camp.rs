@@ -514,6 +514,12 @@ impl LegendParty {
     pub fn leader(&self) -> usize {
         self.leader
     }
+
+    /// Branch evaluation replaces future party randomness without touching
+    /// the already realized inventory or progress.
+    pub(super) fn resample_rng(&mut self, seed: u64) {
+        self.rng = Pcg32::new(seed);
+    }
     #[inline]
     pub fn scrolls(&self) -> &[Option<Id>; SCROLL_SLOTS] {
         &self.scrolls

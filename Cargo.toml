@@ -18,3 +18,19 @@ codegen-units = 1
 [[bin]]
 name = "legend-baseline"
 path = "tools/legend_baseline.rs"
+
+[[bin]]
+name = "legend-teacher"
+path = "tools/legend_teacher.rs"
+
+[[bin]]
+name = "legend-trace"
+path = "tools/legend_trace.rs"
+
+[[bin]]
+name = "legend-collect"
+path = "tools/legend_collect.rs"
+
+[[bin]]
+name = "legend-replay"
+path = "tools/legend_replay.rs"

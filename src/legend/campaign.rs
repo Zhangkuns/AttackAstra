@@ -60,6 +60,7 @@ pub struct LegendCampaign {
     seed: u64,
     progress: Progress,
     phase: LegendPhase,
+    random_roster: bool,
 }
 
 impl LegendCampaign {
@@ -82,6 +83,7 @@ impl LegendCampaign {
             seed,
             progress: Progress::default(),
             phase: LegendPhase::Battle,
+            random_roster: false,
         }
     }
 
@@ -95,11 +97,54 @@ impl LegendCampaign {
             seed,
             progress: Progress::default(),
             phase: LegendPhase::Draft,
+            random_roster: false,
+        }
+    }
+
+    /// Start all-unlocked Legend 12 with the environment drawing one legal
+    /// champion per role. `team_seed` is independent from the campaign seed so
+    /// the roster can be recorded and replayed separately. The first policy
+    /// decision is the captain draft that follows.
+    pub fn full_unlock_random_roster(seed: u64, team_seed: u64) -> Self {
+        let mut campaign = Self::full_unlock(seed);
+        campaign.random_roster = true;
+        let mut rng = Pcg32::new(team_seed);
+        while campaign.draft.is_some_and(|draft| draft.contains(&None)) {
+            let legal = campaign.legal_actions().collect::<Vec<_>>();
+            let pick = legal[rng.next() as usize % legal.len()];
+            campaign.step(pick).expect("legal random roster pick");
+        }
+        campaign
+    }
+
+    /// Champions already drawn by the environment, in role order.
+    pub fn drafted_roster(&self) -> Option<[&'static str; 3]> {
+        let draft = self.draft?;
+        Some([
+            legend_champions()[draft[0]?].id.as_str(),
+            legend_champions()[draft[1]?].id.as_str(),
+            legend_champions()[draft[2]?].id.as_str(),
+        ])
+    }
+
+    /// Replace only future battle/party randomness for a branch rollout.
+    /// The realized state (progress, inventory, map, units) is unchanged.
+    pub fn resample_future_rng(&mut self, seed: u64) {
+        if let Some(battle) = &mut self.battle {
+            battle.resample_tactical_rng(seed);
+        }
+        if let Some(party) = &mut self.party {
+            party.resample_rng(seed ^ 0x9e37_79b9_7f4a_7c15);
         }
     }
 
     pub fn reset(&mut self, seed: u64) {
-        *self = if self.draft.is_some() || self.party.is_some() {
+        *self = if self.random_roster {
+            Self::full_unlock_random_roster(
+                seed,
+                super::seed::mix_seed(seed, super::seed::TEAM_SEED_SALT),
+            )
+        } else if self.draft.is_some() || self.party.is_some() {
             Self::full_unlock(seed)
         } else {
             Self::new(seed)
@@ -608,6 +653,30 @@ impl LegendBatch {
     pub fn full_unlock(seeds: &[u64], workers: usize) -> Result<Self, rayon::ThreadPoolBuildError> {
         Self::with_campaign(seeds, workers, LegendCampaign::full_unlock)
     }
+
+    /// All-unlocked Legend 12 with the environment drawing the random roster.
+    /// The first exposed decision is the captain draft, matching the offline
+    /// training protocol.
+    pub fn full_unlock_random(
+        seeds: &[u64],
+        workers: usize,
+    ) -> Result<Self, rayon::ThreadPoolBuildError> {
+        let pool = (workers > 1)
+            .then(|| rayon::ThreadPoolBuilder::new().num_threads(workers).build())
+            .transpose()?;
+        Ok(Self {
+            envs: seeds
+                .iter()
+                .map(|&seed| {
+                    LegendCampaign::full_unlock_random_roster(
+                        seed,
+                        super::teacher::mix_seed(seed, super::teacher::TEAM_SEED_SALT),
+                    )
+                })
+                .collect(),
+            pool,
+        })
+    }
     fn with_campaign(
         seeds: &[u64],
         workers: usize,
@@ -738,5 +807,56 @@ impl LegendBatch {
                 received: actual,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod offline_batch_tests {
+    use super::*;
+
+    fn direct(seed: u64) -> LegendCampaign {
+        LegendCampaign::full_unlock_random_roster(
+            seed,
+            super::super::seed::mix_seed(seed, super::super::seed::TEAM_SEED_SALT),
+        )
+    }
+
+    #[test]
+    fn random_roster_batch_matches_direct_campaign() {
+        let seed = 12_345;
+        let batch = LegendBatch::full_unlock_random(&[seed], 1).unwrap();
+        let mut obs = [0i16; LEGEND_FULL_OBS];
+        let mut mask = vec![0u8; LEGEND_FULL_ACTIONS];
+        batch.observe_into(&mut obs, &mut mask, LEGEND_FULL_OBS, LEGEND_FULL_ACTIONS);
+        let campaign = direct(seed);
+        let mut expected_obs = [0i16; LEGEND_FULL_OBS];
+        campaign.write_full_observation(&mut expected_obs);
+        assert_eq!(obs, expected_obs);
+        let mut expected_mask = vec![0u8; LEGEND_FULL_ACTIONS];
+        for action in campaign.legal_actions() {
+            expected_mask[usize::from(action)] = 1;
+        }
+        assert_eq!(mask, expected_mask);
+    }
+
+    #[test]
+    fn reset_keeps_environment_drawn_roster_protocol() {
+        let mut batch = LegendBatch::full_unlock_random(&[1], 1).unwrap();
+        let seed = 77_777;
+        batch.reset_selected(&[Some(seed)]).expect("selected reset");
+        let mut obs = [0i16; LEGEND_FULL_OBS];
+        let mask = vec![0u8; LEGEND_FULL_ACTIONS];
+        let mut observed_mask = mask.clone();
+        batch.observe_into(
+            &mut obs,
+            &mut observed_mask,
+            LEGEND_FULL_OBS,
+            LEGEND_FULL_ACTIONS,
+        );
+        let campaign = direct(seed);
+        let mut expected_obs = [0i16; LEGEND_FULL_OBS];
+        campaign.write_full_observation(&mut expected_obs);
+        assert_eq!(obs, expected_obs);
+        assert_eq!(obs[0], i16::from(LegendPhase::Draft as u8));
     }
 }

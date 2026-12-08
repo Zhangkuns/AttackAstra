@@ -1,0 +1,462 @@
+{
+ "format": "legend-offline-v1",
+ "run": ".local/offline-training/train-v1",
+ "shards": [
+  {
+   "file": "shard-0000.jsonl",
+   "sha256": "70ea9d49fc14e59bafe0833cd56b02840f99aeeda336ea530310ac93997d81f7",
+   "bytes": 4632038,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2847,
+    "branch": 30
+   }
+  },
+  {
+   "file": "shard-0001.jsonl",
+   "sha256": "94c6d7d8135aeb881b7f683b6e70aaa3fddb6695cfc95b3d4cc88062fb7c01d0",
+   "bytes": 5665594,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3393,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0002.jsonl",
+   "sha256": "452d34a37bf052d3e79701fc36a0a802c0b863f4a622b9c892137c0a14447a43",
+   "bytes": 5643758,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3409,
+    "branch": 120
+   }
+  },
+  {
+   "file": "shard-0003.jsonl",
+   "sha256": "7b173bfb7cb184611981bcdbbfb0cecfb8a1de82bbcc222c96d4fd69b4ba031d",
+   "bytes": 5707802,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3532,
+    "branch": 150
+   }
+  },
+  {
+   "file": "shard-0004.jsonl",
+   "sha256": "e7925c732054842a38b407efb65f0bad036e3f868cdeb0d8103bfa655cbbad34",
+   "bytes": 5204684,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3158,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0005.jsonl",
+   "sha256": "33f9450ba344c94201765a5f4cc0f1bf674023d293ddb0f257464eebcab00ecf",
+   "bytes": 4971436,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3031
+   }
+  },
+  {
+   "file": "shard-0006.jsonl",
+   "sha256": "64386cc09e228b94602cfd02beac4eba75d20056be8b54ed5426a69c63683f83",
+   "bytes": 5685122,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3408,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0007.jsonl",
+   "sha256": "1476f1820a291789e7bec4497629140a038f51df1533961c1fad95278b6e2395",
+   "bytes": 4618525,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2787,
+    "branch": 60
+   }
+  },
+  {
+   "file": "shard-0008.jsonl",
+   "sha256": "9a73c6c958de6cd4f2aee070a096cc3a4f0c51e9408ad54e1ac6827517f073e2",
+   "bytes": 5088575,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3062,
+    "branch": 120
+   }
+  },
+  {
+   "file": "shard-0009.jsonl",
+   "sha256": "58d2e40ee91785b9f402e4431f273feff756da1efc090c97d148a5624fb54fa3",
+   "bytes": 6046486,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3633,
+    "branch": 240
+   }
+  },
+  {
+   "file": "shard-0010.jsonl",
+   "sha256": "25ccbb3d4441d344a201e3cd7d982398b58bbc6b28a5fcf607a72c34553b39a6",
+   "bytes": 6302812,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3793,
+    "branch": 120
+   }
+  },
+  {
+   "file": "shard-0011.jsonl",
+   "sha256": "780e7e9d1f27d1b13d463989accfb3e334ebc1de5826db0ed2aa8020c62e8ea6",
+   "bytes": 5202197,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3107,
+    "branch": 210
+   }
+  },
+  {
+   "file": "shard-0012.jsonl",
+   "sha256": "66984c925acd814ec4148a26c2939a66ae9ea7e0ca031926c69a7f8720d964c8",
+   "bytes": 3835441,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2329,
+    "branch": 30
+   }
+  },
+  {
+   "file": "shard-0013.jsonl",
+   "sha256": "0cfcd04ddbae4cb99cadf4813c87db136dd26b29908d003d2603725b795b4fe0",
+   "bytes": 5684206,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3473,
+    "branch": 120
+   }
+  },
+  {
+   "file": "shard-0014.jsonl",
+   "sha256": "2b43d87ac8e4352943121523f6776c804e8c83920b637bc2aad1d54ffdea84c3",
+   "bytes": 3403612,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2078,
+    "branch": 60
+   }
+  },
+  {
+   "file": "shard-0015.jsonl",
+   "sha256": "52a516a125c5b57a2969ec0e944f5fea3e3236e884714fe1fba13cb3520f381b",
+   "bytes": 6526566,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3895,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0016.jsonl",
+   "sha256": "c544a4f7df4ca16557314184ccaac352370e017581423a9af7ae059135d7494c",
+   "bytes": 4438845,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2714,
+    "branch": 30
+   }
+  },
+  {
+   "file": "shard-0017.jsonl",
+   "sha256": "8ba9b252002aca8542fb63bb48d2a2794e23856031acfcdff70b21438e701d1a",
+   "bytes": 5829169,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3544,
+    "branch": 120
+   }
+  },
+  {
+   "file": "shard-0018.jsonl",
+   "sha256": "f1b5858e531eb9af088b2f5f338e631697f65a71ebbf87a85188cad620f12e5d",
+   "bytes": 4520987,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2724,
+    "branch": 60
+   }
+  },
+  {
+   "file": "shard-0019.jsonl",
+   "sha256": "21bd61ab47719635004826c70302e356869b19ba01771efddfb8b5ca4f4fbf43",
+   "bytes": 6037031,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3622,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0020.jsonl",
+   "sha256": "4434f6570e3a915f8f4407192951c9333110d50c60893efbdff20215234c5adb",
+   "bytes": 6471523,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3897,
+    "branch": 150
+   }
+  },
+  {
+   "file": "shard-0021.jsonl",
+   "sha256": "3413761b45d6d2a3bb0b98f1daa93c87b2801ffb80ae4404bfa9b6151509ddd9",
+   "bytes": 3301779,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2042,
+    "branch": 60
+   }
+  },
+  {
+   "file": "shard-0022.jsonl",
+   "sha256": "565f73b097569558ff5435538d9c3acc1d83e6715a20546f6a010ddb1b59e4ff",
+   "bytes": 4790993,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2861,
+    "branch": 90
+   }
+  },
+  {
+   "file": "shard-0023.jsonl",
+   "sha256": "57fb89cd9c3d1bb5f7f3a92cf67ca3514a91e290f218e95c4c78eb63834c5176",
+   "bytes": 3681474,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 2243,
+    "branch": 30
+   }
+  },
+  {
+   "file": "shard-0024.jsonl",
+   "sha256": "34d42fbd1544cc97eb6d5339b6d071aa996f822250ba5dbb7287ce14638dd435",
+   "bytes": 6249220,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3765,
+    "branch": 210
+   }
+  },
+  {
+   "file": "shard-0025.jsonl",
+   "sha256": "8ca1fd33a6360edaca045d7d1a64e83c1bf8ef19617c608337d7eb1406bc8f78",
+   "bytes": 6180705,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3682,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0026.jsonl",
+   "sha256": "c88c2002339de7fcc6d9ff50472120ad58780bbbac65b9a89811610e300d94b9",
+   "bytes": 5378235,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3226,
+    "branch": 180
+   }
+  },
+  {
+   "file": "shard-0027.jsonl",
+   "sha256": "d927efccdc38f58fa0f66d4fe36bcb79f85c8b64eafb5c6c929592fbc891aa69",
+   "bytes": 5587057,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3414,
+    "branch": 157
+   }
+  },
+  {
+   "file": "shard-0028.jsonl",
+   "sha256": "67039f6d30ef88b884e08afd4404c8197ac498e541bda26811af46c7348e1172",
+   "bytes": 5085297,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3100,
+    "branch": 150
+   }
+  },
+  {
+   "file": "shard-0029.jsonl",
+   "sha256": "1ff8798694c268066938a1af0897bc533054644857e00d49e622d8b08dd4d8be",
+   "bytes": 6292182,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3759,
+    "branch": 242
+   }
+  },
+  {
+   "file": "shard-0030.jsonl",
+   "sha256": "3a8f32337231216a53d602b9ec84878ce1da324d31c5a479ea5136fcdc4c361f",
+   "bytes": 6039981,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3623,
+    "branch": 150
+   }
+  },
+  {
+   "file": "shard-0031.jsonl",
+   "sha256": "0e90c593af616bf5650a9d9b0aae93dc8bdbb1301e37f52627ecb8601c4b80df",
+   "bytes": 5794932,
+   "rows": {
+    "manifest": 1,
+    "episode": 16,
+    "decision": 3501,
+    "branch": 150
+   }
+  }
+ ],
+ "manifest_sha256": "34fe1cbf677e50a3b7c00f949601f888db91971d93bb11122d97c5a933e6d4b3",
+ "episodes": 512,
+ "decisions": 102652,
+ "branches": 4119,
+ "wins": 137,
+ "win_rate": 0.267578125,
+ "wilson_95": [
+  0.23106627591428444,
+  0.3075517804813222
+ ],
+ "truncated": 12,
+ "cleared_histogram": {
+  "0": 12,
+  "1": 23,
+  "2": 72,
+  "3": 38,
+  "4": 25,
+  "5": 53,
+  "6": 33,
+  "7": 18,
+  "8": 10,
+  "9": 2,
+  "10": 16,
+  "11": 73,
+  "12": 137
+ },
+ "unique_rosters": 64,
+ "roster_max_share": 0.03125,
+ "leaders": {
+  "0": 179,
+  "1": 184,
+  "2": 149
+ },
+ "phases": {
+  "draft": 512,
+  "battle": 86590,
+  "camp": 15550
+ },
+ "action_families": {
+  "draft_leader": 512,
+  "battle_basic": 44059,
+  "cast_scroll": 7149,
+  "end_turn": 29096,
+  "camp_open_or_skip": 6009,
+  "camp_upgrade": 1546,
+  "camp_scroll": 3535,
+  "camp_continue": 3538,
+  "cast_summon": 6286,
+  "camp_summon": 922
+ },
+ "first_actions": {
+  "draft_leader": 512
+ },
+ "legal_size": {
+  "p50": 21,
+  "p95": 68,
+  "max": 183
+ },
+ "search_decisions": 83659,
+ "search_coverage": 0.9661508257304539,
+ "candidate_count_p50": 6,
+ "terminal_flags": {
+  "terminated=False,truncated=False": 102140,
+  "terminated=True,truncated=False": 500,
+  "terminated=False,truncated=True": 12
+ },
+ "battle_labels": {
+  "None": 512,
+  "win": 89529,
+  "loss": 9539,
+  "truncated": 3072
+ },
+ "future_clear_known": 102652,
+ "branch_outcomes": {
+  "win": 2921,
+  "loss": 1152,
+  "truncated": 46
+ },
+ "branch_roots": 823,
+ "branch_roots_with_both_win_and_loss": 323,
+ "branch_root_phases": {
+  "draft": 411,
+  "camp": 824,
+  "battle": 2884
+ },
+ "branch_continuation": {
+  "deep-light": 4119
+ },
+ "episodes_with_branches": 137,
+ "decisions_per_episode_p50": 214.0,
+ "level_counts": {
+  "0": 12,
+  "1": 23,
+  "2": 72,
+  "3": 38,
+  "4": 25,
+  "5": 53,
+  "6": 33,
+  "7": 18,
+  "8": 10,
+  "9": 2,
+  "10": 16,
+  "11": 73,
+  "12": 137
+ }
+}
