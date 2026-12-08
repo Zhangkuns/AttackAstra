@@ -1,0 +1,1569 @@
+{
+ "format": "legend-offline-preregistration-v1",
+ "abi": "v6",
+ "engine_commit": "1ea992f (neon; teacher-v2 worktree)",
+ "derivation": {
+  "team_seed_salt": 2611923443488327891,
+  "search_seed_salt": 1376283091369227076,
+  "mix": "splitmix64(base + salt + 0x9e3779b97f4a7c15)"
+ },
+ "splits": {
+  "acceptance-v2": {
+   "base_seed": 12000000000000,
+   "count": 256,
+   "entries": [
+    {
+     "index": 0,
+     "campaign_seed": 12000000000000,
+     "team_seed": 9223912099911016671,
+     "search_seed": 13040457933647424521
+    },
+    {
+     "index": 1,
+     "campaign_seed": 12000000000001,
+     "team_seed": 14175469943394942202,
+     "search_seed": 324402841068565416
+    },
+    {
+     "index": 2,
+     "campaign_seed": 12000000000002,
+     "team_seed": 1319100359689091301,
+     "search_seed": 14428621593220717184
+    },
+    {
+     "index": 3,
+     "campaign_seed": 12000000000003,
+     "team_seed": 718847535759248729,
+     "search_seed": 13459414091288097083
+    },
+    {
+     "index": 4,
+     "campaign_seed": 12000000000004,
+     "team_seed": 1701946080545727763,
+     "search_seed": 12782712781724462477
+    },
+    {
+     "index": 5,
+     "campaign_seed": 12000000000005,
+     "team_seed": 10090217341276336972,
+     "search_seed": 3385149303021619124
+    },
+    {
+     "index": 6,
+     "campaign_seed": 12000000000006,
+     "team_seed": 514353974827475574,
+     "search_seed": 3961535966286204936
+    },
+    {
+     "index": 7,
+     "campaign_seed": 12000000000007,
+     "team_seed": 9420880573510323778,
+     "search_seed": 1933688336302663435
+    },
+    {
+     "index": 8,
+     "campaign_seed": 12000000000008,
+     "team_seed": 16988208703385773408,
+     "search_seed": 3750370905195181252
+    },
+    {
+     "index": 9,
+     "campaign_seed": 12000000000009,
+     "team_seed": 17256218652404266113,
+     "search_seed": 16777616100767256337
+    },
+    {
+     "index": 10,
+     "campaign_seed": 12000000000010,
+     "team_seed": 11473690139759668075,
+     "search_seed": 16542532983280018142
+    },
+    {
+     "index": 11,
+     "campaign_seed": 12000000000011,
+     "team_seed": 17937215084458956659,
+     "search_seed": 9851087183442997223
+    },
+    {
+     "index": 12,
+     "campaign_seed": 12000000000012,
+     "team_seed": 13963917517238771090,
+     "search_seed": 4051830656357624346
+    },
+    {
+     "index": 13,
+     "campaign_seed": 12000000000013,
+     "team_seed": 14124595109963116829,
+     "search_seed": 6585307633222468271
+    },
+    {
+     "index": 14,
+     "campaign_seed": 12000000000014,
+     "team_seed": 4648127754754479570,
+     "search_seed": 7800247560011174413
+    },
+    {
+     "index": 15,
+     "campaign_seed": 12000000000015,
+     "team_seed": 12329758726771765550,
+     "search_seed": 16128643330543335565
+    },
+    {
+     "index": 16,
+     "campaign_seed": 12000000000016,
+     "team_seed": 13594050800048454444,
+     "search_seed": 6704819337376884072
+    },
+    {
+     "index": 17,
+     "campaign_seed": 12000000000017,
+     "team_seed": 8721852719216771219,
+     "search_seed": 6521228865532653323
+    },
+    {
+     "index": 18,
+     "campaign_seed": 12000000000018,
+     "team_seed": 793780305854215595,
+     "search_seed": 3836903282164779573
+    },
+    {
+     "index": 19,
+     "campaign_seed": 12000000000019,
+     "team_seed": 8521478981826627570,
+     "search_seed": 17045069650138769827
+    },
+    {
+     "index": 20,
+     "campaign_seed": 12000000000020,
+     "team_seed": 1654209439226426355,
+     "search_seed": 12547912125332003495
+    },
+    {
+     "index": 21,
+     "campaign_seed": 12000000000021,
+     "team_seed": 11004361085254792562,
+     "search_seed": 17832374380339500654
+    },
+    {
+     "index": 22,
+     "campaign_seed": 12000000000022,
+     "team_seed": 2164568816576661596,
+     "search_seed": 4731251115554098063
+    },
+    {
+     "index": 23,
+     "campaign_seed": 12000000000023,
+     "team_seed": 6966831213097492667,
+     "search_seed": 2040071631447778772
+    },
+    {
+     "index": 24,
+     "campaign_seed": 12000000000024,
+     "team_seed": 5948176748976294900,
+     "search_seed": 14492144999728486410
+    },
+    {
+     "index": 25,
+     "campaign_seed": 12000000000025,
+     "team_seed": 56179998847864273,
+     "search_seed": 13623528829246835857
+    },
+    {
+     "index": 26,
+     "campaign_seed": 12000000000026,
+     "team_seed": 15508897409380759037,
+     "search_seed": 7830949923339821359
+    },
+    {
+     "index": 27,
+     "campaign_seed": 12000000000027,
+     "team_seed": 12129180965850958832,
+     "search_seed": 14294187208827262636
+    },
+    {
+     "index": 28,
+     "campaign_seed": 12000000000028,
+     "team_seed": 10919438184382970030,
+     "search_seed": 8769507369396777168
+    },
+    {
+     "index": 29,
+     "campaign_seed": 12000000000029,
+     "team_seed": 10563746427100375476,
+     "search_seed": 1593888199646437715
+    },
+    {
+     "index": 30,
+     "campaign_seed": 12000000000030,
+     "team_seed": 7588940941781378917,
+     "search_seed": 4521982702742993088
+    },
+    {
+     "index": 31,
+     "campaign_seed": 12000000000031,
+     "team_seed": 8376375541908719707,
+     "search_seed": 16591989057109559491
+    },
+    {
+     "index": 32,
+     "campaign_seed": 12000000000032,
+     "team_seed": 8634576523808416233,
+     "search_seed": 10055145279900234101
+    },
+    {
+     "index": 33,
+     "campaign_seed": 12000000000033,
+     "team_seed": 7243651543036118787,
+     "search_seed": 6948359532482331869
+    },
+    {
+     "index": 34,
+     "campaign_seed": 12000000000034,
+     "team_seed": 3531432962792927290,
+     "search_seed": 335226362510786556
+    },
+    {
+     "index": 35,
+     "campaign_seed": 12000000000035,
+     "team_seed": 2688865244305398654,
+     "search_seed": 10852987456163551791
+    },
+    {
+     "index": 36,
+     "campaign_seed": 12000000000036,
+     "team_seed": 10271229209850746390,
+     "search_seed": 17919748453302748765
+    },
+    {
+     "index": 37,
+     "campaign_seed": 12000000000037,
+     "team_seed": 17350256775637313929,
+     "search_seed": 6198891420527526609
+    },
+    {
+     "index": 38,
+     "campaign_seed": 12000000000038,
+     "team_seed": 6438997952242297137,
+     "search_seed": 13909021889344692920
+    },
+    {
+     "index": 39,
+     "campaign_seed": 12000000000039,
+     "team_seed": 2349504453493922872,
+     "search_seed": 3753210927909529146
+    },
+    {
+     "index": 40,
+     "campaign_seed": 12000000000040,
+     "team_seed": 12059091529606694406,
+     "search_seed": 9117247165582758235
+    },
+    {
+     "index": 41,
+     "campaign_seed": 12000000000041,
+     "team_seed": 18195520887294784569,
+     "search_seed": 2988643040342319610
+    },
+    {
+     "index": 42,
+     "campaign_seed": 12000000000042,
+     "team_seed": 9877086438736712091,
+     "search_seed": 8669150547912306510
+    },
+    {
+     "index": 43,
+     "campaign_seed": 12000000000043,
+     "team_seed": 7364615150926347597,
+     "search_seed": 4298621512115324726
+    },
+    {
+     "index": 44,
+     "campaign_seed": 12000000000044,
+     "team_seed": 10671278990531054290,
+     "search_seed": 10568879883528868946
+    },
+    {
+     "index": 45,
+     "campaign_seed": 12000000000045,
+     "team_seed": 8970682942300625583,
+     "search_seed": 4435646707029388830
+    },
+    {
+     "index": 46,
+     "campaign_seed": 12000000000046,
+     "team_seed": 1318435851088866637,
+     "search_seed": 1742067664804088249
+    },
+    {
+     "index": 47,
+     "campaign_seed": 12000000000047,
+     "team_seed": 17628905093489144365,
+     "search_seed": 17170201745234903428
+    },
+    {
+     "index": 48,
+     "campaign_seed": 12000000000048,
+     "team_seed": 10344128378324824882,
+     "search_seed": 12658480339189194368
+    },
+    {
+     "index": 49,
+     "campaign_seed": 12000000000049,
+     "team_seed": 14985822698800114612,
+     "search_seed": 7135196278326847717
+    },
+    {
+     "index": 50,
+     "campaign_seed": 12000000000050,
+     "team_seed": 10494465011336212955,
+     "search_seed": 9685650094394878150
+    },
+    {
+     "index": 51,
+     "campaign_seed": 12000000000051,
+     "team_seed": 1599478684510013172,
+     "search_seed": 14530791199295009308
+    },
+    {
+     "index": 52,
+     "campaign_seed": 12000000000052,
+     "team_seed": 5099099394565107811,
+     "search_seed": 9225338983324114258
+    },
+    {
+     "index": 53,
+     "campaign_seed": 12000000000053,
+     "team_seed": 635413462284437911,
+     "search_seed": 9017927734263079450
+    },
+    {
+     "index": 54,
+     "campaign_seed": 12000000000054,
+     "team_seed": 14470544030893452379,
+     "search_seed": 2414308427802205887
+    },
+    {
+     "index": 55,
+     "campaign_seed": 12000000000055,
+     "team_seed": 411992695321746306,
+     "search_seed": 1867152116713524914
+    },
+    {
+     "index": 56,
+     "campaign_seed": 12000000000056,
+     "team_seed": 16240710461760081647,
+     "search_seed": 2587199894775994710
+    },
+    {
+     "index": 57,
+     "campaign_seed": 12000000000057,
+     "team_seed": 9447148312545194289,
+     "search_seed": 7411509922591139475
+    },
+    {
+     "index": 58,
+     "campaign_seed": 12000000000058,
+     "team_seed": 4302260080749524200,
+     "search_seed": 9145380724943117978
+    },
+    {
+     "index": 59,
+     "campaign_seed": 12000000000059,
+     "team_seed": 10698062914931405222,
+     "search_seed": 2312827479252287128
+    },
+    {
+     "index": 60,
+     "campaign_seed": 12000000000060,
+     "team_seed": 4542484997811906218,
+     "search_seed": 13012813038559959652
+    },
+    {
+     "index": 61,
+     "campaign_seed": 12000000000061,
+     "team_seed": 13728730733300369469,
+     "search_seed": 9703692338124537532
+    },
+    {
+     "index": 62,
+     "campaign_seed": 12000000000062,
+     "team_seed": 6085233763592363722,
+     "search_seed": 5870279824644121509
+    },
+    {
+     "index": 63,
+     "campaign_seed": 12000000000063,
+     "team_seed": 9562959766341743451,
+     "search_seed": 7063068317284464784
+    },
+    {
+     "index": 64,
+     "campaign_seed": 12000000000064,
+     "team_seed": 18000346322888441644,
+     "search_seed": 11722150857817617030
+    },
+    {
+     "index": 65,
+     "campaign_seed": 12000000000065,
+     "team_seed": 14054522892546372261,
+     "search_seed": 9881444825427152021
+    },
+    {
+     "index": 66,
+     "campaign_seed": 12000000000066,
+     "team_seed": 8555400634824029906,
+     "search_seed": 802182294931029825
+    },
+    {
+     "index": 67,
+     "campaign_seed": 12000000000067,
+     "team_seed": 17607583287255204225,
+     "search_seed": 4672673767556982438
+    },
+    {
+     "index": 68,
+     "campaign_seed": 12000000000068,
+     "team_seed": 6896168802448610982,
+     "search_seed": 14035883760364934991
+    },
+    {
+     "index": 69,
+     "campaign_seed": 12000000000069,
+     "team_seed": 2018709225349898558,
+     "search_seed": 3482368779861051259
+    },
+    {
+     "index": 70,
+     "campaign_seed": 12000000000070,
+     "team_seed": 8191866353052048377,
+     "search_seed": 8199994977280596711
+    },
+    {
+     "index": 71,
+     "campaign_seed": 12000000000071,
+     "team_seed": 16165888592475798932,
+     "search_seed": 9685193729156777015
+    },
+    {
+     "index": 72,
+     "campaign_seed": 12000000000072,
+     "team_seed": 7656625728430285586,
+     "search_seed": 11459247170720469626
+    },
+    {
+     "index": 73,
+     "campaign_seed": 12000000000073,
+     "team_seed": 5656008495054211188,
+     "search_seed": 12065929834947014466
+    },
+    {
+     "index": 74,
+     "campaign_seed": 12000000000074,
+     "team_seed": 10474922098502303338,
+     "search_seed": 15869540459047657488
+    },
+    {
+     "index": 75,
+     "campaign_seed": 12000000000075,
+     "team_seed": 280048709196772300,
+     "search_seed": 11036834742334290224
+    },
+    {
+     "index": 76,
+     "campaign_seed": 12000000000076,
+     "team_seed": 6806335261667932525,
+     "search_seed": 6495705313987748135
+    },
+    {
+     "index": 77,
+     "campaign_seed": 12000000000077,
+     "team_seed": 11797463665188800464,
+     "search_seed": 14429438110375571698
+    },
+    {
+     "index": 78,
+     "campaign_seed": 12000000000078,
+     "team_seed": 5250256938898143075,
+     "search_seed": 11302532320233655334
+    },
+    {
+     "index": 79,
+     "campaign_seed": 12000000000079,
+     "team_seed": 1901211240149435084,
+     "search_seed": 8842660464460591620
+    },
+    {
+     "index": 80,
+     "campaign_seed": 12000000000080,
+     "team_seed": 11002731821346442524,
+     "search_seed": 16333353987370518924
+    },
+    {
+     "index": 81,
+     "campaign_seed": 12000000000081,
+     "team_seed": 15039838306106403907,
+     "search_seed": 1403176305591458664
+    },
+    {
+     "index": 82,
+     "campaign_seed": 12000000000082,
+     "team_seed": 3193259738490455504,
+     "search_seed": 7872354047675970013
+    },
+    {
+     "index": 83,
+     "campaign_seed": 12000000000083,
+     "team_seed": 5930371355804117353,
+     "search_seed": 4907347960351909045
+    },
+    {
+     "index": 84,
+     "campaign_seed": 12000000000084,
+     "team_seed": 7089313306035826835,
+     "search_seed": 7555746266438304175
+    },
+    {
+     "index": 85,
+     "campaign_seed": 12000000000085,
+     "team_seed": 4064858818820451118,
+     "search_seed": 13771784985796963898
+    },
+    {
+     "index": 86,
+     "campaign_seed": 12000000000086,
+     "team_seed": 7695664216404100069,
+     "search_seed": 13462623647721804825
+    },
+    {
+     "index": 87,
+     "campaign_seed": 12000000000087,
+     "team_seed": 6156093271851680114,
+     "search_seed": 5640004479633077860
+    },
+    {
+     "index": 88,
+     "campaign_seed": 12000000000088,
+     "team_seed": 6403883727905116418,
+     "search_seed": 3095404353544226099
+    },
+    {
+     "index": 89,
+     "campaign_seed": 12000000000089,
+     "team_seed": 3566150104213286944,
+     "search_seed": 2015700969196515841
+    },
+    {
+     "index": 90,
+     "campaign_seed": 12000000000090,
+     "team_seed": 6983820775224853608,
+     "search_seed": 3744552735413634433
+    },
+    {
+     "index": 91,
+     "campaign_seed": 12000000000091,
+     "team_seed": 14493655237854336641,
+     "search_seed": 1413387863744308717
+    },
+    {
+     "index": 92,
+     "campaign_seed": 12000000000092,
+     "team_seed": 7000599041801810456,
+     "search_seed": 4944727159977789629
+    },
+    {
+     "index": 93,
+     "campaign_seed": 12000000000093,
+     "team_seed": 16130045406407223361,
+     "search_seed": 5956731795892930219
+    },
+    {
+     "index": 94,
+     "campaign_seed": 12000000000094,
+     "team_seed": 17640527682822546881,
+     "search_seed": 15819031324103476445
+    },
+    {
+     "index": 95,
+     "campaign_seed": 12000000000095,
+     "team_seed": 12049075867197132977,
+     "search_seed": 3793412591406090926
+    },
+    {
+     "index": 96,
+     "campaign_seed": 12000000000096,
+     "team_seed": 9852588641521342970,
+     "search_seed": 3081656649621351376
+    },
+    {
+     "index": 97,
+     "campaign_seed": 12000000000097,
+     "team_seed": 16106284418239744273,
+     "search_seed": 9341586087246984049
+    },
+    {
+     "index": 98,
+     "campaign_seed": 12000000000098,
+     "team_seed": 6247046028505473958,
+     "search_seed": 15760714840074947543
+    },
+    {
+     "index": 99,
+     "campaign_seed": 12000000000099,
+     "team_seed": 16733470541418950896,
+     "search_seed": 10886364505490218141
+    },
+    {
+     "index": 100,
+     "campaign_seed": 12000000000100,
+     "team_seed": 1837657524465774671,
+     "search_seed": 10194024191979034903
+    },
+    {
+     "index": 101,
+     "campaign_seed": 12000000000101,
+     "team_seed": 10533765430704929467,
+     "search_seed": 15952029757503215540
+    },
+    {
+     "index": 102,
+     "campaign_seed": 12000000000102,
+     "team_seed": 11436903212133851376,
+     "search_seed": 390974465099773448
+    },
+    {
+     "index": 103,
+     "campaign_seed": 12000000000103,
+     "team_seed": 9760137257520630308,
+     "search_seed": 16836963074666017627
+    },
+    {
+     "index": 104,
+     "campaign_seed": 12000000000104,
+     "team_seed": 13991190785536284319,
+     "search_seed": 15653180961226821411
+    },
+    {
+     "index": 105,
+     "campaign_seed": 12000000000105,
+     "team_seed": 8420971523904213323,
+     "search_seed": 14335450846228603648
+    },
+    {
+     "index": 106,
+     "campaign_seed": 12000000000106,
+     "team_seed": 11284414353048715243,
+     "search_seed": 3718596212204305248
+    },
+    {
+     "index": 107,
+     "campaign_seed": 12000000000107,
+     "team_seed": 7753506401634152146,
+     "search_seed": 12924654879708609091
+    },
+    {
+     "index": 108,
+     "campaign_seed": 12000000000108,
+     "team_seed": 13616743540862245038,
+     "search_seed": 11726500091220755692
+    },
+    {
+     "index": 109,
+     "campaign_seed": 12000000000109,
+     "team_seed": 15610824757064016626,
+     "search_seed": 3675114578068383499
+    },
+    {
+     "index": 110,
+     "campaign_seed": 12000000000110,
+     "team_seed": 17763844943417488041,
+     "search_seed": 9702182420581311096
+    },
+    {
+     "index": 111,
+     "campaign_seed": 12000000000111,
+     "team_seed": 17519265237971768110,
+     "search_seed": 9265680279376475024
+    },
+    {
+     "index": 112,
+     "campaign_seed": 12000000000112,
+     "team_seed": 4936959669042775512,
+     "search_seed": 8384501856778924690
+    },
+    {
+     "index": 113,
+     "campaign_seed": 12000000000113,
+     "team_seed": 6023849002096366718,
+     "search_seed": 14257967262795967179
+    },
+    {
+     "index": 114,
+     "campaign_seed": 12000000000114,
+     "team_seed": 18142306989564694454,
+     "search_seed": 6284710553870028345
+    },
+    {
+     "index": 115,
+     "campaign_seed": 12000000000115,
+     "team_seed": 4855149444962585029,
+     "search_seed": 7088071807725332146
+    },
+    {
+     "index": 116,
+     "campaign_seed": 12000000000116,
+     "team_seed": 17334039353066752893,
+     "search_seed": 10220434119105987667
+    },
+    {
+     "index": 117,
+     "campaign_seed": 12000000000117,
+     "team_seed": 16277295103844301590,
+     "search_seed": 16806948795782658830
+    },
+    {
+     "index": 118,
+     "campaign_seed": 12000000000118,
+     "team_seed": 13643691474638641301,
+     "search_seed": 6095941493595383614
+    },
+    {
+     "index": 119,
+     "campaign_seed": 12000000000119,
+     "team_seed": 5736624968958781185,
+     "search_seed": 15705424791500795764
+    },
+    {
+     "index": 120,
+     "campaign_seed": 12000000000120,
+     "team_seed": 10845474647123494660,
+     "search_seed": 2421244214722929195
+    },
+    {
+     "index": 121,
+     "campaign_seed": 12000000000121,
+     "team_seed": 11942196051586707500,
+     "search_seed": 2133468116332032123
+    },
+    {
+     "index": 122,
+     "campaign_seed": 12000000000122,
+     "team_seed": 829368661276643256,
+     "search_seed": 9432930795821153670
+    },
+    {
+     "index": 123,
+     "campaign_seed": 12000000000123,
+     "team_seed": 4345586847980654824,
+     "search_seed": 8737835819653142183
+    },
+    {
+     "index": 124,
+     "campaign_seed": 12000000000124,
+     "team_seed": 13353397327342049006,
+     "search_seed": 3529199912099323338
+    },
+    {
+     "index": 125,
+     "campaign_seed": 12000000000125,
+     "team_seed": 2149947815103008169,
+     "search_seed": 16370346424532141505
+    },
+    {
+     "index": 126,
+     "campaign_seed": 12000000000126,
+     "team_seed": 5038084118056708749,
+     "search_seed": 10921720862221499037
+    },
+    {
+     "index": 127,
+     "campaign_seed": 12000000000127,
+     "team_seed": 12037017329102606437,
+     "search_seed": 9880617003575908441
+    },
+    {
+     "index": 128,
+     "campaign_seed": 12000000000128,
+     "team_seed": 6584860046269743950,
+     "search_seed": 5443361248413508662
+    },
+    {
+     "index": 129,
+     "campaign_seed": 12000000000129,
+     "team_seed": 14376932233178151592,
+     "search_seed": 16275306053095949652
+    },
+    {
+     "index": 130,
+     "campaign_seed": 12000000000130,
+     "team_seed": 17447229910812159210,
+     "search_seed": 2040995317959613675
+    },
+    {
+     "index": 131,
+     "campaign_seed": 12000000000131,
+     "team_seed": 14742561221659400209,
+     "search_seed": 18072011791796954479
+    },
+    {
+     "index": 132,
+     "campaign_seed": 12000000000132,
+     "team_seed": 1533092796609507157,
+     "search_seed": 10224732304528785061
+    },
+    {
+     "index": 133,
+     "campaign_seed": 12000000000133,
+     "team_seed": 8690269980422467692,
+     "search_seed": 7508242921442514081
+    },
+    {
+     "index": 134,
+     "campaign_seed": 12000000000134,
+     "team_seed": 15128832183877572251,
+     "search_seed": 6498871286591413502
+    },
+    {
+     "index": 135,
+     "campaign_seed": 12000000000135,
+     "team_seed": 5594869589680510102,
+     "search_seed": 1165960685066987791
+    },
+    {
+     "index": 136,
+     "campaign_seed": 12000000000136,
+     "team_seed": 2509953129281904576,
+     "search_seed": 4702090235106094846
+    },
+    {
+     "index": 137,
+     "campaign_seed": 12000000000137,
+     "team_seed": 3325957414280476965,
+     "search_seed": 5124576294986536715
+    },
+    {
+     "index": 138,
+     "campaign_seed": 12000000000138,
+     "team_seed": 9729440730116954793,
+     "search_seed": 2437682160515335243
+    },
+    {
+     "index": 139,
+     "campaign_seed": 12000000000139,
+     "team_seed": 15190050471555641872,
+     "search_seed": 3986079837948724396
+    },
+    {
+     "index": 140,
+     "campaign_seed": 12000000000140,
+     "team_seed": 8638917933334924882,
+     "search_seed": 4231614758900575007
+    },
+    {
+     "index": 141,
+     "campaign_seed": 12000000000141,
+     "team_seed": 7685588294113163935,
+     "search_seed": 15854003567169363284
+    },
+    {
+     "index": 142,
+     "campaign_seed": 12000000000142,
+     "team_seed": 16544907510263761363,
+     "search_seed": 12601228965712732098
+    },
+    {
+     "index": 143,
+     "campaign_seed": 12000000000143,
+     "team_seed": 11683023583024944454,
+     "search_seed": 12895228362351356902
+    },
+    {
+     "index": 144,
+     "campaign_seed": 12000000000144,
+     "team_seed": 6731269809166480393,
+     "search_seed": 4852458951285931351
+    },
+    {
+     "index": 145,
+     "campaign_seed": 12000000000145,
+     "team_seed": 890741423915447421,
+     "search_seed": 8239425007770192767
+    },
+    {
+     "index": 146,
+     "campaign_seed": 12000000000146,
+     "team_seed": 7362931102219994853,
+     "search_seed": 5677612181497772326
+    },
+    {
+     "index": 147,
+     "campaign_seed": 12000000000147,
+     "team_seed": 7532194203058304269,
+     "search_seed": 7046512660464103888
+    },
+    {
+     "index": 148,
+     "campaign_seed": 12000000000148,
+     "team_seed": 554923598292519208,
+     "search_seed": 8148853162591175778
+    },
+    {
+     "index": 149,
+     "campaign_seed": 12000000000149,
+     "team_seed": 17852123007588683198,
+     "search_seed": 13810926619359572516
+    },
+    {
+     "index": 150,
+     "campaign_seed": 12000000000150,
+     "team_seed": 13427454484752321306,
+     "search_seed": 10172578388141557528
+    },
+    {
+     "index": 151,
+     "campaign_seed": 12000000000151,
+     "team_seed": 13077525603058678539,
+     "search_seed": 4962812211851045190
+    },
+    {
+     "index": 152,
+     "campaign_seed": 12000000000152,
+     "team_seed": 3249551097118954026,
+     "search_seed": 771093344510817921
+    },
+    {
+     "index": 153,
+     "campaign_seed": 12000000000153,
+     "team_seed": 10432384128025442353,
+     "search_seed": 9044491685255812709
+    },
+    {
+     "index": 154,
+     "campaign_seed": 12000000000154,
+     "team_seed": 5077323856033185355,
+     "search_seed": 14168398128171871997
+    },
+    {
+     "index": 155,
+     "campaign_seed": 12000000000155,
+     "team_seed": 2842925657690537450,
+     "search_seed": 8082922012686942546
+    },
+    {
+     "index": 156,
+     "campaign_seed": 12000000000156,
+     "team_seed": 17101828096760695386,
+     "search_seed": 10790514750135612474
+    },
+    {
+     "index": 157,
+     "campaign_seed": 12000000000157,
+     "team_seed": 2732784295849091565,
+     "search_seed": 18181137120538529404
+    },
+    {
+     "index": 158,
+     "campaign_seed": 12000000000158,
+     "team_seed": 13506762973380719718,
+     "search_seed": 9279182338149434454
+    },
+    {
+     "index": 159,
+     "campaign_seed": 12000000000159,
+     "team_seed": 6209074910126411487,
+     "search_seed": 9412528722675993546
+    },
+    {
+     "index": 160,
+     "campaign_seed": 12000000000160,
+     "team_seed": 6667744121735536230,
+     "search_seed": 17393031930671631702
+    },
+    {
+     "index": 161,
+     "campaign_seed": 12000000000161,
+     "team_seed": 4555734360097864824,
+     "search_seed": 8087634154261017364
+    },
+    {
+     "index": 162,
+     "campaign_seed": 12000000000162,
+     "team_seed": 15148463983029562611,
+     "search_seed": 10008930648407278876
+    },
+    {
+     "index": 163,
+     "campaign_seed": 12000000000163,
+     "team_seed": 7278103721744822733,
+     "search_seed": 12045731414671806900
+    },
+    {
+     "index": 164,
+     "campaign_seed": 12000000000164,
+     "team_seed": 13505694006702503429,
+     "search_seed": 9393878829143104898
+    },
+    {
+     "index": 165,
+     "campaign_seed": 12000000000165,
+     "team_seed": 2314644088906647159,
+     "search_seed": 12492196391332187410
+    },
+    {
+     "index": 166,
+     "campaign_seed": 12000000000166,
+     "team_seed": 14697267328831634250,
+     "search_seed": 16315124925877926107
+    },
+    {
+     "index": 167,
+     "campaign_seed": 12000000000167,
+     "team_seed": 4035415637575329658,
+     "search_seed": 12505103472818969781
+    },
+    {
+     "index": 168,
+     "campaign_seed": 12000000000168,
+     "team_seed": 5668565518846600950,
+     "search_seed": 3528215487165695393
+    },
+    {
+     "index": 169,
+     "campaign_seed": 12000000000169,
+     "team_seed": 8653460049903006919,
+     "search_seed": 6466865873253890801
+    },
+    {
+     "index": 170,
+     "campaign_seed": 12000000000170,
+     "team_seed": 16451047688138634593,
+     "search_seed": 1159759644344572899
+    },
+    {
+     "index": 171,
+     "campaign_seed": 12000000000171,
+     "team_seed": 6310546309341865458,
+     "search_seed": 6736673270271792118
+    },
+    {
+     "index": 172,
+     "campaign_seed": 12000000000172,
+     "team_seed": 7768514897262946778,
+     "search_seed": 8260170747492349293
+    },
+    {
+     "index": 173,
+     "campaign_seed": 12000000000173,
+     "team_seed": 701984676180843845,
+     "search_seed": 1489610083977751136
+    },
+    {
+     "index": 174,
+     "campaign_seed": 12000000000174,
+     "team_seed": 10277276391559527475,
+     "search_seed": 3680246608011154051
+    },
+    {
+     "index": 175,
+     "campaign_seed": 12000000000175,
+     "team_seed": 17726197549134503269,
+     "search_seed": 12354201668309856817
+    },
+    {
+     "index": 176,
+     "campaign_seed": 12000000000176,
+     "team_seed": 3290975751475275254,
+     "search_seed": 6004735131154772730
+    },
+    {
+     "index": 177,
+     "campaign_seed": 12000000000177,
+     "team_seed": 11355284105278618869,
+     "search_seed": 4183207726720084927
+    },
+    {
+     "index": 178,
+     "campaign_seed": 12000000000178,
+     "team_seed": 3137795539740327859,
+     "search_seed": 8100580613652112603
+    },
+    {
+     "index": 179,
+     "campaign_seed": 12000000000179,
+     "team_seed": 12485103955221629831,
+     "search_seed": 4842784810800461881
+    },
+    {
+     "index": 180,
+     "campaign_seed": 12000000000180,
+     "team_seed": 9672543483962743704,
+     "search_seed": 14092167324810489488
+    },
+    {
+     "index": 181,
+     "campaign_seed": 12000000000181,
+     "team_seed": 4806696871208809066,
+     "search_seed": 11407049032460450436
+    },
+    {
+     "index": 182,
+     "campaign_seed": 12000000000182,
+     "team_seed": 17331271377436634881,
+     "search_seed": 17504758465959167895
+    },
+    {
+     "index": 183,
+     "campaign_seed": 12000000000183,
+     "team_seed": 15096826993844805655,
+     "search_seed": 17783519574065447682
+    },
+    {
+     "index": 184,
+     "campaign_seed": 12000000000184,
+     "team_seed": 10621342539858172112,
+     "search_seed": 13076216570751588404
+    },
+    {
+     "index": 185,
+     "campaign_seed": 12000000000185,
+     "team_seed": 13092618237697495085,
+     "search_seed": 13084783848559635944
+    },
+    {
+     "index": 186,
+     "campaign_seed": 12000000000186,
+     "team_seed": 15006336449008192387,
+     "search_seed": 15838616836381886023
+    },
+    {
+     "index": 187,
+     "campaign_seed": 12000000000187,
+     "team_seed": 1203290253207502638,
+     "search_seed": 8765105034174741878
+    },
+    {
+     "index": 188,
+     "campaign_seed": 12000000000188,
+     "team_seed": 15114770872549839965,
+     "search_seed": 5935818305904027081
+    },
+    {
+     "index": 189,
+     "campaign_seed": 12000000000189,
+     "team_seed": 10517949249543137958,
+     "search_seed": 1312892200198256167
+    },
+    {
+     "index": 190,
+     "campaign_seed": 12000000000190,
+     "team_seed": 14101897329274164506,
+     "search_seed": 17455674427247727403
+    },
+    {
+     "index": 191,
+     "campaign_seed": 12000000000191,
+     "team_seed": 13184883058603336589,
+     "search_seed": 11025591265300608322
+    },
+    {
+     "index": 192,
+     "campaign_seed": 12000000000192,
+     "team_seed": 4629449568729833317,
+     "search_seed": 16900896626763562618
+    },
+    {
+     "index": 193,
+     "campaign_seed": 12000000000193,
+     "team_seed": 889830076106315104,
+     "search_seed": 11897527009592554951
+    },
+    {
+     "index": 194,
+     "campaign_seed": 12000000000194,
+     "team_seed": 9786212347790127342,
+     "search_seed": 17663982198224104411
+    },
+    {
+     "index": 195,
+     "campaign_seed": 12000000000195,
+     "team_seed": 6100968178584148817,
+     "search_seed": 10626673517358572833
+    },
+    {
+     "index": 196,
+     "campaign_seed": 12000000000196,
+     "team_seed": 16138421242640748347,
+     "search_seed": 964811159996851790
+    },
+    {
+     "index": 197,
+     "campaign_seed": 12000000000197,
+     "team_seed": 16293070062344752096,
+     "search_seed": 12247639302397095718
+    },
+    {
+     "index": 198,
+     "campaign_seed": 12000000000198,
+     "team_seed": 16513399611622075742,
+     "search_seed": 3449838333096773744
+    },
+    {
+     "index": 199,
+     "campaign_seed": 12000000000199,
+     "team_seed": 4595534882234859095,
+     "search_seed": 142566197856885633
+    },
+    {
+     "index": 200,
+     "campaign_seed": 12000000000200,
+     "team_seed": 8906182253863627715,
+     "search_seed": 4273185164729612397
+    },
+    {
+     "index": 201,
+     "campaign_seed": 12000000000201,
+     "team_seed": 10946196468414671051,
+     "search_seed": 15670752241121249877
+    },
+    {
+     "index": 202,
+     "campaign_seed": 12000000000202,
+     "team_seed": 5442892038012044442,
+     "search_seed": 188833166642498667
+    },
+    {
+     "index": 203,
+     "campaign_seed": 12000000000203,
+     "team_seed": 1444213320218023013,
+     "search_seed": 8854308721126535439
+    },
+    {
+     "index": 204,
+     "campaign_seed": 12000000000204,
+     "team_seed": 1875497513837110007,
+     "search_seed": 10148621179282331999
+    },
+    {
+     "index": 205,
+     "campaign_seed": 12000000000205,
+     "team_seed": 7383969782291171013,
+     "search_seed": 8827131343961309600
+    },
+    {
+     "index": 206,
+     "campaign_seed": 12000000000206,
+     "team_seed": 1126364253447088192,
+     "search_seed": 16199981091139827808
+    },
+    {
+     "index": 207,
+     "campaign_seed": 12000000000207,
+     "team_seed": 17234110382682115714,
+     "search_seed": 2564295341522654126
+    },
+    {
+     "index": 208,
+     "campaign_seed": 12000000000208,
+     "team_seed": 6654304540890438589,
+     "search_seed": 12155384142672058781
+    },
+    {
+     "index": 209,
+     "campaign_seed": 12000000000209,
+     "team_seed": 9629175467330948509,
+     "search_seed": 6390150661828629242
+    },
+    {
+     "index": 210,
+     "campaign_seed": 12000000000210,
+     "team_seed": 104784818882662840,
+     "search_seed": 4442115440125141457
+    },
+    {
+     "index": 211,
+     "campaign_seed": 12000000000211,
+     "team_seed": 529315200222007720,
+     "search_seed": 16215110909092589692
+    },
+    {
+     "index": 212,
+     "campaign_seed": 12000000000212,
+     "team_seed": 17952097567880607048,
+     "search_seed": 6197842459606796997
+    },
+    {
+     "index": 213,
+     "campaign_seed": 12000000000213,
+     "team_seed": 2979287821328696913,
+     "search_seed": 13010997813058354585
+    },
+    {
+     "index": 214,
+     "campaign_seed": 12000000000214,
+     "team_seed": 3777371788951271330,
+     "search_seed": 4596764225612795427
+    },
+    {
+     "index": 215,
+     "campaign_seed": 12000000000215,
+     "team_seed": 8228102465808859671,
+     "search_seed": 10577933302993814712
+    },
+    {
+     "index": 216,
+     "campaign_seed": 12000000000216,
+     "team_seed": 7770114733832132464,
+     "search_seed": 17339197759688736389
+    },
+    {
+     "index": 217,
+     "campaign_seed": 12000000000217,
+     "team_seed": 10971618955848600934,
+     "search_seed": 6501595989961577106
+    },
+    {
+     "index": 218,
+     "campaign_seed": 12000000000218,
+     "team_seed": 13658446430069281906,
+     "search_seed": 7103239922287904489
+    },
+    {
+     "index": 219,
+     "campaign_seed": 12000000000219,
+     "team_seed": 8858171362426129978,
+     "search_seed": 12243472311492997078
+    },
+    {
+     "index": 220,
+     "campaign_seed": 12000000000220,
+     "team_seed": 4126046860321762006,
+     "search_seed": 3553996745458329481
+    },
+    {
+     "index": 221,
+     "campaign_seed": 12000000000221,
+     "team_seed": 14547726862117626824,
+     "search_seed": 14127642881623880367
+    },
+    {
+     "index": 222,
+     "campaign_seed": 12000000000222,
+     "team_seed": 15225129311875697460,
+     "search_seed": 17414202765820690586
+    },
+    {
+     "index": 223,
+     "campaign_seed": 12000000000223,
+     "team_seed": 17624316040184614810,
+     "search_seed": 951491993136932618
+    },
+    {
+     "index": 224,
+     "campaign_seed": 12000000000224,
+     "team_seed": 7622839131985632521,
+     "search_seed": 738917577354973876
+    },
+    {
+     "index": 225,
+     "campaign_seed": 12000000000225,
+     "team_seed": 4627389531984941520,
+     "search_seed": 8824863117955492464
+    },
+    {
+     "index": 226,
+     "campaign_seed": 12000000000226,
+     "team_seed": 1917371265433184101,
+     "search_seed": 418916968542893867
+    },
+    {
+     "index": 227,
+     "campaign_seed": 12000000000227,
+     "team_seed": 15071758616495092428,
+     "search_seed": 12400613643746918896
+    },
+    {
+     "index": 228,
+     "campaign_seed": 12000000000228,
+     "team_seed": 7539900907249647770,
+     "search_seed": 4110291917880071848
+    },
+    {
+     "index": 229,
+     "campaign_seed": 12000000000229,
+     "team_seed": 11238532897425345872,
+     "search_seed": 322288428264569795
+    },
+    {
+     "index": 230,
+     "campaign_seed": 12000000000230,
+     "team_seed": 15744131405921750905,
+     "search_seed": 6734691168537170757
+    },
+    {
+     "index": 231,
+     "campaign_seed": 12000000000231,
+     "team_seed": 8856022672509161688,
+     "search_seed": 1385235234617229525
+    },
+    {
+     "index": 232,
+     "campaign_seed": 12000000000232,
+     "team_seed": 2587785390941163450,
+     "search_seed": 2974891772620966176
+    },
+    {
+     "index": 233,
+     "campaign_seed": 12000000000233,
+     "team_seed": 2986827383830535281,
+     "search_seed": 8993364732647193883
+    },
+    {
+     "index": 234,
+     "campaign_seed": 12000000000234,
+     "team_seed": 552886411547462551,
+     "search_seed": 7295628078827464113
+    },
+    {
+     "index": 235,
+     "campaign_seed": 12000000000235,
+     "team_seed": 17926364120127304553,
+     "search_seed": 11562956245102865109
+    },
+    {
+     "index": 236,
+     "campaign_seed": 12000000000236,
+     "team_seed": 9591272968001220979,
+     "search_seed": 1931118531620207795
+    },
+    {
+     "index": 237,
+     "campaign_seed": 12000000000237,
+     "team_seed": 2175693799682537708,
+     "search_seed": 16896651713175926762
+    },
+    {
+     "index": 238,
+     "campaign_seed": 12000000000238,
+     "team_seed": 18401054144865405729,
+     "search_seed": 3268840261471533733
+    },
+    {
+     "index": 239,
+     "campaign_seed": 12000000000239,
+     "team_seed": 4038196827483778169,
+     "search_seed": 8465960047188791136
+    },
+    {
+     "index": 240,
+     "campaign_seed": 12000000000240,
+     "team_seed": 9961311347969468398,
+     "search_seed": 11501091471199013418
+    },
+    {
+     "index": 241,
+     "campaign_seed": 12000000000241,
+     "team_seed": 3382708902380770463,
+     "search_seed": 12246872844492168233
+    },
+    {
+     "index": 242,
+     "campaign_seed": 12000000000242,
+     "team_seed": 5421424374033469648,
+     "search_seed": 2060643925836860942
+    },
+    {
+     "index": 243,
+     "campaign_seed": 12000000000243,
+     "team_seed": 14314550930382152589,
+     "search_seed": 2901498732613946931
+    },
+    {
+     "index": 244,
+     "campaign_seed": 12000000000244,
+     "team_seed": 11274124822323264807,
+     "search_seed": 14187590910132621849
+    },
+    {
+     "index": 245,
+     "campaign_seed": 12000000000245,
+     "team_seed": 8656389662973579332,
+     "search_seed": 11270391964268581727
+    },
+    {
+     "index": 246,
+     "campaign_seed": 12000000000246,
+     "team_seed": 17488068232081227144,
+     "search_seed": 9269725637733649027
+    },
+    {
+     "index": 247,
+     "campaign_seed": 12000000000247,
+     "team_seed": 11229968043786911632,
+     "search_seed": 16548029572480856371
+    },
+    {
+     "index": 248,
+     "campaign_seed": 12000000000248,
+     "team_seed": 14328042525471874649,
+     "search_seed": 15761931558018564306
+    },
+    {
+     "index": 249,
+     "campaign_seed": 12000000000249,
+     "team_seed": 11813410015505596087,
+     "search_seed": 11608601226285642194
+    },
+    {
+     "index": 250,
+     "campaign_seed": 12000000000250,
+     "team_seed": 4838555342592694203,
+     "search_seed": 4201520779204001851
+    },
+    {
+     "index": 251,
+     "campaign_seed": 12000000000251,
+     "team_seed": 16544389314023371785,
+     "search_seed": 5543546447976428492
+    },
+    {
+     "index": 252,
+     "campaign_seed": 12000000000252,
+     "team_seed": 16977253062360462142,
+     "search_seed": 16985694261590057592
+    },
+    {
+     "index": 253,
+     "campaign_seed": 12000000000253,
+     "team_seed": 12606277710033800684,
+     "search_seed": 3323157474131220175
+    },
+    {
+     "index": 254,
+     "campaign_seed": 12000000000254,
+     "team_seed": 11733041952151919360,
+     "search_seed": 6817841538581360553
+    },
+    {
+     "index": 255,
+     "campaign_seed": 12000000000255,
+     "team_seed": 16088886380973754830,
+     "search_seed": 1031576710704301553
+    }
+   ]
+  }
+ },
+ "acceptance_config": {
+  "outside_policy": "model outside head from .local/models/legend-ppo-gpu-battle-campaign.pt (PPO curriculum checkpoint, best dev iteration 890)",
+  "teacher": "hybrid deep4 (Rust deep search in battle, model outside)",
+  "boundaries": 4,
+  "beam_width": 40,
+  "samples": 16,
+  "max_steps": 64000,
+  "max_round_actions": 12,
+  "fallback_battle_actions": 64,
+  "fallback_policy": "tactical",
+  "max_battle_actions": 128,
+  "max_decisions": 512,
+  "dev_split": "dev (4398046511104, 256 campaigns)",
+  "dev_wins": 134
+ }
+}

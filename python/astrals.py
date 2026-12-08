@@ -86,6 +86,17 @@ def _library(camp=False, squire=False, legend=False):
             teacher.argtypes = [ptr, count, ptr, ptr, ptr, ptr]
             teacher.restype = C.c_int32
             lib.teacher_actions = teacher
+            expansions = getattr(lib, "astrals_v7_legend_teacher_expansions", None)
+            if expansions is not None:
+                expansions.argtypes = [ptr]
+                expansions.restype = C.c_uint64
+                lib.teacher_expansions = expansions
+        paired = getattr(lib, "astrals_v7_legend_paired_battle_rollouts", None)
+        if paired is not None:
+            paired.argtypes = [ptr, count, count, C.c_uint16, C.c_uint16,
+                               C.c_uint64, C.c_uint32, ptr]
+            paired.restype = C.c_int32
+            lib.paired_battle_rollouts = paired
     scenario = legend or ("camp-arena" if camp else "simple-arena")
     width = 16 if full else 8
     version = 7 if random_roster else (6 if full else 1)
@@ -262,6 +273,28 @@ class Batch:
         with self._lock:
             self._call(teacher, tuple(a.ctypes.data for a in (selected, decisions, battle_actions, out)))
         return out
+
+    def paired_battle_rollouts(self, slot, first, second, sample_seed, max_steps):
+        """Return two (outcome, steps) rows from the same sampled battle root."""
+        paired = getattr(self._lib, "paired_battle_rollouts", None)
+        if paired is None:
+            raise RuntimeError("paired battle rollouts require a rebuilt Legend library")
+        if (not 0 <= slot < self._n or not 0 <= first < ACTION_COUNTS["legend-full"]
+                or not 0 <= second < ACTION_COUNTS["legend-full"]
+                or not 0 <= sample_seed < 2**64 or not 1 <= max_steps <= 128):
+            raise ValueError("invalid paired battle rollout parameters")
+        out = np.empty((2, 2), dtype=np.int32)
+        with self._lock:
+            self._call(paired, (slot, first, second, sample_seed, max_steps, out.ctypes.data))
+        return out
+
+    def teacher_expansions(self):
+        """Cumulative search expansions spent by teacher decisions on this batch."""
+        read = getattr(self._lib, "teacher_expansions", None)
+        if read is None or not self._handle:
+            return 0
+        with self._lock:
+            return int(read(self._handle))
 
     def _close_handle(self):
         if self._handle:

@@ -95,3 +95,11 @@ class RolloutBoundaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BudgetArgumentTests(unittest.TestCase):
+    def test_budget_must_be_positive(self):
+        argv = ["train_legend_ppo.py", "--init", "unused.pt", "--out", "unused-out.pt",
+                "--max-sampled-steps", "0"]
+        with patch("sys.argv", argv), self.assertRaises(SystemExit):
+            ppo.main()

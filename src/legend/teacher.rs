@@ -277,6 +277,7 @@ pub fn play_campaign(
     let mut campaign = LegendCampaign::full_unlock_random_roster(seed, team_seed);
     let mut stats = CampaignStats::default();
     let mut battle_actions = 0usize;
+    let (_, fallback, one_step) = super::campaign::teacher_plan();
     let mut last_phase = campaign.phase();
     for decision_index in 0..max_decisions {
         if campaign.phase() != last_phase {
@@ -293,8 +294,12 @@ pub fn play_campaign(
                 break;
             }
         }
-        let effective = if battle_actions > FALLBACK_BATTLE_ACTIONS {
-            BattleTeacher::Tactical
+        let effective = if battle_actions > fallback {
+            if one_step {
+                BattleTeacher::OneStep
+            } else {
+                BattleTeacher::Tactical
+            }
         } else {
             teacher
         };

@@ -1,6 +1,8 @@
-# DSH 交接 · Legend 12 深搜索教师与离线训练
+# DSH 交接 · Legend 12 深搜索教师与训练
 
-工作目录 `~/Disk/AIAgent/AttackAstra`。从 `neon` 的当前提交开始，交接起点为 `920c64c`。先核对工作树与 [训练讨论](training-discussion.md)。本轮交付一条可复现的数据采集、双头训练与评测流水线，以及第一批实际运行结果。模拟器协议使用全解锁 Legend 12、ABI v6、448 个观测字段和 592 个动作 ID。
+工作目录 `~/Disk/AIAgent/AttackAstra`。先核对 `neon` 分支工作树。模拟器协议使用全解锁 Legend 12、ABI v6、448 个观测字段和 592 个动作 ID。
+
+**2026-12-08 决定**：后续 PPO 只用完整战役采样。环境随机分配英雄，策略从选队长开始，负责每场战斗与每次营地选择。P0–P4 的既有结果和单战课程对照见 [实验报告](offline-training/report.md)。本次续接从 P4 的直接战役检查点开始，先完成 P5 的教师示范与学生状态纠错对照，再依据实战结果决定 PPO 续训预算。
 
 ## P0 深搜索教师与试跑
 
@@ -71,45 +73,140 @@
 
 ## P3 模仿热启动与配对评测
 
+现有搜索数据在 `train-v1` 中有 512 局战役（137 局通关）、4,050 场战斗和 102,652 条主轨迹决策，其中 86,590 条是战斗决策。反事实分支另有 4,119 条结算摘要。`dev2-v1` 的 256 局、49,906 条决策用于验证。此前报告的 500 条变长轨迹是双轨 GAE 的数值对照用例，仅用于验证 PPO 实现。
+
 1. **硬标签 BC。** 主轨迹动作做交叉熵，局内和局外分别求均值。保留共享实体 Transformer、两个候选头和原辅助目标。默认 AdamW，学习率 `3e-4`，每批 256 个决策。已有搜索教师、数据集和初版 BC。
 2. **用实际分支结算补充监督。** `train_offline.py` 默认用 `--branch-weight 0.1` 加训练集分支排序。只有同一个根、同 `horizon`、续跑策略和 `paired_sample` 的胜负动作才配对。去掉重复、冲突和未结算标签，根状态内平均，再按局内和局外归约。每个分支可以有不同步数。`--branch-weight 0` 提供主轨迹 BC 对照。记录每轮实际消耗的根和排序损失。
 3. **按实战选档。** 默认每轮用预登记、且存在于 dev 数据的最多 64 个种子跑全模型。按整局通关数、总清关数、较少的截断、较低的离线损失依次选档。动作命中率用于诊断。用同一组种子跑 `teacher`、`teacher-outside`、`teacher-battle`、`model`，报告首战通过、完整通关和截断。教师在当前环境取动作，允许混合策略改变轨迹。最终固定模型后再跑 `final`。
 4. **当前结果。** `dev2` 首 64 局全教师首战 `64/64`、通关 `15/64`。原硬标签 BC 首战 `8/64`、通关 `0/64`。教师局外、BC 局内仍是 `8/64`、`0/64`。BC 局外、教师局内是 `63/64`、`17/64`。优先解决局内冷启动。这组开发集的混合试验不足以确认局外头提高最终胜率。
 
-在原硬标签 BC 检查点上续训一个 epoch，用了全部 102,652 条训练决策及 323 个根的 1,622 个动作对。`dev2` 同 64 局首战 `10/64`、通关 `0/64`、截断 `4/64`。新检查点是 `.local/models/legend-bc-branch-codex.pt`。这个结果同时包含额外一个 epoch 的 BC 更新，需用同一初始权重和预算跑 `--branch-weight 0` 才能估计分支排序的贡献。
+已完成同起点、全量 102,652 条决策、续训一个 epoch 的配对对照。纯 BC 与分支排序在同一批 dev2 种子上分别首战通过 `13/64` 和 `10/64`，整局通关均为 `0/64`。分支排序使用 323 个根的 1,622 个动作对。直接战役 PPO 的 BC 热启动为 `.local/models/legend-bc-hard-1ep.pt`。
 
-```bash
-PYTHONPATH=python .local/torch-venv/bin/python python/train_offline.py \
-  --data '.local/offline-training/train-v1/shard-*.jsonl' \
-  --data '.local/offline-training/dev2-v1/shard-*.jsonl' \
-  --val-split dev2 --rollout-episodes 64 --epochs 1 --threads 12 \
-  --init .local/models/legend-bc.pt --branch-weight 0.1 \
-  --out .local/models/legend-bc-branch-codex.pt
-```
+## P4 直接战役 PPO
 
-## P4 强化学习对照采用 AlphaDefect PPO
+本节记录已完成实验与续训配置。当前 DSH 任务见 P5。
 
-1. **版本和实验组。** 以 GitHub `hmty-CHEN/AlphaDefect-Public` 的 `main` 提交 `51b6ccb` 为参考，检出在项目根目录的 `AlphaDefect-Public/`。已核对 `python/sts2rl/train.py` 的 `gae`、`gae_macro`、PPO 更新及 `actor.py` 的采样和奖励。保留固定数据的硬标签 BC 与 BC 加分支排序两组，对选出的同一个 BC 检查点评估初始化成绩及 AlphaDefect PPO 更新后的成绩。实验矩阵只包含 BC、BC 加分支排序和 AlphaDefect 式 PPO。所有 Astra 组使用同一个实体编码器、局内和局外两个候选头以及 `legend-full-random` 协议。
+1. **版本和实验组。** 以 GitHub `hmty-CHEN/AlphaDefect-Public` 的 `main` 提交 `51b6ccb` 为参考，检出在项目根目录的 `AlphaDefect-Public/`。已核对 `python/sts2rl/train.py` 的 `gae`、`gae_macro`、PPO 更新及 `actor.py` 的采样和奖励。BC 与分支排序对照已完成。续训起点为直接战役 PPO 在 dev2 选出的第 910 轮检查点 `.local/models/legend-ppo-gpu-campaign.pt`。原检查点用于基线评估，续训产物写入新路径。所有 Astra 组使用同一个实体编码器、局内和局外两个候选头以及 `legend-full-random` 协议。
 2. **更新规则。** 采用 AlphaDefect 训练文档记录的 `γ=1`、局内和局外各 `λ=0.95`、PPO clip `0.2`、每批最多 2 轮，近似 KL 超过 `1.5 × 0.02` 时停止本批继续更新。复刻 `0.5 × value MSE` 和局内、局外熵系数 `0.01`、`0.05`，先用一个标量回报价值输出。采用 Adam `eps=1e-5`。公开代码的通用配置是 3 轮，本对照固定用训练记录中的 2 轮。记录覆盖参数和训练步数。
 3. **双轨 GAE。** 局内行保留全时间轴的逐步 GAE。局外行沿队长和营地决策链重算，把从当前局外决策到下一局外决策前的奖励之和计入当前局外决策，再按局外步数衰减。先在轨迹上算优势和价值目标，再按局内与局外分别标准化策略优势。复刻 `gae_macro` 的默认分段语义，在安全的局外决策边界切段，使用下一段首个局外观测的价值。自然终止 bootstrap 为零，缺失后继的截断屏蔽相关目标。加入短人工轨迹对照 AlphaDefect 的两套 GAE 输出及终止、跨段 bootstrap 数值。
-4. **在线采样和课程。** 用当前模型在合法动作上采样，记录动作、合法掩码、行为 `log_prob`、价值、奖励、后继观测和边界类型。支持完整战役、从训练集轨迹精确重放到战斗起点的单战，以及可变长度战役片段。以 64 步作为分段提交的起始阈值，到安全局外边界才提交。同步版在每次更新前冻结策略，收齐这批战役或单战的片段后更新。单战胜负为 `+1/-1`。战役每清一关默认 `+0.1`，最终胜负额外 `+1/-1`。真正结算才记胜负，达到动作上限用真实后继作 bootstrap。若该后继是局内状态，未闭合的局外区间从策略和价值目标中屏蔽。搜索轨迹与摘要分支分别为 BC 和排序提供监督。
-5. **验收。** 同一组预登记开发种子评估首战通过、总清关、整局通关和截断。固定策略与配置后跑独立 `final`。保留教师和混合策略诊断。报告 PPO 的新采样步数、更新量、阶段样本数和运行时间。
+4. **完整战役采样。** 每局从随机英雄阵容的选队长状态启动。当前模型在合法动作上采样并记录动作、掩码、行为 `log_prob`、价值、奖励、后继观测和边界类型。环境持续推进至胜负结算或动作上限。以 64 步为分段阈值，到安全局外边界时提交片段，同一批采样冻结策略。每清一关默认奖励 `+0.1`，最终胜负额外 `+1/-1`。达到动作上限时使用真实后继作 bootstrap，后继仍在战斗中时屏蔽未闭合的局外目标。
+5. **评估。** 先在固定 `dev2` 种子上按关卡统计到达数、条件通过率、失败与截断。保留全教师、教师局外、教师局内和全模型四组诊断，用整局通关数、总清关数和截断数选档。沿用既有 `final` 结果作为历史基线，本轮用 `dev2` 做开发与选档。
+6. **续训预算。** 每个小规模试验最多 `--iterations 100`，第 0 轮评估初始模型。若对照两个战役 PPO 设置，按实采决策数对齐，并保留各自的实际采样步数、轮次、训练和评估耗时。
 
-[`python/train_legend_ppo.py`](../python/train_legend_ppo.py) 默认用 128 个并行槽、64 步分段阈值，并在同一开发种子上评估起始 BC 和后续 PPO 检查点。日志记录每轮实际采样步数、局内局外目标数量、KL 和优化器步数。使用 `--segment-steps 0` 按完整战役计算优势。提供 `--battle-data` 时，老师动作只用于重放到战斗起点，进入战斗后采样和记概率均使用当前策略。
+[`python/train_legend_ppo.py`](../python/train_legend_ppo.py) 默认用 128 个并行槽、64 步分段阈值。日志记录每轮实际采样步数、局内局外目标数量、KL 和优化器步数。`--segment-steps 0` 可按完整战役计算优势。战役模式沿用脚本默认入口。
+
+项目根目录的 `.venv` 使用 `uv` 管理，BC 和 PPO 共用。重建命令如下。
 
 ```bash
-PYTHONPATH=python .local/torch-venv/bin/python python/train_legend_ppo.py \
-  --init .local/models/legend-bc.pt \
-  --out .local/models/legend-ppo-campaign.pt \
-  --dev-split dev2 --iterations 100 --batch-size 128 --segment-steps 64
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python --torch-backend=cu128 'torch==2.11.0' 'numpy==2.5.5'
 ```
 
-单战训练时追加 `--battle-data '.local/offline-training/train-v1/shard-*.jsonl'`，并另设 `--out`。对照实验固定 BC 初始化、采样步数或实际算力预算、动作上限和评估种子。
+后续战役 PPO 统一使用 **本机物理 GPU 1**。启动前用 `nvidia-smi` 核对该卡的 UUID 和剩余显存。按下例设置 `CUDA_VISIBLE_DEVICES`，并向训练脚本传入 `--device cuda:0`。进程只看到这一张卡，因此物理 GPU 1 映射为 `cuda:0`。Rust 环境由 CPU 推进，模型推理、PPO 更新和模型评估使用 GPU 1。若该卡无法运行，报告阻塞并记录显卡状态。
+
+```bash
+CUDA_VISIBLE_DEVICES=GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2 \
+  PYTHONPATH=python .venv/bin/python python/train_legend_ppo.py \
+  --init .local/models/legend-ppo-gpu-campaign.pt \
+  --out .local/models/legend-ppo-gpu-campaign-continue.pt \
+  --device cuda:0 --dev-split dev2 --iterations 100 \
+  --batch-size 128 --segment-steps 64 --workers 12 --threads 12
+```
+
+128 槽从同一个 BC 检查点各试跑 3 轮。采样加更新的 CPU 吞吐为 234 决策/秒，GPU 为 812 决策/秒。按起跑速度和每 5 轮一次的 64 局开发集评估估算，100 轮约 6 分钟。后续耗时随战役长度和 GPU 负载变化。
+
+## P5 教师 v2 示范与学生状态纠错
+
+教师 v2 在独立 256 局验收中通关 `136/256`。冻结配置为 `.local/models/legend-ppo-gpu-battle-campaign.pt` 的局外策略与 Rust `deep4` 局内搜索，沿用战役 `512` 决策、每战 `128` 战斗动作、已执行 `64` 个战斗动作后两步战术回退。学生从 `.local/models/legend-ppo-gpu-campaign.pt` 的直接战役 PPO 第 910 轮检查点开始。两个文件各自保留，记录哈希。配置和复现见 [教师 v2 报告](offline-training/teacher-v2-report.md)。
+
+1. **采教师完整战役。** 复用 `eval_legend_model.py` 的教师 v2 混合决策路径，在训练种子上从随机阵容选队长开始，逐步保存真实执行的动作、ABI v6 观测与合法动作掩码。保留所有战役的结果和逐关覆盖，报告监督样本中胜、负、截断以及后段关卡的构成。用少量配对种子核对采集器与冻结教师评估的动作、边界和结局。教师搜索在副本上运行，沿用验收时独立于真实环境的搜索随机流。
+2. **在学生访问的状态上查询教师。** 从同一个学生基线启动完整战役采样，学生动作推进环境。首轮每局最多查询 9 个首战纠错候选和 3 个常规候选。纠错候选从已执行至少 2 个战斗动作的首战多选状态中挑选，保留教师与学生动作有分歧的标签。常规候选按种子确定的动作序号抽取。短分支复核用于量化这些分歧的可纠正程度。记录学生检查点和采样方式、战役与组队种子、关卡、决策序号、观测、掩码、学生实际动作、教师推荐动作、搜索展开和真实轨迹结局。教师标签与学生结局分别附在各自的动作和轨迹上。对有代表性的分歧，用同一根状态、配对的未来随机样本、相同续跑策略和结算边界复核；短分支记录实际范围、结果和截断状态，可作为局部动作排序证据。后续 OPD 轮次用更新后的学生重新采样。
+3. **先做一轮监督对照。** 从同一学生检查点比较教师示范 BC 与教师示范 BC 加 OPD。OPD 在局内合法候选上用教师推荐动作做硬标签交叉熵，属于 DAgger 式的纠错。两组共享示范来源、训练配置与模型，尽量匹配优化步数和监督决策量，分别报告实际见到的标签数、唯一状态数、原始搜索展开和墙钟。示范中的局外动作也用于监督。共享编码器更新后，用实战评估检查局外表现是否变化。若搜索未来提供经过验证的候选概率目标，再独立测试软蒸馏。
+4. **以全学生整局表现决定下一步。** 采集种子避开 `dev2`、历史 `final` 和教师 `acceptance-v2`。在相同的 `dev2` 种子上报告原学生、BC、BC 加 OPD 的逐关到达与通过、总清关、通关、截断和配对变化。必要时加教师局外或教师局内混合诊断。按整局通关数、总清关数和截断数选档，报告首战改善是否延续到后段。第一轮 DSH 交付到监督对照与报告。根据结果决定追加纠错采集或安排完整战役 PPO 小试，每组最多 `--iterations 100`。
+5. **训练信号。** BC 拟合教师访问状态上的动作，OPD 拟合当前学生访问状态上的教师动作。后续在线 PPO 由当前学生重新采集完整战役，用实际执行动作的旧策略概率、环境奖励及 P4 的双轨 GAE 更新。三阶段都在全解锁 Legend 12 上从选队长启动同一战役协议。AlphaDefect 在 PPO 上也采用局内逐步、局外决策链的 GAE。其成功的 OPD 用 16 个检查点平均得到的动作概率作 KL 监督，Astra 首轮用冻结 `deep4` 的单动作标签。上游见 `AlphaDefect-Public/docs/10_search_ensembles_distillation.md` 与 `python/sts2rl/train.py`，参考提交为 `51b6ccba61d181740a040be0d76874a8f72ad544`。
+
+### 首轮采样和更新预算
+
+| 阶段 | 采集预算 | 更新或执行次数 |
+| --- | --- | --- |
+| 采集器试跑 | 32 局冻结教师，核对逐步动作与结局 | 先跑 1 批，逐步对照通过后扩大采集 |
+| 教师示范 | 4,096 个训练种子，按验收吞吐估算约 105 万条动作、2,176 个胜局 | 采 1 批。两个对照组共用同一次 BC 热启动，完整遍历这批示范 1 遍 |
+| 首轮 OPD | 用第 910 轮学生启动 4,096 局完整战役。每局最多查询 12 个根，全批最多 49,152 次查询。目标保留 32,000 个有效根，约 24,000 个首战纠错根和 8,000 个常规根 | 采 1 轮。以合法且有多项选择的唯一根计数。纠错配额按实收计数，记录候选漏斗和实际配比 |
+| 反事实复核 | 首轮 OPD 预选每 8 个学生种子中的一个，最多抽 512 个分歧根。每根 8 个共同未来样本，每个样本各跑学生动作和教师动作，最多 8,192 条短分支 | 复核 1 批，续打至当前战斗结算或截断，用于评估标签质量 |
+| 监督对照 | BC 组用 128,000 条示范动作。BC＋OPD 组用 96,000 条示范动作和最多 32,000 条纠错标签，按阶段和动作头尽量对齐两组。纠错标签短缺时，用配对的示范补足 128,000，并报告实际配比 | 共用 BC 热启动后，两组分别遍历各自的 128,000 条监督样本 1 遍。批大小 256，每组 500 个批次，日志记录实际优化步数 |
+| 开发评估 | 固定 `dev2` 的 256 个种子，评估原学生、仅 BC 热启动、BC 对照和 BC＋OPD | 每个检查点各跑 256 局，共 1,024 局 |
+| 可选的下一轮 OPD | 若首战改善且后段仍掉点，用选中的新学生采 2,048 个新训练种子，优先标注实际掉点关卡，目标最多 16,000 个新标签 | 先安排 1 轮，根据逐关和通关结果决定是否继续扩采 |
+| 可选的完整战役 PPO | 从胜出的检查点重新在线采样，128 槽。以 `--max-sampled-steps 500000` 和 `--iterations 100` 中先到的为准，按当前脚本在批次边界停止 | 先跑 1 组，每 5 轮用固定 64 局监测。历史同设置 100 轮采了 458,633 条决策，实际随学生战役长度变化 |
+| 最终评估 | 冻结后的模型对原学生，配对使用 256 个全新留出种子 | 每个模型各跑 256 局 |
+
+教师示范预算按教师 v2 验收的 65,467 条决策和 496.8 秒每 256 局外推。4,096 局约需 2 小时 12 分钟的评估等效时间。落盘、回放和硬件负载另计，OPD 有效标签数与复核吞吐以试跑测量为准。旧教师的 102,652 条决策可供历史对照。每个阶段报告完整战役启动数、决策数和实际用于训练的样本数。
+
+模型训练、推理和评估沿用 `uv` 管理的 `.venv/bin/python` 与物理 GPU 1。设置 `CUDA_VISIBLE_DEVICES=GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2`，进程内用 `cuda:0`，Rust 搜索和环境并行在 CPU 上运行。数据、检查点与报告使用 P5 独立输出路径。
+
+### DSH 执行命令
+
+[`python/legend_p5.py`](../python/legend_p5.py) 提供 `collect`、`check`、`fit` 三个入口。`collect` 复用验收评估循环，每 128 局原子发布一个 NPZ 分片。分片保存完整战役观测、合法掩码、实际执行动作、教师标签和结局。示范与学生采用不同的训练种子区间。学生使用第 910 轮检查点的合法动作贪心选择。配对分支从当前状态复制后重采未来随机性，两边共用两步战术续跑到当前战斗结算或动作上限。分支结果用于诊断教师标签，训练使用教师硬标签。
+
+`fit` 从第 910 轮权重开始，用全部示范做一遍 BC，生成 `warm.pt`。`bc.pt` 和 `opd.pt` 都从 `warm.pt` 开始，使用同一批次顺序，按关卡用 OPD 标签替换对应的示范战斗状态，保留两组共同的局外标签。训练在合法多选动作上计算交叉熵，按局内和局外分别求均值，使用新建的 AdamW，学习率 `1e-4`，权重衰减 `0.01`。检查点可直接作为 `train_legend_ppo.py --init`。`report.json` 保留四组独立战役结果、配对变化、实际用量、分支复核结果及 `dev2` 选档。
+
+在 `neon` 的项目根目录，用 Bash 执行以下命令。先在 GPU 1 确认 UUID 和可用显存。`check` 重放记录的动作序列，对照观测、掩码和结局。使用 `--teacher-parity` 时额外让冻结教师再跑一次，对照每一步动作。
+
+```bash
+set -euo pipefail
+export CUDA_VISIBLE_DEVICES=GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2
+export PYTHONPATH=python
+PY=.venv/bin/python
+P5_DIR=.local/offline-training/p5
+mkdir -p "$P5_DIR"
+cargo build --release --locked --lib
+
+"$PY" -u python/legend_p5.py collect demo --episodes 32 --out "$P5_DIR/pilot" --device cuda:0 \
+  | tee -a "$P5_DIR/pilot.log"
+"$PY" -u python/legend_p5.py check --data "$P5_DIR/pilot" --teacher-parity --device cuda:0 \
+  | tee -a "$P5_DIR/check.log"
+"$PY" -u python/legend_p5.py collect demo --out "$P5_DIR/demo" --device cuda:0 \
+  | tee -a "$P5_DIR/demo.log"
+"$PY" -u python/legend_p5.py collect opd --out "$P5_DIR/opd" --device cuda:0 \
+  | tee -a "$P5_DIR/opd.log"
+"$PY" -u python/legend_p5.py check --data "$P5_DIR/opd" --shards 2 \
+  | tee -a "$P5_DIR/check.log"
+"$PY" -u python/legend_p5.py fit --demo "$P5_DIR/demo" --opd "$P5_DIR/opd" \
+  --out "$P5_DIR/fit" --device cuda:0 | tee -a "$P5_DIR/fit.log"
+```
+
+监控 `demo.log`、`opd.log` 的累计战役与标签数，以及 `fit.log` 的 `train_progress` 和 `eval` 事件。中断后可用相同命令续跑，采集跳过已有的完整分片，训练复用已完成且计划一致的检查点。当前进行中的训练阶段会从该阶段起点重新运行。监督对照结果写入 `$P5_DIR/fit/report.json`。提交报告时附每个分片与检查点指纹、实际耗时、逐关指标、配对变化和续训建议。
+
+
+### 端到端试跑记录
+
+2026-12-08 在 `neon` 上，用项目 `.venv/bin/python` 和物理 GPU 1 跑通了教师示范采集、学生状态标注、回放、两组监督对照和一轮在线 PPO。小样本复现命令及日志路径见 [P5 试跑记录](offline-training/p5-smoke.md)。
+
+| 环节 | GPU 1 实测 |
+| --- | --- |
+| 冻结教师示范 | 4 局、1,229 条决策，逐步回放及教师动作对照通过 |
+| 学生状态标注 | 8 局、300 条决策，逐步回放通过。51 条分歧标签、24 条常规标签、8 对短分支复核 |
+| 监督训练 | 共用热启动实际更新 39 次。两组各用 64 行、更新 2 次，混合组实际用了 16 条学生状态上的教师标签 |
+| 完整战役 PPO | 从 `opd.pt` 加载，重新采了 2 局、33 条决策，其中 2 条局外、31 条局内，共更新 4 次 |
+
+每个监督方案只用 2 个 `dev2` 种子做接口验证，选档保留原始第 910 轮学生。PPO 试跑的第 0 轮和第 1 轮选档指标相同，输出保留第 0 轮。每轮实际采样和更新看 PPO 的 `.pt.metrics.jsonl`。CPU 试跑也通过。CPU 和 GPU 的贪心轨迹实测不同，教师逐步对照要沿用采集时的设备配置。
+
+### 从监督对照接续 PPO
+
+P5 正式任务以监督对照和续训建议为验收。确定接续后，在同一 Bash 环境使用以下命令。`report.json` 的 `best` 指向按开发集结果选出的检查点。战役从随机阵容后的选队长开始，采样推进到整局胜负或上限。`--segment-steps 64` 仅在营地边界切分优势计算片段，沿用 P4 的训练设置。
+
+```bash
+P5_INIT=$("$PY" -c 'import json, sys; r=json.load(open(sys.argv[1])); print(r[r["best"]]["checkpoint"])' "$P5_DIR/fit/report.json")
+"$PY" -u python/train_legend_ppo.py \
+  --init "$P5_INIT" --out "$P5_DIR/ppo-continue.pt" \
+  --device cuda:0 --dev-split dev2 --iterations 100 --max-sampled-steps 500000 \
+  --batch-size 128 --segment-steps 64 --workers 12 --threads 12 \
+  --eval-every 5 --eval-episodes 64 | tee "$P5_DIR/ppo-continue.log"
+```
 
 ## DSH 目标
 
-允许使用 DSH 原生 `subagent` 并行处理独立任务，由主代理核对接口、合并和验收。P0–P2 已有教师、数据和网络产物。
+允许使用 DSH 原生 `subagent` 并行处理独立任务，由主代理核对接口、合并和验收。
 
 ```text
-/goal 在 AttackAstra 的 neon 分支读取 docs/dsh-offline-training-handoff.md，从 P3–P4 接续。用开发种子对比主轨迹 BC 与 BC 加反事实分支排序，用同一个 BC 检查点作初始化对照，按 P4 运行已实现的在线 PPO，使用 GitHub AlphaDefect main 的 51b6ccb 作为算法参考。优先提高局内首战通过率，保留实体双头、随机英雄阵容与队长起点。支持从训练轨迹重放的单战、可变长度战役片段及完整战役，局内逐步 GAE 和局外决策链 GAE 分开计算。遵循阶段结算和截断语义。用同种子四组配对评测及独立 final 集验证。允许 DSH 原生 subagent 处理独立任务，主代理负责合并与验收。
+/goal 在 AttackAstra 的 neon 分支按 docs/dsh-offline-training-handoff.md 的 P5 执行和监控首轮实验。用代码中冻结的教师 v2 和直接战役 PPO 第 910 轮学生，先跑 32 局试跑和逐步核对，再各采 4096 局，运行 BC 热启动与 BC/BC+OPD 对照。按文档使用项目 .venv 和物理 GPU 1。监控分片数、有效标签、搜索成本、训练进度和 dev2 逐关指标，交付检查点、数据指纹及配对实战报告。以监督评估和是否接续完整战役在线 PPO 的建议为验收。允许 DSH 使用原生 subagent 分工。
 ```

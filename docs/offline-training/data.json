@@ -1,6 +1,6 @@
 {
  "format": "legend-offline-v1",
- "manifest_sha256": "34fe1cbf677e50a3b7c00f949601f888db91971d93bb11122d97c5a933e6d4b3",
+ "manifest_sha256": "49abd825546dabf78fc4c2f385e524a1864ad102730357f8c71d98f66ce6e52e",
  "episodes": 512,
  "decisions": 102652,
  "branches": 4119,
@@ -67,8 +67,8 @@
   "terminated=False,truncated=True": 12
  },
  "battle_labels": {
-  "None": 512,
-  "win": 89529,
+  "None": 16062,
+  "win": 73979,
   "loss": 9539,
   "truncated": 3072
  },
@@ -102,5 +102,5 @@
   "max_battle_actions": 256
  },
  "shards": 32,
- "bytes": 169898264
+ "bytes": 169880567
 }

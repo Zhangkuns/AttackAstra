@@ -22,6 +22,28 @@ pub(super) const SUMMON_SLOTS_PER_CHAMPION: usize = 4;
 pub(super) const SUMMON_SLOTS: usize = 3 * SUMMON_SLOTS_PER_CHAMPION;
 pub const LEGEND_FULL_ACTIONS: usize = LEGEND_CAST_SUMMON as usize + SUMMON_SLOTS * TILE_COUNT;
 const ENCOUNTER_COUNT: usize = 12;
+
+/// Search profile and tactical-fallback threshold shared by the live-batch
+/// teacher and the CLI. Defaults preserve the frozen P0 teacher; sweeps
+/// override them with `ASTRA_TEACHER_CONFIG` / `ASTRA_TEACHER_FALLBACK`.
+pub fn teacher_plan() -> (super::deep_search::SearchConfig, usize, bool) {
+    use std::sync::OnceLock;
+    static PLAN: OnceLock<(super::deep_search::SearchConfig, usize, bool)> = OnceLock::new();
+    *PLAN.get_or_init(|| {
+        let config = std::env::var("ASTRA_TEACHER_CONFIG")
+            .ok()
+            .and_then(|name| super::deep_search::SearchConfig::named(&name))
+            .unwrap_or(super::deep_search::SearchConfig::DEEP);
+        let fallback = std::env::var("ASTRA_TEACHER_FALLBACK")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|&value| value > 0)
+            .unwrap_or(super::teacher::FALLBACK_BATTLE_ACTIONS);
+        let one_step =
+            std::env::var("ASTRA_TEACHER_FALLBACK_POLICY").is_ok_and(|name| name == "one-step");
+        (config, fallback, one_step)
+    })
+}
 pub(crate) const LEGEND_OBS: usize = 8 + TILE_COUNT * 7;
 pub(crate) const LEGEND_V2_OBS: usize = LEGEND_OBS + 42;
 pub(crate) const LEGEND_V3_OBS: usize = LEGEND_V2_OBS + 9;
@@ -644,6 +666,7 @@ fn camp_mask(party: &LegendParty) -> u128 {
 pub struct LegendBatch {
     envs: Vec<LegendCampaign>,
     pool: Option<rayon::ThreadPool>,
+    search_expansions: std::sync::atomic::AtomicU64,
 }
 
 impl LegendBatch {
@@ -665,6 +688,7 @@ impl LegendBatch {
             .then(|| rayon::ThreadPoolBuilder::new().num_threads(workers).build())
             .transpose()?;
         Ok(Self {
+            search_expansions: std::sync::atomic::AtomicU64::new(0),
             envs: seeds
                 .iter()
                 .map(|&seed| {
@@ -686,12 +710,19 @@ impl LegendBatch {
             .then(|| rayon::ThreadPoolBuilder::new().num_threads(workers).build())
             .transpose()?;
         Ok(Self {
+            search_expansions: std::sync::atomic::AtomicU64::new(0),
             envs: seeds.iter().copied().map(create).collect(),
             pool,
         })
     }
     pub fn environments(&self) -> &[LegendCampaign] {
         &self.envs
+    }
+
+    /// Total search expansions accumulated by teacher decisions on this batch.
+    pub fn search_expansions(&self) -> u64 {
+        self.search_expansions
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
     pub(crate) fn teacher_actions(
         &self,
@@ -707,10 +738,15 @@ impl LegendBatch {
                 return;
             }
             let campaign = &self.envs[slot];
-            let teacher = if battle_actions[slot] as usize >= teacher::FALLBACK_BATTLE_ACTIONS {
-                BattleTeacher::Tactical
+            let (deep, fallback, one_step) = teacher_plan();
+            let teacher = if battle_actions[slot] as usize >= fallback {
+                if one_step {
+                    BattleTeacher::OneStep
+                } else {
+                    BattleTeacher::Tactical
+                }
             } else {
-                BattleTeacher::Deep(super::deep_search::SearchConfig::DEEP)
+                BattleTeacher::Deep(deep)
             };
             if let Some(decision) = teacher::legend_teacher_decision(
                 campaign,
@@ -719,6 +755,12 @@ impl LegendBatch {
                 decisions[slot] as usize,
             ) {
                 *action = i32::from(decision.action);
+                if let Some(search) = &decision.search {
+                    self.search_expansions.fetch_add(
+                        search.expansions as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
             }
         };
         if let Some(pool) = &self.pool {
@@ -726,6 +768,44 @@ impl LegendBatch {
         } else {
             out.iter_mut().enumerate().for_each(run);
         }
+    }
+
+    pub(crate) fn paired_battle_rollouts(
+        &self,
+        slot: usize,
+        actions: [u16; 2],
+        sample_seed: u64,
+        max_steps: u32,
+    ) -> Option<[(i8, u32); 2]> {
+        let root = self.envs.get(slot)?;
+        if root.phase() != LegendPhase::Battle
+            || !(1..=128).contains(&max_steps)
+            || !actions
+                .iter()
+                .all(|a| root.legal_actions().any(|legal| legal == *a))
+        {
+            return None;
+        }
+        let rollout = |action| {
+            let mut branch = root.clone();
+            branch.resample_future_rng(sample_seed);
+            branch.step(action).ok()?;
+            let mut steps = 1;
+            while branch.phase() == LegendPhase::Battle && steps < max_steps {
+                let planner_seed = super::seed::mix_seed(sample_seed, u64::from(steps));
+                branch
+                    .step(super::legend_tactical_action(&branch, planner_seed)?)
+                    .ok()?;
+                steps += 1;
+            }
+            let outcome = match branch.phase() {
+                LegendPhase::Camp | LegendPhase::Victory => 1,
+                LegendPhase::Defeat => -1,
+                _ => 0,
+            };
+            Some((outcome, steps))
+        };
+        Some([rollout(actions[0])?, rollout(actions[1])?])
     }
 
     pub fn reset_selected(&mut self, seeds: &[Option<u64>]) -> Result<(), LengthError> {

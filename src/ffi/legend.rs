@@ -230,6 +230,52 @@ unsafe extern "C" fn astrals_v7_legend_teacher_actions(
     })
 }
 
+/// Compare two legal actions with a common future sample on campaign copies.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v7_legend_paired_battle_rollouts(
+    handle: *const LegendHandle,
+    count: usize,
+    slot: usize,
+    first: u16,
+    second: u16,
+    sample_seed: u64,
+    max_steps: u32,
+    out: *mut i32,
+) -> i32 {
+    guarded(|| {
+        let Some(handle) = (unsafe { handle.as_ref() }) else {
+            return -1;
+        };
+        if count != handle.len() || handle.obs_width != LEGEND_FULL_OBS || out.is_null() {
+            return -1;
+        }
+        let Some([(first_result, first_steps), (second_result, second_steps)]) = handle
+            .batch
+            .paired_battle_rollouts(slot, [first, second], sample_seed, max_steps)
+        else {
+            return -1;
+        };
+        unsafe {
+            slice::from_raw_parts_mut(out, 4).copy_from_slice(&[
+                i32::from(first_result),
+                first_steps as i32,
+                i32::from(second_result),
+                second_steps as i32,
+            ]);
+        }
+        0
+    })
+}
+
+/// Total accumulated teacher search expansions for this batch.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v7_legend_teacher_expansions(handle: *const LegendHandle) -> u64 {
+    match unsafe { handle.as_ref() } {
+        Some(handle) => handle.batch.search_expansions(),
+        None => 0,
+    }
+}
+
 ffi_handle_ops!(
     LegendHandle,
     astrals_v1_legend_destroy,

@@ -47,7 +47,7 @@ def cleared(obs_row: np.ndarray) -> int:
 
 def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
                        device="cpu", max_decisions=MAX_DECISIONS,
-                       max_battle_actions=MAX_BATTLE_ACTIONS):
+                       max_battle_actions=MAX_BATTLE_ACTIONS, on_decision=None):
     """Return metrics and one result per seed, in the input seed order."""
     seeds = [int(seed) for seed in seeds]
     if not seeds or len(set(seeds)) != len(seeds) or any(not 0 <= seed < 2**64 for seed in seeds):
@@ -97,6 +97,9 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
             if ((chosen < 0) | (chosen >= mask.shape[1])).any() or not mask[active, chosen].all():
                 raise RuntimeError("policy selected an illegal action")
 
+            if on_decision is not None:
+                on_decision(env, seed_buffer, active, decisions, battle_actions, obs, mask, actions)
+
             decisions[active] += 1
             battle_actions[active & battle] += 1
             obs, mask, result = env.step(actions)
@@ -130,6 +133,7 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
                     refill[slot] = True
             if refill.any():
                 obs, mask = env.reset(seed_buffer, where=refill)
+        expansions = env.teacher_expansions() if hasattr(env, "teacher_expansions") else 0
 
     rows = [finished[seed] for seed in seeds]
     wins = sum(row["result"] == "victory" for row in rows)
@@ -144,6 +148,7 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
         "total_cleared": sum(row["cleared"] for row in rows),
         "cleared_histogram": dict(sorted(Counter(row["cleared"] for row in rows).items())),
         "decisions": sum(row["decisions"] for row in rows),
+        "search_expansions": expansions,
         "seconds": time.monotonic() - started_at,
         "greedy": mode != "teacher",
     }
@@ -182,6 +187,7 @@ def main() -> None:
     parser.add_argument("--rows", type=Path)
     parser.add_argument("--teacher-rows", type=Path)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--device", default="cpu")
     parser.add_argument("--max-decisions", type=int, default=MAX_DECISIONS)
     parser.add_argument("--max-battle-actions", type=int, default=MAX_BATTLE_ACTIONS)
     args = parser.parse_args()
@@ -195,6 +201,7 @@ def main() -> None:
         import train_offline
         payload = train_offline.load_checkpoint(args.checkpoint)
         model = train_offline.checkpoint_model(payload)
+        model.to(args.device)
     if args.preregistration:
         entries = json.loads(args.preregistration.read_text())["splits"][args.split]["entries"]
         if args.episodes is not None and args.episodes > len(entries):
@@ -209,7 +216,7 @@ def main() -> None:
         batch_size=args.batch_size,
         workers=args.workers,
         max_decisions=args.max_decisions,
-        max_battle_actions=args.max_battle_actions,
+        max_battle_actions=args.max_battle_actions, device=args.device,
     )
     summary.update(checkpoint=args.checkpoint, seed=seeds[0],
                    split=args.split if args.preregistration else None)

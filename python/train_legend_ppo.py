@@ -308,6 +308,8 @@ def main():
     parser.add_argument("--preregistration", type=Path, default=REGISTRY)
     parser.add_argument("--battle-data", action="append", help="Training-only shard path or glob for single-battle PPO")
     parser.add_argument("--iterations", type=int, default=100)
+    parser.add_argument("--max-sampled-steps", type=int, default=None,
+                        help="stop after this many sampled decisions; the policy is evaluated before stopping")
     parser.add_argument("--batch-size", type=int, default=128, help="parallel live Rust slots")
     parser.add_argument("--minibatch", type=int, default=256)
     parser.add_argument("--segment-steps", type=int, default=64, help="cut before camp; 0 uses complete campaigns")
@@ -326,7 +328,8 @@ def main():
     if (min(args.iterations, args.batch_size, args.minibatch, args.threads, args.workers,
             args.max_decisions, args.max_battle_actions, args.eval_every, args.eval_episodes) < 1
             or args.segment_steps < 0 or not np.isfinite([args.clear_reward, args.lr]).all()
-            or args.clear_reward < 0 or args.lr <= 0):
+            or args.clear_reward < 0 or args.lr <= 0
+            or (args.max_sampled_steps is not None and args.max_sampled_steps < 1)):
         parser.error("invalid rollout, optimizer or evaluation settings")
     if args.out.resolve() == args.init.resolve():
         parser.error("--out must differ from --init")
@@ -380,14 +383,19 @@ def main():
         for iteration in range(args.iterations + 1):
             started = time.monotonic()
             record = {"iteration": iteration}
+            exhausted = bool(args.max_sampled_steps is not None
+                             and total_steps >= args.max_sampled_steps)
             if iteration:
-                selected = [pool[i] for i in rng.choice(len(pool), size=args.batch_size, replace=False)]
-                seeds = selected if starts is None else [start.seed for start in selected]
-                segments, rollout = collect(model, seeds, args, starts=None if starts is None else selected)
-                total_steps += rollout["steps"]
-                record.update(rollout=rollout, update=update(model, optimizer, segments, args, rng))
+                if exhausted:
+                    record["stopped"] = "sampled_step_budget"
+                else:
+                    selected = [pool[i] for i in rng.choice(len(pool), size=args.batch_size, replace=False)]
+                    seeds = selected if starts is None else [start.seed for start in selected]
+                    segments, rollout = collect(model, seeds, args, starts=None if starts is None else selected)
+                    total_steps += rollout["steps"]
+                    record.update(rollout=rollout, update=update(model, optimizer, segments, args, rng))
             record["total_sampled_steps"] = total_steps
-            if iteration % args.eval_every == 0 or iteration == args.iterations:
+            if exhausted or iteration % args.eval_every == 0 or iteration == args.iterations:
                 record["dev"], _ = evaluate_campaigns(model.policy, dev_seeds, device=args.device,
                     batch_size=args.batch_size, workers=args.workers, max_decisions=args.max_decisions,
                     max_battle_actions=args.max_battle_actions)
@@ -405,6 +413,8 @@ def main():
             sink.write(line + "\n")
             sink.flush()
             print(line, flush=True)
+            if exhausted:
+                break
 
 
 if __name__ == "__main__":

@@ -47,12 +47,48 @@ impl SearchConfig {
         max_steps: 24_000,
         max_round_actions: 10,
     };
+    /// Wider/deeper extension used by the teacher-v2 sweep.
+    pub const DEEP2: Self = Self {
+        boundaries: 4,
+        beam_width: 32,
+        samples: 12,
+        max_steps: 48_000,
+        max_round_actions: 12,
+    };
+    /// Largest extension attempted; roughly 2x the work of DEEP2.
+    pub const DEEP3: Self = Self {
+        boundaries: 5,
+        beam_width: 40,
+        samples: 16,
+        max_steps: 96_000,
+        max_round_actions: 14,
+    };
+    /// Five boundaries with more independent future samples than DEEP3.
+    pub const DEEP3X: Self = Self {
+        boundaries: 5,
+        beam_width: 40,
+        samples: 24,
+        max_steps: 128_000,
+        max_round_actions: 14,
+    };
+    /// Four boundaries with a wider beam and more samples than DEEP2.
+    pub const DEEP4: Self = Self {
+        boundaries: 4,
+        beam_width: 40,
+        samples: 16,
+        max_steps: 64_000,
+        max_round_actions: 12,
+    };
 
     pub fn named(name: &str) -> Option<Self> {
         match name {
             "light" => Some(Self::LIGHT),
             "standard" => Some(Self::STANDARD),
             "deep" => Some(Self::DEEP),
+            "deep2" => Some(Self::DEEP2),
+            "deep3" => Some(Self::DEEP3),
+            "deep4" => Some(Self::DEEP4),
+            "deep3x" => Some(Self::DEEP3X),
             _ => None,
         }
     }

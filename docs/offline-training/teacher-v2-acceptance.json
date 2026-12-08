@@ -1,0 +1,445 @@
+{
+  "mode": "teacher-battle",
+  "episodes": 256,
+  "wins": 136,
+  "win_rate": 0.53125,
+  "wilson_95": [
+    0.47010954427831475,
+    0.5914664312390774
+  ],
+  "first_battle_wins": 254,
+  "truncated": 6,
+  "total_cleared": 2501,
+  "cleared_histogram": {
+    "0": 2,
+    "1": 3,
+    "2": 17,
+    "3": 7,
+    "4": 5,
+    "5": 12,
+    "6": 6,
+    "7": 5,
+    "8": 6,
+    "9": 6,
+    "10": 3,
+    "11": 48,
+    "12": 136
+  },
+  "decisions": 65467,
+  "search_expansions": 2656461419,
+  "seconds": 496.7655502189882,
+  "greedy": true,
+  "checkpoint": ".local/models/legend-ppo-gpu-battle-campaign.pt",
+  "seed": 12000000000000,
+  "split": "acceptance-v2",
+  "checkpoint_metadata": {
+    "abi": "v6",
+    "feature_schema": {
+      "contract": "legend-offline-v1",
+      "abi": "v6",
+      "obs_fields": 448,
+      "action_count": 592,
+      "obs_dtype": "int16",
+      "model_obs_dtype": "float32",
+      "legal_dtype": "bool",
+      "phases": [
+        "draft",
+        "camp",
+        "battle"
+      ],
+      "phase_ids": {
+        "draft": 0,
+        "camp": 1,
+        "battle": 2
+      },
+      "phase_group_ids": {
+        "camp": 0,
+        "battle": 1
+      },
+      "phase_groups": {
+        "draft": "camp",
+        "camp": "camp",
+        "battle": "battle"
+      },
+      "candidate_fields": [
+        "action",
+        "score",
+        "samples",
+        "boundaries"
+      ],
+      "reward_modes": [
+        "campaign",
+        "battle"
+      ],
+      "checkpoint_format": "legend-offline-checkpoint-v1"
+    },
+    "data_manifest": {
+      "contract": "legend-offline-v1",
+      "abi": "v6",
+      "digest": "fe459ae5c12f79bdec3976643c7969702be4135f8db69a9156b384a12d86bdef",
+      "episodes": 768,
+      "decisions": 152558,
+      "shards": [
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0000.jsonl",
+          "bytes": 6646228,
+          "sha256": "9eae662120cb677bdf9795fb8e8776d971c70a34d944ea631ec50651e3c34d82"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0001.jsonl",
+          "bytes": 4534422,
+          "sha256": "815af9fcff35cf9f34d7088ddfc948f23bc664ea4e9020385648dcff346a20d8"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0002.jsonl",
+          "bytes": 5432533,
+          "sha256": "fed112fbd930afc521eb5a48a7e3e2e294ca2535e5a5595c2d5ef9ec05b2e881"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0003.jsonl",
+          "bytes": 4499918,
+          "sha256": "79be36a3e7b104297410d9c1b1f713bf000c506ec8d501670d84593a567ba71d"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0004.jsonl",
+          "bytes": 4346256,
+          "sha256": "6604874de9bc7dedd31ab1e99507ee83b1e79d5238f5d7938bd6eab0076d0d87"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0005.jsonl",
+          "bytes": 5831960,
+          "sha256": "3b8c023eae438aab8b7c04269801891ff702a2e2b3bf3d819c800fdd725f7c57"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0006.jsonl",
+          "bytes": 5715871,
+          "sha256": "bddcc38c327fd3d56843816947afd0f3d2afb69e6b158d1cdb42b1be51d0c5ad"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0007.jsonl",
+          "bytes": 5528612,
+          "sha256": "458376af8e7de6c83af682b64db179f4dd0e47a93ac79ac04111cd51bea497e8"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0008.jsonl",
+          "bytes": 5037743,
+          "sha256": "9273bfc5da66a74ad6b8a208031188461ce15fc95135bc3cc54378ba52111016"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0009.jsonl",
+          "bytes": 3801247,
+          "sha256": "aec1d866c97d45c55144fa456386c3e45d9e212f8ad6f901074003e88d236874"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0010.jsonl",
+          "bytes": 4610496,
+          "sha256": "1b7c2aa8f5f0d16c0827ecd5e815e8f7d6aa7e19a8f1fe21474ab32e2a9f25c9"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0011.jsonl",
+          "bytes": 4645888,
+          "sha256": "68fc55f77aa85d7aff21ce7da754e58c3c5d36d1f0fb28d2464f0c1ddbeeca76"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0012.jsonl",
+          "bytes": 5110894,
+          "sha256": "8e9ed583031c46cebac7694928db007a0a02d7a08b607a3d9b31ea0a2d880ad8"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0013.jsonl",
+          "bytes": 5501350,
+          "sha256": "385c952ea5dd611c729f67ef34ef1dc23bf75f6ce7eaedf51e6edc636983ac54"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0014.jsonl",
+          "bytes": 5618333,
+          "sha256": "2e9ac59a3d8acb88450da59f7976712603b82308786148a2c01a85fbf6f7d9a3"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/dev2-v1/shard-0015.jsonl",
+          "bytes": 4504447,
+          "sha256": "413d83d8c42bd8b5fcbb27a3e3fcd18ca36d4b869a339625bda1006ba4e54239"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0000.jsonl",
+          "bytes": 4631559,
+          "sha256": "b680a8c71a85637b337acf456dc01d70b6b2c666cf5e0cb095a300c42841c107"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0001.jsonl",
+          "bytes": 5665006,
+          "sha256": "242170dc8798d65c90c3934a44152c8d4df5321129cdde99e125d13bee59492f"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0002.jsonl",
+          "bytes": 5643146,
+          "sha256": "712baddc0fca6d9531186219f4684bb02ce75ec42b438b2514042050b7451722"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0003.jsonl",
+          "bytes": 5707234,
+          "sha256": "719391b2f212b41db2cb07a265a3e59ab7b4e51be1d6875dc1fd28b965e3733c"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0004.jsonl",
+          "bytes": 5204142,
+          "sha256": "ebf9a5d2bcd79e6f76febda96d78e067e0c86f35cd47d420755d0af47637d0f4"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0005.jsonl",
+          "bytes": 4970901,
+          "sha256": "4d6139fc85c747488c3960bea5eeaa2d7f374d7154e7984075948d64b9676230"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0006.jsonl",
+          "bytes": 5684490,
+          "sha256": "0a9230d540c1535f883a74c588e50a94c1c48760957b051ea8299a0d0872feac"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0007.jsonl",
+          "bytes": 4618056,
+          "sha256": "cdf45c86e9cd18dfcce5804a712a8554c0436612f082815e8b6224d3d383c88e"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0008.jsonl",
+          "bytes": 5088025,
+          "sha256": "91e75a55469aa1be14f4fc24860331e81c0ed79e40f719442969856bcb7ddf7b"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0009.jsonl",
+          "bytes": 6045869,
+          "sha256": "322e11e7dc012ad8b02e144eb6715ccd49a8a5a10b54d458b9f703ae943099d5"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0010.jsonl",
+          "bytes": 6302145,
+          "sha256": "89e75bea0efcb0c669a28a917117430408e3c38623655d3ad807de80b2f168a9"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0011.jsonl",
+          "bytes": 5201632,
+          "sha256": "9b75716b4f26dec099619bf4c520e9069b851a4f1e385f833dbe1c41f65c93fc"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0012.jsonl",
+          "bytes": 3835035,
+          "sha256": "17ca068e78c1ef663588acd7becacb6f4d6e25eff150dbf6d2ec054787a890ef"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0013.jsonl",
+          "bytes": 5683618,
+          "sha256": "81f224908b52ff65697d04834c22ee6bbe957ad78adf9ffbbb82c09a42670ab0"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0014.jsonl",
+          "bytes": 3403207,
+          "sha256": "0526afceaee6baa1ecbd9dd225147173e0492740dc1ee3fda5fd685547de75ef"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0015.jsonl",
+          "bytes": 6525934,
+          "sha256": "bce438700af7458af29fe43556fc9c7fc8f4dfb72f8f1b2f83a92a6286acee29"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0016.jsonl",
+          "bytes": 4438363,
+          "sha256": "d60e773517d1b1a5efa1a58904be337c3f9a0659cd0e6b3e87706a307291de41"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0017.jsonl",
+          "bytes": 5828573,
+          "sha256": "e3501048288160e98bb95212d7aaea83646596ae4f21230068998e0899487002"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0018.jsonl",
+          "bytes": 4520499,
+          "sha256": "f0d8fd2cf367c029f3dc6153823e5bbdc098ef36eb7d5c8703feff3c311e575d"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0019.jsonl",
+          "bytes": 6036387,
+          "sha256": "0f312868da89c8970abd7bce1554d4ad46812aa390ef2934f049840d6249eb51"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0020.jsonl",
+          "bytes": 6470881,
+          "sha256": "4adc93753bcfd21a9fc7beb42d81da7b59a39b9a5e54be3f5e2d9dfa1f252d75"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0021.jsonl",
+          "bytes": 3301454,
+          "sha256": "8c72c783f0c5c50cb0d4de4a60667bfda49ee37b26df1e8ce69551d6aa4547a5"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0022.jsonl",
+          "bytes": 4790508,
+          "sha256": "a72e7bed0356540a30b54ad6eb3c2ee78047a70581adf0e41ffa7b6f22879388"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0023.jsonl",
+          "bytes": 3681086,
+          "sha256": "7c71f9b5fd431bd577b9c614cc0babb04273ca6594c6f95e06bf422762509250"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0024.jsonl",
+          "bytes": 6248586,
+          "sha256": "30b866ee6755969284407fa5d1468a9d855af426f2028cbcc4cce452342533bd"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0025.jsonl",
+          "bytes": 6180078,
+          "sha256": "74cf03afe9645dbddc80c01439091f2d072222f9aaa5b4b193d602c2cd4798dd"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0026.jsonl",
+          "bytes": 5377655,
+          "sha256": "e2f3f730f893e2c86d5f4c48d7a9cb7feb763a4fc78001fd0a96cd505c85a559"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0027.jsonl",
+          "bytes": 5586532,
+          "sha256": "fc8d5f1b8128ec3c8c40d53ddf6ca4556986a8cb930bc0d4ba238fb177c223bb"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0028.jsonl",
+          "bytes": 5084764,
+          "sha256": "947e8af6824507b11b9cf9fbbb4eedd28494b870a72df17fb9ff1b3efde265d8"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0029.jsonl",
+          "bytes": 6291497,
+          "sha256": "f366a84c3aac7501d38cb1886558d0f0bc1c457266db5b0c328505a9f404b489"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0030.jsonl",
+          "bytes": 6039327,
+          "sha256": "2ce1d4fccb5fc83a6661e86d22ab31a3c4a33905a11858181dfa7632188907c2"
+        },
+        {
+          "path": "/home/zks/Disk/AIAgent/AttackAstra/.local/offline-training/train-v1/shard-0031.jsonl",
+          "bytes": 5794378,
+          "sha256": "c8fc39b9a59a897ed77f5f9cff50edcdd1c66a480496a4fad4386f28b59d0939"
+        }
+      ]
+    },
+    "training": {
+      "single_battle": false,
+      "init_checkpoint": ".local/models/legend-ppo-gpu-battle.pt",
+      "reference": "AlphaDefect-Public@51b6ccba61d181740a040be0d76874a8f72ad544",
+      "gamma": 1.0,
+      "micro_lambda": 0.95,
+      "macro_lambda": 0.95,
+      "clip": 0.2,
+      "epochs": 2,
+      "kl_limit": 0.03,
+      "entropy_battle": 0.01,
+      "entropy_outside": 0.05,
+      "value_loss_weight": 0.5,
+      "adam_eps": 1e-05,
+      "grad_clip": 1.0,
+      "reward": "clear_reward per clear; victory +1, defeat -1",
+      "dev_seeds": [
+        6000000000000,
+        6000000000001,
+        6000000000002,
+        6000000000003,
+        6000000000004,
+        6000000000005,
+        6000000000006,
+        6000000000007,
+        6000000000008,
+        6000000000009,
+        6000000000010,
+        6000000000011,
+        6000000000012,
+        6000000000013,
+        6000000000014,
+        6000000000015,
+        6000000000016,
+        6000000000017,
+        6000000000018,
+        6000000000019,
+        6000000000020,
+        6000000000021,
+        6000000000022,
+        6000000000023,
+        6000000000024,
+        6000000000025,
+        6000000000026,
+        6000000000027,
+        6000000000028,
+        6000000000029,
+        6000000000030,
+        6000000000031,
+        6000000000032,
+        6000000000033,
+        6000000000034,
+        6000000000035,
+        6000000000036,
+        6000000000037,
+        6000000000038,
+        6000000000039,
+        6000000000040,
+        6000000000041,
+        6000000000042,
+        6000000000043,
+        6000000000044,
+        6000000000045,
+        6000000000046,
+        6000000000047,
+        6000000000048,
+        6000000000049,
+        6000000000050,
+        6000000000051,
+        6000000000052,
+        6000000000053,
+        6000000000054,
+        6000000000055,
+        6000000000056,
+        6000000000057,
+        6000000000058,
+        6000000000059,
+        6000000000060,
+        6000000000061,
+        6000000000062,
+        6000000000063
+      ],
+      "settings": {
+        "init": ".local/models/legend-ppo-gpu-battle.pt",
+        "out": ".local/models/legend-ppo-gpu-battle-campaign.pt",
+        "preregistration": "/home/zks/Disk/AIAgent/AttackAstra/docs/offline-training/preregistration.json",
+        "battle_data": null,
+        "iterations": 900,
+        "max_sampled_steps": 4619241,
+        "batch_size": 128,
+        "minibatch": 256,
+        "segment_steps": 64,
+        "max_decisions": 512,
+        "max_battle_actions": 128,
+        "clear_reward": 0.1,
+        "lr": 0.0003,
+        "workers": 8,
+        "threads": 8,
+        "device": "cuda:0",
+        "seed": 17,
+        "eval_every": 10,
+        "dev_split": "dev2",
+        "eval_episodes": 64
+      }
+    },
+    "objective": "ppo"
+  },
+  "model_spec": {
+    "module": "entity_v2",
+    "kwargs": {
+      "d_model": 128,
+      "layers": 4,
+      "heads": 4,
+      "ffn_width": 384
+    },
+    "init_style": "kwargs",
+    "aux_probe": true,
+    "obs_fields": 448,
+    "action_count": 592
+  }
+}
