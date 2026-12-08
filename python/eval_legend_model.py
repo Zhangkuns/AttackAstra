@@ -18,10 +18,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from astrals import Batch
+from astrals import Batch, Status
 
-MAX_DECISIONS = 4096
-MAX_BATTLE_ACTIONS = 256
+MAX_DECISIONS = 512
+MAX_BATTLE_ACTIONS = 128
 
 
 def wilson(wins: int, n: int) -> tuple[float, float]:
@@ -35,193 +35,196 @@ def wilson(wins: int, n: int) -> tuple[float, float]:
     return ((centre - spread) / denom, (centre + spread) / denom)
 
 
+# LegendPhase ABI values.
+BATTLE, CAMP, VICTORY, DEFEAT, DRAFT = range(5)
+MODES = ("model", "teacher", "teacher-outside", "teacher-battle")
+
+
 def cleared(obs_row: np.ndarray) -> int:
-    phase, region, encounter = int(obs_row[0]), int(obs_row[1]), int(obs_row[2])
-    base = min(12, max(0, region) * 3 + max(0, encounter))
-    return min(12, base + (1 if phase in (1, 3) else 0))
+    phase, region, encounter = map(int, obs_row[:3])
+    return 12 if phase == VICTORY else min(12, region * 3 + encounter + (phase == CAMP))
+
+
+def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
+                       device="cpu", max_decisions=MAX_DECISIONS,
+                       max_battle_actions=MAX_BATTLE_ACTIONS):
+    """Return metrics and one result per seed, in the input seed order."""
+    seeds = [int(seed) for seed in seeds]
+    if not seeds or len(set(seeds)) != len(seeds) or any(not 0 <= seed < 2**64 for seed in seeds):
+        raise ValueError("evaluation needs nonempty, unique uint64 seeds")
+    if mode not in MODES or (mode != "teacher" and model is None):
+        raise ValueError("evaluation mode requires a policy")
+    if min(batch_size, workers, max_decisions, max_battle_actions) < 1:
+        raise ValueError("batch, workers and action limits must be positive")
+    slots = min(batch_size, len(seeds))
+    seed_buffer = np.array(seeds[:slots], dtype=np.uint64)
+    next_episode = slots
+    active = np.ones(slots, dtype=bool)
+    decisions = np.zeros(slots, dtype=np.uint32)
+    battle_actions = np.zeros(slots, dtype=np.uint32)
+    finished = {}
+    started_at = time.monotonic()
+    if model is not None:
+        model.eval()
+
+    with Batch(seed_buffer, workers=workers, scenario="legend-full-random") as env:
+        obs, mask = env.observe()
+        while active.any():
+            phases = obs[:, 0].copy()
+            battle = phases == BATTLE
+            if np.any(active & (~mask.any(axis=1) | ~np.isin(phases, (BATTLE, CAMP, DRAFT)))):
+                raise RuntimeError("active campaign has no legal decision")
+            battle_actions[~battle] = 0
+            teacher = active & (
+                (mode == "teacher") | ((mode == "teacher-outside") & ~battle)
+                | ((mode == "teacher-battle") & battle)
+            )
+            model_slots = active & ~teacher
+            actions = np.full(slots, -1, dtype=np.int32)
+            if teacher.any():
+                actions = env.teacher_actions(teacher, decisions, battle_actions)
+            if model_slots.any():
+                obs_t = torch.as_tensor(obs[model_slots], dtype=torch.long, device=device)
+                legal_t = torch.as_tensor(mask[model_slots], dtype=torch.bool, device=device)
+                with torch.inference_mode():
+                    output = model(obs_t, legal_t)
+                    logits = output.logits if hasattr(output, "logits") else output["logits"]
+                    scores = logits.masked_fill(~legal_t, -torch.inf)
+                    if not torch.isfinite(scores[legal_t]).all():
+                        raise RuntimeError("nonfinite policy score for a legal action")
+                    actions[model_slots] = scores.argmax(dim=1).cpu().numpy()
+            chosen = actions[active]
+            if ((chosen < 0) | (chosen >= mask.shape[1])).any() or not mask[active, chosen].all():
+                raise RuntimeError("policy selected an illegal action")
+
+            decisions[active] += 1
+            battle_actions[active & battle] += 1
+            obs, mask, result = env.step(actions)
+            if (np.any(result[active, 3] != Status.OK)
+                    or np.any(result[~active, 3] != Status.SKIPPED)):
+                raise RuntimeError("native evaluation returned an unexpected slot status")
+            terminated = result[:, 1] != 0
+            native_truncated = result[:, 2] != 0
+            battle_limit = (obs[:, 0] == BATTLE) & (battle_actions >= max_battle_actions)
+            done = active & (terminated | native_truncated | battle_limit | (decisions >= max_decisions))
+            refill = np.zeros(slots, dtype=bool)
+            for slot in np.flatnonzero(done):
+                seed = int(seed_buffer[slot])
+                outcome = "truncated"
+                if terminated[slot]:
+                    phase = int(obs[slot, 0])
+                    if phase == VICTORY and result[slot, 0] == 1:
+                        outcome = "victory"
+                    elif phase == DEFEAT and result[slot, 0] == -1:
+                        outcome = "defeat"
+                    else:
+                        raise RuntimeError("native terminal phase and reward disagree")
+                finished[seed] = dict(seed=seed, result=outcome, cleared=cleared(obs[slot]),
+                                      decisions=int(decisions[slot]), truncated=outcome == "truncated")
+                if next_episode == len(seeds):
+                    active[slot] = False
+                else:
+                    seed_buffer[slot] = seeds[next_episode]
+                    next_episode += 1
+                    decisions[slot] = battle_actions[slot] = 0
+                    refill[slot] = True
+            if refill.any():
+                obs, mask = env.reset(seed_buffer, where=refill)
+
+    rows = [finished[seed] for seed in seeds]
+    wins = sum(row["result"] == "victory" for row in rows)
+    summary = {
+        "mode": mode,
+        "episodes": len(seeds),
+        "wins": wins,
+        "win_rate": wins / len(seeds),
+        "wilson_95": wilson(wins, len(seeds)),
+        "first_battle_wins": sum(row["cleared"] >= 1 for row in rows),
+        "truncated": sum(row["truncated"] for row in rows),
+        "total_cleared": sum(row["cleared"] for row in rows),
+        "cleared_histogram": dict(sorted(Counter(row["cleared"] for row in rows).items())),
+        "decisions": sum(row["decisions"] for row in rows),
+        "seconds": time.monotonic() - started_at,
+        "greedy": mode != "teacher",
+    }
+    return summary, rows
+
+
+def paired_results(rows, teacher_rows):
+    teacher = {}
+    for row in teacher_rows:
+        seed = int(row["seed"])
+        if seed in teacher:
+            raise ValueError(f"duplicate teacher seed {seed}")
+        teacher[seed] = row
+    pairs = Counter()
+    for row in rows:
+        seed = row["seed"]
+        if seed not in teacher:
+            raise ValueError(f"missing teacher result for seed {seed}")
+        pairs[row["result"] == "victory", teacher[seed]["victory"]] += 1
+    return dict(campaigns=len(rows), model_only_wins=pairs[True, False],
+                teacher_only_wins=pairs[False, True], both_win=pairs[True, True],
+                neither_win=pairs[False, False], teacher_wins=pairs[True, True] + pairs[False, True])
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", required=True)
-    parser.add_argument("--episodes", type=int, default=256)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint")
+    parser.add_argument("--mode", choices=MODES, default="model")
+    parser.add_argument("--episodes", type=int, help="default: 256 or all seeds in the selected split")
     parser.add_argument("--seed", type=int, default=10_000_000_000_000)
+    parser.add_argument("--preregistration", type=Path)
+    parser.add_argument("--split", default="dev2")
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--out", default=".local/offline-training/eval-model.json")
-    parser.add_argument("--rows", default=None)
-    parser.add_argument("--teacher-rows", default=None)
+    parser.add_argument("--out", type=Path, default=Path(".local/offline-training/eval-model.json"))
+    parser.add_argument("--rows", type=Path)
+    parser.add_argument("--teacher-rows", type=Path)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--max-decisions", type=int, default=MAX_DECISIONS)
+    parser.add_argument("--max-battle-actions", type=int, default=MAX_BATTLE_ACTIONS)
     args = parser.parse_args()
+    if args.mode != "teacher" and not args.checkpoint:
+        parser.error("--checkpoint is required when any phase uses the model")
+    if args.episodes is not None and args.episodes < 1:
+        parser.error("--episodes must be positive")
     torch.set_num_threads(args.threads)
-
-    import train_offline
-
-    payload = train_offline.load_checkpoint(args.checkpoint)
-    model = train_offline.checkpoint_model(payload)
-    model.eval()
-    seeds = np.arange(args.seed, args.seed + args.episodes, dtype=np.uint64)
-    slots = min(args.batch_size, args.episodes)
-    seed_buffer = np.zeros(slots, dtype=np.uint64)
-    seed_buffer[:] = seeds[:slots]
-    next_episode = slots
-    decisions = np.zeros(slots, dtype=np.int64)
-    battle_actions = np.zeros(slots, dtype=np.int64)
-    last_phase = np.full(slots, -1, dtype=np.int8)
-    rows = []
-    finished_rows = []
-    total_decisions = 0
-    started_at = time.time()
-
-    with Batch(seed_buffer, workers=args.workers, scenario="legend-full-random") as env:
-        obs, mask = env.observe()
-        for slot in range(slots):
-            if slot < args.episodes:
-                rows.append(
-                    {
-                        "seed": int(seed_buffer[slot]),
-                        "result": None,
-                        "cleared": None,
-                        "decisions": 0,
-                        "truncated": False,
-                    }
-                )
-        active = slots
-        while active:
-            if not mask.any():
-                break
-            obs_t = torch.from_numpy(np.asarray(obs, dtype=np.int64))
-            legal_t = torch.from_numpy(np.asarray(mask, dtype=np.bool_))
-            with torch.no_grad():
-                output = model(obs_t, legal_t)
-            logits = output.logits if hasattr(output, "logits") else output["logits"]
-            scores = logits.cpu().numpy()
-            actions = scores.argmax(axis=1).astype(np.int32)
-            actions[~mask.any(axis=1)] = -1
-
-            for slot in range(slots):
-                if actions[slot] < 0:
-                    continue
-                phase = int(obs[slot, 0])
-                if phase == 0:
-                    battle_actions[slot] += 1
-                elif last_phase[slot] == 0:
-                    battle_actions[slot] = 0
-                last_phase[slot] = phase
-                decisions[slot] += 1
-                total_decisions += 1
-                rows[slot]["decisions"] = int(decisions[slot])
-
-            obs, mask, result = env.step(actions)
-            reward = result[:, 0]
-            terminated = result[:, 1] != 0
-            done = terminated | (decisions >= MAX_DECISIONS) | (
-                battle_actions > MAX_BATTLE_ACTIONS
-            )
-            for slot in np.flatnonzero(done):
-                row = rows[slot]
-                if reward[slot] > 0:
-                    row["result"] = "victory"
-                    row["cleared"] = 12
-                elif reward[slot] < 0:
-                    row["result"] = "defeat"
-                    row["cleared"] = cleared(obs[slot])
-                else:
-                    row["result"] = "truncated"
-                    row["cleared"] = cleared(obs[slot])
-                    row["truncated"] = True
-                finished_rows.append(dict(row))
-                if next_episode < args.episodes:
-                    seed_buffer[slot] = seeds[next_episode]
-                    next_episode += 1
-                    rows[slot] = {
-                        "seed": int(seed_buffer[slot]),
-                        "result": None,
-                        "cleared": None,
-                        "decisions": 0,
-                        "truncated": False,
-                    }
-                    decisions[slot] = 0
-                    battle_actions[slot] = 0
-                    last_phase[slot] = -1
-                else:
-                    active -= 1
-                    seed_buffer[slot] = 0
-                    actions[slot] = -1
-            if np.flatnonzero(done).size:
-                obs, mask = env.reset(seed_buffer, where=done)
-
-    finished = [
-        row for row in finished_rows if row["result"] is not None
-    ]
-    wins = sum(row["result"] == "victory" for row in finished)
-    truncated = sum(row["result"] == "truncated" for row in finished)
-    histogram = Counter(str(row["cleared"]) for row in finished)
-    summary = {
-        "checkpoint": str(args.checkpoint),
-        "checkpoint_metadata": {
-            key: payload.get(key)
-            for key in (
-                "abi",
-                "feature_schema",
-                "data_manifest_sha256",
-                "training",
-                "objective",
-            )
-            if key in payload
-        },
-        "model_spec": (payload.get("model") or {}).get("config"),
-        "seed": args.seed,
-        "episodes": len(finished),
-        "wins": wins,
-        "win_rate": wins / len(finished) if finished else 0.0,
-        "wilson_95": wilson(wins, len(finished)),
-        "truncated": truncated,
-        "cleared_histogram": dict(sorted(histogram.items(), key=lambda item: int(item[0]))),
-        "decisions": total_decisions,
-        "seconds": time.time() - started_at,
-        "greedy": True,
-    }
+    model = payload = None
+    if args.checkpoint:
+        import train_offline
+        payload = train_offline.load_checkpoint(args.checkpoint)
+        model = train_offline.checkpoint_model(payload)
+    if args.preregistration:
+        entries = json.loads(args.preregistration.read_text())["splits"][args.split]["entries"]
+        if args.episodes is not None and args.episodes > len(entries):
+            parser.error("--episodes exceeds the preregistered split size")
+        seeds = [entry["campaign_seed"] for entry in entries[:args.episodes]]
+    else:
+        seeds = range(args.seed, args.seed + (args.episodes or 256))
+    summary, rows = evaluate_campaigns(
+        model,
+        seeds,
+        mode=args.mode,
+        batch_size=args.batch_size,
+        workers=args.workers,
+        max_decisions=args.max_decisions,
+        max_battle_actions=args.max_battle_actions,
+    )
+    summary.update(checkpoint=args.checkpoint, seed=seeds[0],
+                   split=args.split if args.preregistration else None)
+    if payload is not None:
+        keys = ("abi", "feature_schema", "data_manifest", "training", "objective")
+        summary["checkpoint_metadata"] = {key: payload[key] for key in keys if key in payload}
+        summary["model_spec"] = payload["model"]["config"]
     if args.teacher_rows:
-        teacher = {}
-        for line in Path(args.teacher_rows).read_text().splitlines():
-            row = json.loads(line)
-            teacher[row["seed"]] = row
-        paired = [
-            (row, teacher[row["seed"]])
-            for row in finished
-            if row["seed"] in teacher
-        ]
-        model_only = sum(
-            row["result"] == "victory" and other["victory"] is False
-            for row, other in paired
-        )
-        teacher_only = sum(
-            row["result"] != "victory" and other["victory"] is True
-            for row, other in paired
-        )
-        both = sum(
-            row["result"] == "victory" and other["victory"] is True
-            for row, other in paired
-        )
-        neither = len(paired) - model_only - teacher_only - both
-        summary["paired"] = {
-            "campaigns": len(paired),
-            "model_only_wins": model_only,
-            "teacher_only_wins": teacher_only,
-            "both_win": both,
-            "neither_win": neither,
-            "teacher_wins": sum(other["victory"] for _, other in paired),
-        }
-    target = Path(args.out)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(summary, indent=1) + "\n")
+        with args.teacher_rows.open() as source:
+            summary["paired"] = paired_results(rows, (json.loads(line) for line in source if line.strip()))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(summary, indent=2) + "\n")
     if args.rows:
-        rows_path = Path(args.rows)
-        rows_path.parent.mkdir(parents=True, exist_ok=True)
-        with rows_path.open("w") as handle:
-            for row in finished:
-                handle.write(json.dumps(row) + "\n")
+        args.rows.parent.mkdir(parents=True, exist_ok=True)
+        args.rows.write_text("".join(json.dumps(row) + "\n" for row in rows))
     print(json.dumps(summary))
 
 

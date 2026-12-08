@@ -80,6 +80,12 @@ def _library(camp=False, squire=False, legend=False):
         symbol = getattr(lib, symbol_prefix + name)
         symbol.argtypes, symbol.restype = args, result
         setattr(lib, name, symbol)
+    if random_roster:
+        teacher = getattr(lib, "astrals_v7_legend_teacher_actions", None)
+        if teacher is not None:
+            teacher.argtypes = [ptr, count, ptr, ptr, ptr, ptr]
+            teacher.restype = C.c_int32
+            lib.teacher_actions = teacher
     scenario = legend or ("camp-arena" if camp else "simple-arena")
     width = 16 if full else 8
     version = 7 if random_roster else (6 if full else 1)
@@ -239,6 +245,23 @@ class Batch:
             self._actions[:] = _integers(actions, (self._n,), np.dtype(np.int32))
             self._call(self._lib.step, self._step_args)
             return self._transition
+
+    def teacher_actions(self, where, decisions, battle_actions):
+        """Score selected live Legend slots using counts before the next action."""
+        teacher = getattr(self._lib, "teacher_actions", None)
+        if teacher is None:
+            raise RuntimeError("teacher requires a rebuilt legend-full-random library")
+        selected = np.ascontiguousarray(where, dtype=np.bool_)
+        if selected.shape != (self._n,):
+            raise ValueError("where must have one entry per slot")
+        decisions = np.ascontiguousarray(_integers(decisions, (self._n,), np.dtype(np.uint32)))
+        battle_actions = np.ascontiguousarray(
+            _integers(battle_actions, (self._n,), np.dtype(np.uint32))
+        )
+        out = np.empty(self._n, dtype=np.int32)
+        with self._lock:
+            self._call(teacher, tuple(a.ctypes.data for a in (selected, decisions, battle_actions, out)))
+        return out
 
     def _close_handle(self):
         if self._handle:

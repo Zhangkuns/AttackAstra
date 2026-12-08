@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -157,13 +158,13 @@ class LoaderTests(unittest.TestCase):
         self.assertEqual(terminal.campaign_result_value, 1)
         self.assertTrue(rows[2].battle_known)
         self.assertEqual(rows[2].battle_result_value, 1)
-        # Truncation keeps the last observed state as a valid bootstrap state.
+        # The pre-action row is a placeholder when the successor was not recorded.
         truncated, _ = self.load(train_records=[make_episode_records(
             "train-t", result="truncated")])
         last = truncated.split_rows("train")[-1]
         self.assertTrue(last.decision.truncated)
         self.assertFalse(last.has_next)
-        self.assertTrue(last.next_valid)
+        self.assertFalse(last.next_valid)
         np.testing.assert_array_equal(last.next_obs, last.decision.obs)
         self.assertFalse(last.campaign_known)
         self.assertEqual(last.campaign_result_value, 0)
@@ -276,6 +277,32 @@ class LoaderTests(unittest.TestCase):
             sink.write(json.dumps(branch) + "\n")
         with self.assertRaisesRegex(ContractError, "branch split"):
             load_dataset([str(self.data.directory / "train.jsonl"), str(dev_path)])
+
+    def test_branch_preferences_keep_horizons_and_samples_separate(self):
+        from branch_supervision import branch_preferences, preference_step
+
+        records = make_episode_records("train-a", result="truncated")
+        for index, (action, outcome, horizon, sample) in enumerate([
+            (0, "loss", "battle", 0), (1, "win", "battle", 0),
+            (0, "loss", "battle", 0), (2, "truncated", "battle", 0),
+            (3, "win", "campaign", 0), (3, "win", "battle", 1),
+        ]):
+            records.append(dict(type="branch", branch_id=f"branch-{index}",
+                                root_episode_id="train-a", root_decision_index=2,
+                                split="train", action=action, outcome=outcome,
+                                horizon=horizon, paired_sample=sample, continuation="tactical"))
+        dataset, _ = self.load(train_records=[records])
+        roots = branch_preferences(dataset, "train")
+        self.assertEqual(len(roots), 1)
+        self.assertEqual(roots[0].pairs, ((1, 0),))
+        self.assertEqual(branch_preferences(dataset, "dev"), [])
+        logits = torch.zeros(1, 592, requires_grad=True)
+        from types import SimpleNamespace
+        loss = preference_step(lambda obs, legal: SimpleNamespace(logits=logits), roots, "cpu")
+        loss.backward()
+        self.assertGreater(logits.grad[0, 0].item(), 0)
+        self.assertLess(logits.grad[0, 1].item(), 0)
+        self.assertEqual(torch.count_nonzero(logits.grad).item(), 2)
 
     def test_manifest_digest_is_order_independent(self):
         dataset, pattern = self.load(
@@ -447,6 +474,23 @@ class CheckpointTests(unittest.TestCase):
         lines = [json.loads(line) for line in metrics.read_text().splitlines() if line]
         self.assertTrue(any(line.get("event") == "final" for line in lines))
         self.assertEqual(lines[-1]["manifest_digest"], dataset.digest)
+
+    def test_dev_rollout_selects_checkpoint_even_when_loss_is_worse(self):
+        seed = next(episode.campaign_seed for episode in load_dataset([self.pattern]).episodes.values()
+                    if episode.split == "dev")
+        registry = self.root / "preregistration.json"
+        registry.write_text(json.dumps({"splits": {"dev": {"entries": [{"campaign_seed": seed}]}}}))
+        rollout = [dict(wins=1, total_cleared=12, truncated=0),
+                   dict(wins=0, total_cleared=11, truncated=0)]
+        with patch("eval_legend_model.evaluate_campaigns", side_effect=[(metrics, []) for metrics in rollout]) as evaluate:
+            out = self.root / "rollout-selected.pt"
+            summary = self._train(out, 2, "--preregistration", str(registry), "--rollout-episodes", "1")
+        self.assertEqual(evaluate.call_count, 2)
+        self.assertTrue(all(call.args[1] == [seed] for call in evaluate.call_args_list))
+        payload = train_offline.load_checkpoint(out)
+        self.assertLess(payload["history"][1]["val_loss"], payload["history"][0]["val_loss"])
+        self.assertEqual(summary["best_epoch"], 1)
+        self.assertEqual(payload["metrics"]["dev_rollout"], rollout[0])
 
     def test_soft_objective_records_distillation_metadata(self):
         out = self.root / "soft.pt"

@@ -7,6 +7,9 @@ Command examples::
         --split train --val-split dev \
         --out .local/models/legend-offline-bc.pt --epochs 10 --objective bc
 
+    # Main-trajectory-only baseline. BC and soft use branch pairs by default.
+    ... --objective bc --branch-weight 0
+
     # Soft-label distillation from search candidates.
     ... --objective soft --temperature 1.0
 
@@ -27,6 +30,10 @@ The imitation loss is the mean over trainable decisions (more than one legal
 action) separately for battle and camp rows, then averaged equally. Auxiliary
 losses are reduced over valid labels only: campaign victory BCE ``0.5``,
 future-clear regression ``0.25`` and battle victory BCE ``0.25``.
+
+When preregistered development seeds are present, direct simulator rollouts
+select the BC or soft checkpoint. Offline validation is a diagnostic and final
+tiebreaker. Synthetic datasets can run solely with offline validation.
 
 The checkpoints are self-describing: model module/config, ABI ``v6``, feature
 schema and the SHA-256 data-manifest digest. The metrics JSONL file is written
@@ -72,6 +79,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from branch_supervision import branch_preferences, preference_step
 from offline_data import (
     ABI, ACTION_COUNT, CONTRACT, OBS_FIELDS, PHASES, PHASE_GROUP_IDS, PHASE_GROUPS,
     PHASE_IDS, ContractError, OfflineSplit, load_dataset, soft_row_mask, soft_targets,
@@ -580,9 +588,15 @@ def _clip(parameters, value: float) -> None:
     torch.nn.utils.clip_grad_norm_(list(parameters), float(value), error_if_nonfinite=True)
 
 
-def _run_bc_epoch(adapter: PolicyAdapter, optimizer, view, args, device) -> dict:
+def _run_bc_epoch(adapter: PolicyAdapter, optimizer, view, args, device, roots=()) -> dict:
     adapter.train()
     totals = _empty_totals()
+    rng = np.random.default_rng([args.seed, args.epoch])
+    root_order = rng.permutation(len(roots))
+    root_cursor = 0
+    branch_steps = 0
+    branch_loss = 0.0
+    seen_roots = set()
     for batch in view.iter_batches(batch_size=args.batch, seed=args.seed,
                                    epoch=args.epoch, shuffle=True,
                                    one_batch_per_campaign=args.one_batch_per_campaign,
@@ -593,12 +607,27 @@ def _run_bc_epoch(adapter: PolicyAdapter, optimizer, view, args, device) -> dict
                                    temperature=args.temperature)
         auxiliary = auxiliary_loss(outputs, batch)
         loss = imitation["loss"] + auxiliary["total"]
+        if roots:
+            count = min(16, len(roots))
+            if root_cursor == len(roots):
+                root_order = rng.permutation(len(roots))
+                root_cursor = 0
+            indices = root_order[root_cursor:root_cursor + count]
+            root_cursor += len(indices)
+            seen_roots.update(indices)
+            ranking = preference_step(adapter, [roots[index] for index in indices], device)
+            loss = loss + args.branch_weight * ranking
+            branch_steps += 1
+            branch_loss += float(ranking.detach())
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         _clip(adapter.parameters(), args.grad_clip)
         optimizer.step()
         _accumulate(totals, batch, imitation, auxiliary, loss)
-    return _finalize(totals)
+    metrics = _finalize(totals)
+    metrics.update(branch_roots_used=len(seen_roots),
+                   branch_rank_loss=branch_loss / branch_steps if branch_steps else None)
+    return metrics
 
 
 def _run_iql_epoch(actor: PolicyAdapter, q1: torch.nn.Module, q2: torch.nn.Module,
@@ -624,7 +653,9 @@ def _run_iql_epoch(actor: PolicyAdapter, q1: torch.nn.Module, q2: torch.nn.Modul
             next_v = value(batch.next_obs)
             targets = iql_targets(batch.reward, next_v, terminated=batch.terminated,
                                   next_valid=batch.next_valid, gamma=args.gamma)
-        q_loss = 0.5 * (F.mse_loss(q1_values, targets) + F.mse_loss(q2_values, targets))
+        target_valid = batch.terminated | batch.next_valid
+        q_error = 0.5 * ((q1_values - targets).square() + (q2_values - targets).square())
+        q_loss, _ = _masked_mean(q_error, target_valid)
         v_loss = expectile_loss(v_values, torch.min(q1_values, q2_values).detach(),
                                 args.expectile)
         with torch.no_grad():
@@ -771,6 +802,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", choices=("auto", "tiny", "entity_v2"), default="auto")
     parser.add_argument("--model-config", default=None,
                         help="JSON object or path with model keyword arguments")
+    parser.add_argument("--branch-weight", type=float, default=0.1,
+                        help="BC/soft ranking loss weight, use 0 for a main-trajectory baseline")
+    parser.add_argument("--rollout-episodes", type=int, default=None,
+                        help="preregistered dev seeds per epoch (default up to 64, 0 disables)")
+    parser.add_argument("--rollout-batch-size", type=int, default=64)
+    parser.add_argument("--rollout-workers", type=int, default=8)
+    parser.add_argument("--preregistration", type=Path, default=Path(__file__).resolve().parents[1]
+                        / "docs/offline-training/preregistration.json")
     parser.add_argument("--one-batch-per-campaign", action="store_true",
                         help="emit one sampled batch per campaign (branch balanced)")
     return parser
@@ -792,6 +831,10 @@ def _parse_model_config(raw: str | None) -> dict:
 def _validate_args(parser: argparse.ArgumentParser, args) -> None:
     if args.epochs < 1 or args.batch < 1 or args.threads < 1:
         parser.error("--epochs, --batch and --threads must be positive")
+    if (not np.isfinite(args.branch_weight) or args.branch_weight < 0
+            or (args.rollout_episodes is not None and args.rollout_episodes < 0)
+            or min(args.rollout_batch_size, args.rollout_workers) < 1):
+        parser.error("invalid branch weight or rollout budget")
     if args.lr <= 0 or args.weight_decay < 0 or args.grad_clip <= 0:
         parser.error("--lr and --grad-clip must be positive; --weight-decay non-negative")
     if args.temperature <= 0:
@@ -858,6 +901,39 @@ def _build_adapter(args, parser: argparse.ArgumentParser) -> tuple[PolicyAdapter
         raise
 
 
+def development_seeds(dataset, args, val_view):
+    """Use only preregistered development seeds present in the validation dataset."""
+    limit = args.rollout_episodes
+    if limit == 0 or (limit is None and (args.smoke or args.objective == "iql")):
+        return []
+    split = args.val_split
+    if val_view is None or split == args.split or not split.startswith("dev"):
+        if limit:
+            raise ContractError("rollout selection requires a held-out development split")
+        return []
+    registry = json.loads(args.preregistration.read_text())["splits"]
+    training = {episode.campaign_seed for episode in dataset.episodes.values()
+                if episode.split == args.split}
+    development = {episode.campaign_seed for episode in dataset.episodes.values()
+                   if episode.split == split}
+    seeds = [entry["campaign_seed"] for entry in registry.get(split, {}).get("entries", ())
+             if entry["campaign_seed"] in development]
+    if training.intersection(seeds):
+        raise ContractError("development rollout seeds overlap training campaigns")
+    if limit is not None and len(seeds) < limit:
+        raise ContractError(f"requested {limit} development rollouts, found {len(seeds)} registered seeds")
+    if not seeds and not args.smoke:
+        print("No preregistered development seeds match validation data, using offline loss",
+              file=sys.stderr)
+    return seeds[:limit if limit is not None else 64]
+
+
+def selection_key(rollout, loss):
+    if rollout is None:
+        return (-loss,)
+    return (rollout["wins"], rollout["total_cleared"], -rollout["truncated"], -loss)
+
+
 def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
     parser = parser or build_parser()
     torch.manual_seed(args.seed)
@@ -885,6 +961,9 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
         print(json.dumps({"warning": f"validation split {requested_val!r} has no rows; "
                                      "training without validation metrics"}),
               file=sys.stderr)
+    seeds = development_seeds(dataset, args, val_view)
+    roots = (branch_preferences(dataset, args.split)
+             if args.branch_weight and args.objective != "iql" else [])
     stats = dataset.stats()
     adapter, init_payload = _build_adapter(args, parser)
     adapter = adapter.to(device)
@@ -913,6 +992,7 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
     history: list[dict] = []
     best_epoch = 0
     best_loss = None
+    best_key = None
     best_actor_state = None
     best_critic_state = None
     metrics_file = metrics_path(args.out)
@@ -927,9 +1007,15 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
                                                critic_optimizer, train_view, args, device)
             else:
                 train_metrics = _run_bc_epoch(adapter, actor_optimizer, train_view, args,
-                                              device)
+                                              device, roots)
             val_metrics = (_evaluate(adapter, val_view, args, device)
                            if val_view is not None else None)
+            rollout = None
+            if seeds:
+                from eval_legend_model import evaluate_campaigns
+                rollout, _ = evaluate_campaigns(adapter, seeds, device=device,
+                                                batch_size=args.rollout_batch_size,
+                                                workers=args.rollout_workers)
             record = {
                 "event": "epoch",
                 "epoch": epoch,
@@ -955,6 +1041,9 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
                 "return_scale": RETURN_SCALE,
                 "seconds": time.time() - started,
                 "rows": train_metrics["rows"],
+                "branch_roots_used": train_metrics.get("branch_roots_used", 0),
+                "branch_rank_loss": train_metrics.get("branch_rank_loss"),
+                "dev_rollout": rollout,
             }
             history.append(record)
             sink.write(json.dumps(_jsonable(record)) + "\n")
@@ -962,7 +1051,9 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
             print(json.dumps(_jsonable(record)), flush=True)
 
             selection = record["val_loss"] if record["val_loss"] is not None else record["train_loss"]
-            if best_loss is None or selection <= best_loss:
+            key = selection_key(rollout, selection)
+            if best_key is None or key >= best_key:
+                best_key = key
                 best_loss = selection
                 best_epoch = epoch
                 best_actor_state = {name: tensor.detach().cpu().clone()
@@ -1008,6 +1099,14 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
             "teacher": "softmax over compared search candidates",
         },
         "auxiliary_weights": dict(AUX_WEIGHTS),
+        "branch_preferences": {"weight": args.branch_weight if args.objective != "iql" else 0,
+                               "eligible_roots": len(roots),
+                               "pairs": sum(len(root.pairs) for root in roots)},
+        "checkpoint_selection": {
+            "criterion": ("wins, total clears, fewer truncations, offline loss" if seeds
+                          else "offline loss"),
+            "dev_seeds": seeds,
+        },
         "reward": {
             "mode": args.reward_mode,
             "gamma": args.gamma,
@@ -1023,8 +1122,8 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
             "gamma": args.gamma,
             "return_scale": RETURN_SCALE,
             "q_target": "r + gamma * V(s') * I(not terminated) * I(next_valid)",
-            "bootstrap": "real terminations zero the bootstrap; truncations use the "
-                         "retained last observed state when valid",
+            "bootstrap": "terminals have zero bootstrap; missing nonterminal successors are "
+                         "excluded from the Q target loss",
             "value_head": "ScalarValue over ABI v6 observation",
             "init_checkpoint": str(args.init),
         } if args.objective == "iql" else None),
@@ -1067,6 +1166,7 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
         "epochs": len(history),
         "best_epoch": best_epoch,
         "best_selection_loss": best_loss,
+        "best_dev_rollout": best_record["dev_rollout"],
         "abi": ABI,
         "manifest_digest": dataset.digest,
         "data_stats": stats,

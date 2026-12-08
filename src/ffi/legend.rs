@@ -195,6 +195,41 @@ unsafe fn create(
     .unwrap_or(ptr::null_mut())
 }
 
+/// Query the frozen teacher on selected live slots without advancing them.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v7_legend_teacher_actions(
+    handle: *const LegendHandle,
+    count: usize,
+    selected: *const u8,
+    decisions: *const u32,
+    battle_actions: *const u32,
+    out: *mut i32,
+) -> i32 {
+    guarded(|| {
+        let Some(handle) = (unsafe { handle.as_ref() }) else {
+            return -1;
+        };
+        if count != handle.len()
+            || handle.obs_width != LEGEND_FULL_OBS
+            || selected.is_null()
+            || decisions.is_null()
+            || battle_actions.is_null()
+            || out.is_null()
+        {
+            return -1;
+        }
+        unsafe {
+            handle.batch.teacher_actions(
+                slice::from_raw_parts(selected, count),
+                slice::from_raw_parts(decisions, count),
+                slice::from_raw_parts(battle_actions, count),
+                slice::from_raw_parts_mut(out, count),
+            );
+        }
+        0
+    })
+}
+
 ffi_handle_ops!(
     LegendHandle,
     astrals_v1_legend_destroy,

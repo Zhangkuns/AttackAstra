@@ -693,6 +693,41 @@ impl LegendBatch {
     pub fn environments(&self) -> &[LegendCampaign] {
         &self.envs
     }
+    pub(crate) fn teacher_actions(
+        &self,
+        selected: &[u8],
+        decisions: &[u32],
+        battle_actions: &[u32],
+        out: &mut [i32],
+    ) {
+        use super::teacher::{self, BattleTeacher};
+        let run = |(slot, action): (usize, &mut i32)| {
+            *action = -1;
+            if selected[slot] == 0 {
+                return;
+            }
+            let campaign = &self.envs[slot];
+            let teacher = if battle_actions[slot] as usize >= teacher::FALLBACK_BATTLE_ACTIONS {
+                BattleTeacher::Tactical
+            } else {
+                BattleTeacher::Deep(super::deep_search::SearchConfig::DEEP)
+            };
+            if let Some(decision) = teacher::legend_teacher_decision(
+                campaign,
+                teacher,
+                teacher::mix_seed(campaign.seed, teacher::SEARCH_SEED_SALT),
+                decisions[slot] as usize,
+            ) {
+                *action = i32::from(decision.action);
+            }
+        };
+        if let Some(pool) = &self.pool {
+            pool.install(|| out.par_iter_mut().enumerate().for_each(run));
+        } else {
+            out.iter_mut().enumerate().for_each(run);
+        }
+    }
+
     pub fn reset_selected(&mut self, seeds: &[Option<u64>]) -> Result<(), LengthError> {
         self.check_len(seeds.len())?;
         let run = |(e, s): (&mut LegendCampaign, &Option<u64>)| {

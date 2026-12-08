@@ -38,10 +38,9 @@ Batch fields (``Batch``)::
     cand_mask      bool    [B, C]
     cand_count     int64   [B]
 
-``next_obs`` for the last row of a real termination is the retained final
-observation but ``next_valid`` is false; the last row of a truncation reuses its
-own retained observation and ``next_valid`` is true, so IQL can bootstrap from
-the last *observed* state (see the handoff, P3.2).
+The v1 contract stores observations before actions. On the last row there is
+no recorded successor, so ``next_valid`` is false and ``next_obs`` is a storage
+placeholder. An incomplete transition can still provide imitation supervision.
 """
 
 from __future__ import annotations
@@ -646,9 +645,6 @@ def _build_rows(episode: Episode) -> list[Row]:
             successor = decisions[position + 1]
             next_obs, next_legal = successor.obs, successor.legal
             has_next, next_valid = True, True
-        elif decision.truncated:
-            next_obs, next_legal = decision.obs, decision.legal
-            has_next, next_valid = False, True
         else:
             next_obs, next_legal = decision.obs, ()
             has_next, next_valid = False, False
