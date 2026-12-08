@@ -11,6 +11,7 @@ use super::{
     LEGEND_CAST_SCROLL, LEGEND_CAST_SUMMON, LegendBattle, LegendCampaign, LegendParty, LegendPhase,
 };
 use crate::{Outcome, TILE_COUNT};
+use std::rc::Rc;
 
 /// Search profile from the offline-training handoff. Widths and probes are
 /// starting points and are recorded with every decision that uses them.
@@ -121,7 +122,7 @@ pub struct SearchResult {
 #[derive(Clone)]
 struct Position {
     battle: LegendBattle,
-    party: LegendParty,
+    party: Rc<LegendParty>,
 }
 
 impl Position {
@@ -139,7 +140,7 @@ impl Position {
 
     fn step(&mut self, action: u16) -> bool {
         if action >= LEGEND_CAST_SUMMON {
-            self.party
+            Rc::make_mut(&mut self.party)
                 .cast_battle_summon(&mut self.battle, action)
                 .is_ok()
         } else if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
@@ -155,7 +156,7 @@ impl Position {
             if !self.battle.can_cast_scroll(spell) {
                 return false;
             }
-            self.party
+            Rc::make_mut(&mut self.party)
                 .cast_battle_scroll(&mut self.battle, usize::from(slot));
             true
         } else {
@@ -207,92 +208,129 @@ impl Position {
         score - 4 * self.battle.turn() as i32
     }
 
-    fn nearest_enemy_distance(&self, tile: u8) -> u8 {
+    /// Representative actions for one beam node, written into `actions` with zero heap allocations.
+    /// Basic-action destinations are compressed to the closest approaches plus one retreat tile
+    /// per hero; scrolls and summon slots are kept separately so long-horizon resources are not
+    /// pruned by a shallow positional score alone.
+    fn proposed_actions_into(&self, max_round_actions: usize, actions: &mut Vec<u16>) {
+        actions.clear();
         let board = self.battle.board();
-        self.battle
-            .units()
-            .iter()
-            .skip(3)
-            .filter(|unit| unit.health() != 0)
-            .map(|unit| board.distance[usize::from(tile)][usize::from(unit.tile())])
-            .min()
-            .unwrap_or(u8::MAX)
-    }
-
-    /// Representative actions for one beam node. Basic-action destinations are
-    /// compressed to the closest approaches plus one retreat tile per hero;
-    /// scrolls and summon slots are kept separately so long-horizon resources
-    /// are not pruned by a shallow positional score alone.
-    fn proposed_actions(&self, root: bool, max_round_actions: usize) -> Vec<u16> {
-        if root {
-            return self.legal_actions();
+        let units = self.battle.units();
+        let mut enemy_tiles = [0u8; 32];
+        let mut enemy_len = 0usize;
+        for unit in units.iter().skip(3) {
+            if unit.health() != 0 {
+                enemy_tiles[enemy_len] = unit.tile();
+                enemy_len += 1;
+            }
         }
-        let basic = self.battle.legal_actions();
-        let mut actions = Vec::with_capacity(24);
-        for actor in 0..3 {
-            let mut destinations = Vec::new();
-            for action in basic.iter() {
-                if action != 0 && usize::from(action - 1) / TILE_COUNT == actor {
-                    destinations.push(((action - 1) % TILE_COUNT as u16) as u8);
+        let nearest_enemy = |tile: u8| -> u8 {
+            let row = &board.distance[usize::from(tile)];
+            let mut best = u8::MAX;
+            for &et in &enemy_tiles[..enemy_len] {
+                let d = row[usize::from(et)];
+                if d < best {
+                    best = d;
                 }
             }
-            if destinations.is_empty() {
+            best
+        };
+
+        let basic = self.battle.legal_actions();
+        let mut ranked_by_actor: [[(u8, u8, u8); TILE_COUNT]; 3] = [[(0, 0, 0); TILE_COUNT]; 3];
+        let mut ranked_len = [0usize; 3];
+        let hero_tiles = [
+            usize::from(units[0].tile()),
+            usize::from(units[1].tile()),
+            usize::from(units[2].tile()),
+        ];
+        for action in basic.iter() {
+            if action != 0 {
+                let off = usize::from(action - 1);
+                let actor = off / TILE_COUNT;
+                if actor < 3 {
+                    let tile = (off % TILE_COUNT) as u8;
+                    let idx = ranked_len[actor];
+                    ranked_by_actor[actor][idx] = (
+                        nearest_enemy(tile),
+                        board.distance[hero_tiles[actor]][usize::from(tile)],
+                        tile,
+                    );
+                    ranked_len[actor] = idx + 1;
+                }
+            }
+        }
+        for actor in 0..3 {
+            let len = ranked_len[actor];
+            if len == 0 {
                 continue;
             }
-            let current = self.battle.units()[actor].tile();
-            let mut ranked = destinations
-                .iter()
-                .map(|&tile| {
-                    (
-                        self.nearest_enemy_distance(tile),
-                        self.battle.board().distance[usize::from(current)][usize::from(tile)],
-                        tile,
-                    )
-                })
-                .collect::<Vec<_>>();
+            let ranked = &mut ranked_by_actor[actor][..len];
             ranked.sort_unstable();
-            let mut kept = Vec::new();
-            // Closest three distinct distances and the farthest retreat tile.
+            let mut kept = [0u8; 4];
+            let mut kept_len = 0usize;
             let mut last = None;
-            for &(distance, _, tile) in &ranked {
-                if last != Some(distance) && kept.len() < 3 {
-                    kept.push(tile);
+            for &(distance, _, tile) in ranked.iter() {
+                if last != Some(distance) && kept_len < 3 {
+                    kept[kept_len] = tile;
+                    kept_len += 1;
                     last = Some(distance);
                 }
             }
-            if let Some(&(_, _, tile)) = ranked.last()
-                && !kept.contains(&tile)
-            {
-                kept.push(tile);
+            let retreat = ranked[len - 1].2;
+            if !kept[..kept_len].contains(&retreat) {
+                kept[kept_len] = retreat;
+                kept_len += 1;
             }
-            actions.extend(
-                kept.into_iter()
-                    .map(|tile| 1 + actor as u16 * TILE_COUNT as u16 + u16::from(tile)),
-            );
+            let base = 1 + actor as u16 * TILE_COUNT as u16;
+            for &tile in &kept[..kept_len] {
+                actions.push(base + u16::from(tile));
+            }
         }
         for (slot, spell) in self.party.scrolls().iter().enumerate() {
             if spell.is_some_and(|id| self.battle.can_cast_scroll(id)) {
                 actions.push(LEGEND_CAST_SCROLL + slot as u16);
             }
         }
-        // At most two summon destinations per equipped slot, nearest first.
-        let mut summon_by_slot: [Vec<(u8, u16)>; 12] = std::array::from_fn(|_| Vec::new());
+        // At most two summon destinations per equipped slot, nearest first (exact top-2 without heap alloc).
+        let mut best2: [[(u8, u16); 2]; 12] = [[(u8::MAX, u16::MAX); 2]; 12];
+        let mut best_len: [u8; 12] = [0; 12];
         for action in self.battle.summon_actions(basic) {
             let offset = usize::from(action - LEGEND_CAST_SUMMON);
             let (slot, tile) = (offset / TILE_COUNT, (offset % TILE_COUNT) as u8);
-            if slot < summon_by_slot.len() {
-                summon_by_slot[slot].push((self.nearest_enemy_distance(tile), action));
+            if slot < 12 {
+                let item = (nearest_enemy(tile), action);
+                let len = best_len[slot];
+                if len == 0 {
+                    best2[slot][0] = item;
+                    best_len[slot] = 1;
+                } else if len == 1 {
+                    if item < best2[slot][0] {
+                        best2[slot][1] = best2[slot][0];
+                        best2[slot][0] = item;
+                    } else {
+                        best2[slot][1] = item;
+                    }
+                    best_len[slot] = 2;
+                } else if item < best2[slot][1] {
+                    if item < best2[slot][0] {
+                        best2[slot][1] = best2[slot][0];
+                        best2[slot][0] = item;
+                    } else {
+                        best2[slot][1] = item;
+                    }
+                }
             }
         }
-        for list in &mut summon_by_slot {
-            list.sort_unstable();
-            actions.extend(list.iter().take(2).map(|&(_, action)| action));
+        for slot in 0..12 {
+            for k in 0..usize::from(best_len[slot]) {
+                actions.push(best2[slot][k].1);
+            }
         }
         actions.push(0);
         actions.sort_unstable();
         actions.dedup();
         if actions.len() > max_round_actions * 6 {
-            // Keep end turn plus the first representative actions.
             let end = actions.iter().position(|&a| a == 0);
             if let Some(end) = end {
                 actions.remove(end);
@@ -300,7 +338,6 @@ impl Position {
                 actions.push(0);
             }
         }
-        actions
     }
 }
 
@@ -311,7 +348,7 @@ fn mix(a: u64, b: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct RootStats {
     score_sum: i64,
     samples: u16,
@@ -324,18 +361,12 @@ struct RootStats {
 /// Bounded utility for one sampled leaf. Terminal outcomes dominate, but a
 /// single lucky terminal sample does not overwhelm eight independent samples;
 /// the positional term stays in a narrow band and is averaged over samples.
+#[inline]
 fn leaf_value(position: &Position) -> i32 {
     match position.outcome() {
         Outcome::Victory => 1_000,
         Outcome::Defeat => -1_000,
         Outcome::Ongoing => (position.score() / 10).clamp(-200, 200),
-    }
-}
-
-fn record_sample(best: &mut std::collections::BTreeMap<u16, i32>, action: u16, value: i32) {
-    let slot = best.entry(action).or_insert(value);
-    if value > *slot {
-        *slot = value;
     }
 }
 
@@ -350,16 +381,21 @@ pub fn legend_deep_search(
     }
     let root = Position {
         battle: campaign.battle().clone(),
-        party: campaign.party().cloned()?,
+        party: Rc::new(campaign.party().cloned()?),
     };
     let legal = root.legal_actions();
-    let mut stats: std::collections::BTreeMap<u16, RootStats> = legal
-        .iter()
-        .map(|&action| (action, RootStats::default()))
-        .collect();
+    let num_root = legal.len();
+    let mut stats = vec![RootStats::default(); num_root];
+    let mut sample_best = vec![i32::MIN; num_root];
     let mut expansions = 0usize;
     let mut truncated = false;
     let mut deepest = 0u8;
+
+    let mut children: Vec<(i32, Node)> = Vec::with_capacity(num_root);
+    let mut root_boundary: Vec<(i32, Node)> = Vec::with_capacity(8);
+    let mut round_boundary: Vec<(i32, Node)> = Vec::with_capacity(config.beam_width * 4);
+    let mut next: Vec<(i32, Node)> = Vec::with_capacity(config.beam_width * 16);
+    let mut proposed: Vec<u16> = Vec::with_capacity(72);
 
     for sample in 0..config.samples {
         let chance = mix(seed, sample as u64);
@@ -367,10 +403,11 @@ pub fn legend_deep_search(
         root_world
             .battle
             .resample_tactical_rng(chance ^ 0x5bf0_3635_1a2f_9e11);
-        let mut sample_best = std::collections::BTreeMap::new();
-        let mut children = Vec::with_capacity(legal.len());
-        let mut root_boundary = Vec::new();
-        for &action in &legal {
+        sample_best.fill(i32::MIN);
+        children.clear();
+        root_boundary.clear();
+
+        for (ridx, &action) in legal.iter().enumerate() {
             if expansions >= config.max_steps {
                 truncated = true;
                 break;
@@ -381,20 +418,21 @@ pub fn legend_deep_search(
             }
             expansions += 1;
             let value = leaf_value(&child);
-            record_sample(&mut sample_best, action, value);
-            stats.get_mut(&action).expect("root action").expansions += 1;
+            if value > sample_best[ridx] {
+                sample_best[ridx] = value;
+            }
+            stats[ridx].expansions += 1;
             if child.outcome() != Outcome::Ongoing {
                 continue;
             }
             if action == 0 {
-                let entry = stats.get_mut(&action).expect("root action");
-                entry.boundaries = entry.boundaries.max(1);
+                stats[ridx].boundaries = stats[ridx].boundaries.max(1);
                 deepest = deepest.max(1);
                 root_boundary.push((
                     value,
                     Node {
                         position: child,
-                        root_action: 0,
+                        root_idx: ridx as u16,
                     },
                 ));
                 continue;
@@ -403,34 +441,33 @@ pub fn legend_deep_search(
                 value,
                 Node {
                     position: child,
-                    root_action: action,
+                    root_idx: ridx as u16,
                 },
             ));
         }
         children.sort_unstable_by_key(|&(value, _)| std::cmp::Reverse(value));
-        let mut beam = children
-            .into_iter()
+        let mut beam: Vec<Node> = children
+            .drain(..)
             .take(config.root_width())
             .map(|(_, node)| node)
-            .collect::<Vec<_>>();
+            .collect();
 
         for boundary in 1..=config.boundaries {
             if truncated {
                 break;
             }
-            let mut round_boundary = if boundary == 1 {
-                std::mem::take(&mut root_boundary)
-            } else {
-                Vec::new()
-            };
+            round_boundary.clear();
+            if boundary == 1 {
+                round_boundary.append(&mut root_boundary);
+            }
             let mut layer = beam;
             for _ in 0..config.max_round_actions {
-                let mut next = Vec::new();
+                next.clear();
                 for node in &layer {
-                    for action in node
-                        .position
-                        .proposed_actions(false, config.max_round_actions)
-                    {
+                    node.position
+                        .proposed_actions_into(config.max_round_actions, &mut proposed);
+                    let ridx = usize::from(node.root_idx);
+                    for &action in &proposed {
                         if expansions >= config.max_steps {
                             truncated = true;
                             break;
@@ -442,18 +479,18 @@ pub fn legend_deep_search(
                         }
                         expansions += 1;
                         let value = leaf_value(&child);
-                        record_sample(&mut sample_best, node.root_action, value);
-                        let entry = stats
-                            .get_mut(&node.root_action)
-                            .expect("root action present");
+                        if value > sample_best[ridx] {
+                            sample_best[ridx] = value;
+                        }
+                        let entry = &mut stats[ridx];
                         entry.expansions += 1;
-                        let next_node = Node {
-                            position: child,
-                            root_action: node.root_action,
-                        };
-                        if next_node.position.outcome() != Outcome::Ongoing {
+                        if child.outcome() != Outcome::Ongoing {
                             continue;
                         }
+                        let next_node = Node {
+                            position: child,
+                            root_idx: node.root_idx,
+                        };
                         if is_end {
                             deepest = deepest.max(boundary);
                             entry.boundaries = entry.boundaries.max(boundary);
@@ -467,29 +504,28 @@ pub fn legend_deep_search(
                     break;
                 }
                 next.sort_unstable_by_key(|&(value, _)| std::cmp::Reverse(value));
-                layer = next
-                    .into_iter()
-                    .take(config.beam_width)
-                    .map(|(_, node)| node)
-                    .collect();
+                layer.clear();
+                layer.extend(next.drain(..).take(config.beam_width).map(|(_, node)| node));
             }
             if boundary == config.boundaries || truncated || round_boundary.is_empty() {
                 break;
             }
             round_boundary.sort_unstable_by_key(|&(value, _)| std::cmp::Reverse(value));
             beam = round_boundary
-                .into_iter()
+                .drain(..)
                 .take(config.beam_width)
                 .map(|(_, node)| node)
                 .collect();
         }
 
-        for (action, value) in sample_best {
-            let entry = stats.get_mut(&action).expect("root action");
-            entry.score_sum += i64::from(value);
-            entry.samples += 1;
-            entry.wins += u16::from(value >= 1_000);
-            entry.losses += u16::from(value <= -1_000);
+        for (ridx, &value) in sample_best.iter().enumerate() {
+            if value != i32::MIN {
+                let entry = &mut stats[ridx];
+                entry.score_sum += i64::from(value);
+                entry.samples += 1;
+                entry.wins += u16::from(value >= 1_000);
+                entry.losses += u16::from(value <= -1_000);
+            }
         }
         if truncated {
             break;
@@ -499,8 +535,9 @@ pub fn legend_deep_search(
     if expansions == 0 {
         return None;
     }
-    let mut candidates = stats
+    let mut candidates = legal
         .into_iter()
+        .zip(stats)
         .map(|(action, entry)| CandidateScore {
             action,
             score: if entry.samples == 0 {
@@ -528,7 +565,7 @@ pub fn legend_deep_search(
 #[derive(Clone)]
 struct Node {
     position: Position,
-    root_action: u16,
+    root_idx: u16,
 }
 
 #[cfg(test)]

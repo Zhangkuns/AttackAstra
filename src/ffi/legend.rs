@@ -267,6 +267,106 @@ unsafe extern "C" fn astrals_v7_legend_paired_battle_rollouts(
     })
 }
 
+/// Compare many pairs of legal actions in parallel across Rayon workers.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v7_legend_paired_battle_rollouts_batch(
+    handle: *const LegendHandle,
+    count: usize,
+    n_pairs: usize,
+    slots: *const u32,
+    first: *const u16,
+    second: *const u16,
+    sample_seeds: *const u64,
+    max_steps: *const u32,
+    out: *mut i32,
+) -> i32 {
+    guarded(|| {
+        let Some(handle) = (unsafe { handle.as_ref() }) else {
+            return -1;
+        };
+        if count != handle.len() || handle.obs_width != LEGEND_FULL_OBS {
+            return -1;
+        }
+        if n_pairs == 0 {
+            return 0;
+        }
+        if slots.is_null()
+            || first.is_null()
+            || second.is_null()
+            || sample_seeds.is_null()
+            || max_steps.is_null()
+            || out.is_null()
+        {
+            return -1;
+        }
+        let ok = unsafe {
+            handle.batch.paired_battle_rollouts_batch(
+                slice::from_raw_parts(slots, n_pairs),
+                slice::from_raw_parts(first, n_pairs),
+                slice::from_raw_parts(second, n_pairs),
+                slice::from_raw_parts(sample_seeds, n_pairs),
+                slice::from_raw_parts(max_steps, n_pairs),
+                slice::from_raw_parts_mut(out, n_pairs * 4),
+            )
+        };
+        if ok { 0 } else { -1 }
+    })
+}
+
+/// Advance all selected in-battle slots through their current battle with the frozen teacher.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v7_legend_advance_teacher_battles(
+    handle: *mut LegendHandle,
+    count: usize,
+    selected: *const u8,
+    decisions: *mut u32,
+    battle_actions: *mut u32,
+    max_decisions: u32,
+    max_battle_actions: u32,
+    obs_out: *mut i16,
+    legal_packed_out: *mut u8,
+    actions_out: *mut i16,
+    steps_out: *mut u32,
+    results_out: *mut i8,
+) -> i32 {
+    guarded(|| {
+        let Some(handle) = (unsafe { handle.as_mut() }) else {
+            return -1;
+        };
+        let cap = max_battle_actions as usize;
+        let packed_w = LEGEND_FULL_ACTIONS.div_ceil(8);
+        if count != handle.len()
+            || handle.obs_width != LEGEND_FULL_OBS
+            || cap == 0
+            || selected.is_null()
+            || decisions.is_null()
+            || battle_actions.is_null()
+            || obs_out.is_null()
+            || legal_packed_out.is_null()
+            || actions_out.is_null()
+            || steps_out.is_null()
+            || results_out.is_null()
+        {
+            return -1;
+        }
+        let ok = unsafe {
+            handle.batch.advance_teacher_battles(
+                slice::from_raw_parts(selected, count),
+                slice::from_raw_parts_mut(decisions, count),
+                slice::from_raw_parts_mut(battle_actions, count),
+                max_decisions,
+                max_battle_actions,
+                slice::from_raw_parts_mut(obs_out, count * cap * LEGEND_FULL_OBS),
+                slice::from_raw_parts_mut(legal_packed_out, count * cap * packed_w),
+                slice::from_raw_parts_mut(actions_out, count * cap),
+                slice::from_raw_parts_mut(steps_out, count),
+                slice::from_raw_parts_mut(results_out, count * RESULT),
+            )
+        };
+        if ok { 0 } else { -1 }
+    })
+}
+
 /// Total accumulated teacher search expansions for this batch.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn astrals_v7_legend_teacher_expansions(handle: *const LegendHandle) -> u64 {

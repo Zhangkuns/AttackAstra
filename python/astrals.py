@@ -97,6 +97,19 @@ def _library(camp=False, squire=False, legend=False):
                                C.c_uint64, C.c_uint32, ptr]
             paired.restype = C.c_int32
             lib.paired_battle_rollouts = paired
+        paired_batch = getattr(lib, "astrals_v7_legend_paired_battle_rollouts_batch", None)
+        if paired_batch is not None:
+            paired_batch.argtypes = [ptr, count, count, ptr, ptr, ptr, ptr, ptr, ptr]
+            paired_batch.restype = C.c_int32
+            lib.paired_battle_rollouts_batch = paired_batch
+        adv_battles = getattr(lib, "astrals_v7_legend_advance_teacher_battles", None)
+        if adv_battles is not None:
+            adv_battles.argtypes = [
+                ptr, count, ptr, ptr, ptr, C.c_uint32, C.c_uint32,
+                ptr, ptr, ptr, ptr, ptr,
+            ]
+            adv_battles.restype = C.c_int32
+            lib.advance_teacher_battles = adv_battles
     scenario = legend or ("camp-arena" if camp else "simple-arena")
     width = 16 if full else 8
     version = 7 if random_roster else (6 if full else 1)
@@ -287,6 +300,83 @@ class Batch:
         with self._lock:
             self._call(paired, (slot, first, second, sample_seed, max_steps, out.ctypes.data))
         return out
+
+    def paired_battle_rollouts_batch(self, slots, first, second, sample_seeds, max_steps):
+        """Run many paired battle rollouts in parallel; returns [K, 2, 2] int32."""
+        fn = getattr(self._lib, "paired_battle_rollouts_batch", None)
+        if fn is None:
+            out = np.empty((len(slots), 2, 2), dtype=np.int32)
+            for i in range(len(slots)):
+                out[i] = self.paired_battle_rollouts(
+                    int(slots[i]), int(first[i]), int(second[i]),
+                    int(sample_seeds[i]), int(max_steps[i]),
+                )
+            return out
+        k = len(slots)
+        if k == 0:
+            return np.empty((0, 2, 2), dtype=np.int32)
+        slots_a = np.ascontiguousarray(slots, dtype=np.uint32)
+        first_a = np.ascontiguousarray(first, dtype=np.uint16)
+        second_a = np.ascontiguousarray(second, dtype=np.uint16)
+        seeds_a = np.ascontiguousarray(sample_seeds, dtype=np.uint64)
+        steps_a = np.ascontiguousarray(max_steps, dtype=np.uint32)
+        out = np.empty((k, 2, 2), dtype=np.int32)
+        with self._lock:
+            self._call(
+                fn,
+                (
+                    k,
+                    slots_a.ctypes.data,
+                    first_a.ctypes.data,
+                    second_a.ctypes.data,
+                    seeds_a.ctypes.data,
+                    steps_a.ctypes.data,
+                    out.ctypes.data,
+                ),
+            )
+        return out
+
+    def advance_teacher_battles(
+        self,
+        where,
+        decisions,
+        battle_actions,
+        max_decisions,
+        max_battle_actions,
+        obs_buf,
+        legal_packed_buf,
+        actions_buf,
+        steps_buf,
+        results_buf,
+    ):
+        """Advance selected in-battle slots through their current battle with the frozen teacher."""
+        fn = getattr(self._lib, "advance_teacher_battles", None)
+        if fn is None:
+            raise RuntimeError("advance_teacher_battles requires a rebuilt Legend library")
+        selected = np.ascontiguousarray(where, dtype=np.bool_)
+        if selected.shape != (self._n,):
+            raise ValueError("where must have one entry per slot")
+        if (decisions.dtype != np.uint32 or not decisions.flags.c_contiguous
+                or battle_actions.dtype != np.uint32 or not battle_actions.flags.c_contiguous):
+            raise ValueError("decisions and battle_actions must be contiguous uint32 arrays")
+        with self._lock:
+            self._call(
+                fn,
+                (
+                    selected.ctypes.data,
+                    decisions.ctypes.data,
+                    battle_actions.ctypes.data,
+                    int(max_decisions),
+                    int(max_battle_actions),
+                    obs_buf.ctypes.data,
+                    legal_packed_buf.ctypes.data,
+                    actions_buf.ctypes.data,
+                    steps_buf.ctypes.data,
+                    results_buf.ctypes.data,
+                ),
+            )
+            self._call(self._lib.observe, self._observe_args)
+            return self._observation
 
     def teacher_expansions(self):
         """Cumulative search expansions spent by teacher decisions on this batch."""

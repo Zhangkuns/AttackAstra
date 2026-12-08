@@ -808,6 +808,192 @@ impl LegendBatch {
         Some([rollout(actions[0])?, rollout(actions[1])?])
     }
 
+    /// Run many paired battle rollouts in parallel across Rayon workers.
+    pub(crate) fn paired_battle_rollouts_batch(
+        &self,
+        slots: &[u32],
+        first: &[u16],
+        second: &[u16],
+        sample_seeds: &[u64],
+        max_steps: &[u32],
+        out: &mut [i32],
+    ) -> bool {
+        let n = slots.len();
+        if first.len() != n
+            || second.len() != n
+            || sample_seeds.len() != n
+            || max_steps.len() != n
+            || out.len() != n * 4
+        {
+            return false;
+        }
+        let ok = std::sync::atomic::AtomicBool::new(true);
+        let run = |(i, dst): (usize, &mut [i32])| {
+            let Some([(r0, s0), (r1, s1)]) = self.paired_battle_rollouts(
+                slots[i] as usize,
+                [first[i], second[i]],
+                sample_seeds[i],
+                max_steps[i],
+            ) else {
+                ok.store(false, std::sync::atomic::Ordering::Relaxed);
+                return;
+            };
+            dst.copy_from_slice(&[i32::from(r0), s0 as i32, i32::from(r1), s1 as i32]);
+        };
+        if let Some(pool) = &self.pool {
+            pool.install(|| out.par_chunks_exact_mut(4).enumerate().for_each(run));
+        } else {
+            out.chunks_exact_mut(4).enumerate().for_each(run);
+        }
+        ok.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Advance every selected in-battle slot through its entire current battle using the
+    /// frozen battle teacher, recording per-step obs, bit-packed legal masks, and actions.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn advance_teacher_battles(
+        &mut self,
+        selected: &[u8],
+        decisions: &mut [u32],
+        battle_actions: &mut [u32],
+        max_decisions: u32,
+        max_battle_actions: u32,
+        obs_out: &mut [i16],
+        legal_packed_out: &mut [u8],
+        actions_out: &mut [i16],
+        steps_out: &mut [u32],
+        results_out: &mut [i8],
+    ) -> bool {
+        use super::teacher::{self, BattleTeacher};
+        let n = self.envs.len();
+        let cap = max_battle_actions as usize;
+        let packed_w = LEGEND_FULL_ACTIONS.div_ceil(8);
+        if selected.len() != n
+            || decisions.len() != n
+            || battle_actions.len() != n
+            || cap == 0
+            || obs_out.len() != n * cap * LEGEND_FULL_OBS
+            || legal_packed_out.len() != n * cap * packed_w
+            || actions_out.len() != n * cap
+            || steps_out.len() != n
+            || results_out.len() != n * 4
+        {
+            return false;
+        }
+        let (deep, fallback, one_step) = teacher_plan();
+        let expansions_acc = &self.search_expansions;
+        let ok = std::sync::atomic::AtomicBool::new(true);
+
+        let run = |((((env, &sel), dec), ba), (((obs_slot, leg_slot), act_slot), (steps_slot, res_slot))): (
+            (((&mut LegendCampaign, &u8), &mut u32), &mut u32),
+            (((&mut [i16], &mut [u8]), &mut [i16]), (&mut u32, &mut [i8])),
+        )| {
+            *steps_slot = 0;
+            res_slot.copy_from_slice(&[0, 0, 0, 1]); // SKIPPED
+            if sel == 0 || env.phase() != LegendPhase::Battle {
+                return;
+            }
+            let search_seed = teacher::mix_seed(env.seed, teacher::SEARCH_SEED_SALT);
+            let mut mask_tmp = [0u8; LEGEND_FULL_ACTIONS];
+            let mut local_exp: u64 = 0;
+            let mut k = 0usize;
+            while env.phase() == LegendPhase::Battle
+                && *dec < max_decisions
+                && *ba < max_battle_actions
+                && k < cap
+                && (k == 0 || local_exp < 256_000)
+            {
+                let obs_row = &mut obs_slot[k * LEGEND_FULL_OBS..(k + 1) * LEGEND_FULL_OBS];
+                env.write_obs_and_mask(obs_row, &mut mask_tmp, LEGEND_FULL_OBS);
+                let pack_row = &mut leg_slot[k * packed_w..(k + 1) * packed_w];
+                pack_row.fill(0);
+                for (bit, &flag) in mask_tmp.iter().enumerate() {
+                    if flag != 0 {
+                        pack_row[bit >> 3] |= 1u8 << (bit & 7);
+                    }
+                }
+                let teacher = if (*ba as usize) >= fallback {
+                    if one_step {
+                        BattleTeacher::OneStep
+                    } else {
+                        BattleTeacher::Tactical
+                    }
+                } else {
+                    BattleTeacher::Deep(deep)
+                };
+                let Some(decision) =
+                    teacher::legend_teacher_decision(env, teacher, search_seed, *dec as usize)
+                else {
+                    ok.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                };
+                if let Some(search) = &decision.search {
+                    local_exp += search.expansions as u64;
+                }
+                let action = decision.action;
+                if usize::from(action) >= LEGEND_FULL_ACTIONS || mask_tmp[usize::from(action)] == 0 {
+                    ok.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                }
+                act_slot[k] = action as i16;
+                if env.step(action).is_err() {
+                    ok.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                }
+                *dec += 1;
+                *ba += 1;
+                k += 1;
+                let reward = match env.phase() {
+                    LegendPhase::Victory => 1i8,
+                    LegendPhase::Defeat => -1i8,
+                    _ => 0i8,
+                };
+                let terminated = i8::from(reward != 0);
+                res_slot.copy_from_slice(&[reward, terminated, 0, 0]); // OK
+                if terminated != 0 {
+                    break;
+                }
+            }
+            *steps_slot = k as u32;
+            if local_exp != 0 {
+                expansions_acc.fetch_add(local_exp, std::sync::atomic::Ordering::Relaxed);
+            }
+        };
+
+        if let Some(pool) = &self.pool {
+            pool.install(|| {
+                self.envs
+                    .par_iter_mut()
+                    .zip(selected.par_iter())
+                    .zip(decisions.par_iter_mut())
+                    .zip(battle_actions.par_iter_mut())
+                    .zip(
+                        obs_out
+                            .par_chunks_exact_mut(cap * LEGEND_FULL_OBS)
+                            .zip(legal_packed_out.par_chunks_exact_mut(cap * packed_w))
+                            .zip(actions_out.par_chunks_exact_mut(cap))
+                            .zip(steps_out.par_iter_mut().zip(results_out.par_chunks_exact_mut(4))),
+                    )
+                    .for_each(run);
+            });
+        } else {
+            self.envs
+                .iter_mut()
+                .zip(selected.iter())
+                .zip(decisions.iter_mut())
+                .zip(battle_actions.iter_mut())
+                .zip(
+                    obs_out
+                        .chunks_exact_mut(cap * LEGEND_FULL_OBS)
+                        .zip(legal_packed_out.chunks_exact_mut(cap * packed_w))
+                        .zip(actions_out.chunks_exact_mut(cap))
+                        .zip(steps_out.iter_mut().zip(results_out.chunks_exact_mut(4))),
+                )
+                .for_each(run);
+        }
+        ok.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn reset_selected(&mut self, seeds: &[Option<u64>]) -> Result<(), LengthError> {
         self.check_len(seeds.len())?;
         let run = |(e, s): (&mut LegendCampaign, &Option<u64>)| {

@@ -16,7 +16,8 @@ import torch
 import torch.nn.functional as F
 
 from astrals import Batch, Status
-from eval_legend_model import BATTLE, CAMP, DEFEAT, DRAFT, VICTORY, cleared, evaluate_campaigns
+from eval_legend_model import BATTLE, CAMP, DEFEAT, DRAFT, VICTORY, cleared, evaluate_campaigns, wilson
+from fast_entity_v2 import FastSupervisedRunner, fast_gpu_enabled, get_eval_runner
 from train_offline import (
     ACTION_COUNT, OBS_FIELDS, checkpoint_model, load_checkpoint, save_checkpoint, selection_key,
 )
@@ -115,6 +116,8 @@ class Recorder:
         if not queries.any():
             return
         recommendations = env.teacher_actions(queries, decisions, battle_actions)
+        audit_slots, audit_first, audit_second, audit_seeds, audit_max_steps = [], [], [], [], []
+        audit_meta = []
         for slot, kind in query_kinds.items():
             seed = int(seeds[slot])
             idx = int(decisions[slot])
@@ -132,7 +135,17 @@ class Recorder:
                             DECISIONS_PER_CAMPAIGN - idx)
             for repeat in range(8):
                 sample_seed = mix_seed(mix_seed(seed, idx), repeat + 0xA1032)
-                pair = env.paired_battle_rollouts(int(slot), executed, proposed, sample_seed, max_steps)
+                audit_slots.append(int(slot))
+                audit_first.append(executed)
+                audit_second.append(proposed)
+                audit_seeds.append(sample_seed)
+                audit_max_steps.append(max_steps)
+                audit_meta.append((seed, idx, sample_seed, executed, proposed))
+        if audit_slots:
+            pairs = env.paired_battle_rollouts_batch(
+                audit_slots, audit_first, audit_second, audit_seeds, audit_max_steps
+            )
+            for (seed, idx, sample_seed, executed, proposed), pair in zip(audit_meta, pairs):
                 self.branches.append(dict(seed=seed, index=idx, sample_seed=sample_seed,
                                           actions=[executed, proposed], results=pair.tolist()))
 
@@ -146,7 +159,7 @@ class Recorder:
 def write_shard(path, metadata, arrays):
     temporary = path.with_suffix(".tmp")
     with temporary.open("wb") as sink:
-        np.savez_compressed(sink, metadata=json.dumps(metadata), **arrays)
+        np.savez(sink, metadata=json.dumps(metadata), **arrays)
     temporary.replace(path)
 
 
@@ -173,6 +186,199 @@ def read_shard(path):
     return metadata, arrays
 
 
+def _collect_demo_fast(model, pending_shards, settings, args):
+    """Collect teacher-v2 demo shards using battle-level Rust parallelism & zero shard drain tails."""
+    all_seeds = [seed for _, selected, _ in pending_shards for seed in selected]
+    if not all_seeds:
+        return
+    slots = min(args.slots, len(all_seeds))
+    seed_buffer = np.array(all_seeds[:slots], dtype=np.uint64)
+    next_episode = slots
+    active = np.ones(slots, dtype=bool)
+    decisions = np.zeros(slots, dtype=np.uint32)
+    battle_actions = np.zeros(slots, dtype=np.uint32)
+
+    packed_w = (ACTION_COUNT + 7) // 8
+    obs_buf = np.empty((slots, ACTIONS_PER_BATTLE, OBS_FIELDS), dtype=np.int16)
+    leg_buf = np.empty((slots, ACTIONS_PER_BATTLE, packed_w), dtype=np.uint8)
+    act_buf = np.empty((slots, ACTIONS_PER_BATTLE), dtype=np.int16)
+    steps_buf = np.empty((slots,), dtype=np.uint32)
+    res_buf = np.empty((slots, 4), dtype=np.int8)
+
+    traces_obs = {}
+    traces_leg = {}
+    traces_act = {}
+    finished = {}
+    shard_cursor = 0
+    prev_expansions = 0
+    shard_start_time = time.monotonic()
+
+    model.eval()
+    runner = get_eval_runner(model, slots, args.device)
+
+    def flush_ready_shards(env):
+        nonlocal shard_cursor, prev_expansions, shard_start_time
+        emitted = []
+        while shard_cursor < len(pending_shards):
+            _, selected, path = pending_shards[shard_cursor]
+            if not all(s in finished for s in selected):
+                break
+            rows = [finished.pop(s) for s in selected]
+            for row in rows:
+                row["team_seed"] = mix_seed(row["seed"], 0x243F6A8885A308D3)
+                row["search_seed"] = mix_seed(row["seed"], 0x13198A2E03707344)
+            obs_chunks, leg_chunks, act_chunks = [], [], []
+            for row in rows:
+                s = row["seed"]
+                obs_chunks.extend(traces_obs.pop(s))
+                leg_chunks.extend(traces_leg.pop(s))
+                act_chunks.extend(traces_act.pop(s))
+            obs_arr = np.concatenate(obs_chunks, axis=0)
+            leg_arr = np.concatenate(leg_chunks, axis=0)
+            act_arr = np.concatenate(act_chunks, axis=0).astype(np.int16, copy=False)
+            n_rows = len(act_arr)
+            arrays = dict(
+                obs=obs_arr,
+                legal=leg_arr,
+                actual=act_arr,
+                target=act_arr.copy(),
+                kind=np.full(n_rows, DEMO, dtype=np.uint8),
+            )
+            wins = sum(r["result"] == "victory" for r in rows)
+            exp_now = env.teacher_expansions()
+            shard_exp = exp_now - prev_expansions
+            prev_expansions = exp_now
+            now = time.monotonic()
+            summary = {
+                "mode": "teacher-battle",
+                "episodes": len(rows),
+                "wins": wins,
+                "win_rate": wins / len(rows),
+                "wilson_95": wilson(wins, len(rows)),
+                "first_battle_wins": sum(r["cleared"] >= 1 for r in rows),
+                "truncated": sum(r["truncated"] for r in rows),
+                "total_cleared": sum(r["cleared"] for r in rows),
+                "cleared_histogram": dict(sorted(Counter(r["cleared"] for r in rows).items())),
+                "decisions": sum(r["decisions"] for r in rows),
+                "search_expansions": shard_exp,
+                "seconds": now - shard_start_time,
+                "greedy": True,
+                "correction_queries": 0,
+                "correction_labels": 0,
+                "regular_labels": 0,
+                "branch_pairs": 0,
+            }
+            shard_start_time = now
+            meta = dict(format=FORMAT, settings=settings, rows=rows, summary=summary, branches=[])
+            write_shard(path, meta, arrays)
+            emitted.append((path, meta))
+            shard_cursor += 1
+        return emitted
+
+    with Batch(seed_buffer, workers=args.workers, scenario="legend-full-random") as env:
+        obs, mask = env.observe()
+        while active.any():
+            # 1) First drain ALL outside-battle slots (CAMP / DRAFT) on GPU until every
+            #    active slot is in BATTLE (takes ~1ms total so all CPU threads launch together).
+            while True:
+                phases = obs[:, 0]
+                battle = phases == BATTLE
+                battle_actions[~battle] = 0
+                outside = active & ~battle
+                if not outside.any():
+                    break
+                live_phase = (phases == BATTLE) | (phases == CAMP) | (phases == DRAFT)
+                if np.any(outside & (~mask.any(axis=1) | ~live_phase)):
+                    raise RuntimeError("active campaign has no legal decision")
+                actions = np.full(slots, -1, dtype=np.int32)
+                if runner is not None:
+                    if outside.all():
+                        actions[:] = runner.greedy_actions(obs, mask)
+                    else:
+                        actions[outside] = runner.greedy_actions(obs[outside], mask[outside])
+                else:
+                    obs_t = torch.as_tensor(obs[outside], dtype=torch.long, device=args.device)
+                    legal_t = torch.as_tensor(mask[outside], dtype=torch.bool, device=args.device)
+                    with torch.inference_mode():
+                        output = model(obs_t, legal_t)
+                        logits = output.logits if hasattr(output, "logits") else output["logits"]
+                        scores = logits.masked_fill(~legal_t, -torch.inf)
+                        if not torch.isfinite(scores[legal_t]).all():
+                            raise RuntimeError("nonfinite policy score for a legal action")
+                        actions[outside] = scores.argmax(dim=1).cpu().numpy()
+
+                out_slots = np.flatnonzero(outside)
+                packed_step = np.packbits(mask[out_slots], axis=1, bitorder="little")
+                for pos, slot in enumerate(out_slots):
+                    seed = int(seed_buffer[slot])
+                    traces_obs.setdefault(seed, []).append(obs[slot : slot + 1].copy())
+                    traces_leg.setdefault(seed, []).append(packed_step[pos : pos + 1].copy())
+                    traces_act.setdefault(seed, []).append(np.array([actions[slot]], dtype=np.int16))
+
+                decisions[outside] += 1
+                obs, mask, result = env.step(actions)
+                if (np.any(result[outside, 3] != Status.OK)
+                        or np.any(result[~outside, 3] != Status.SKIPPED)):
+                    raise RuntimeError("native evaluation returned an unexpected slot status")
+                refill = np.zeros(slots, dtype=bool)
+                for slot in out_slots:
+                    outcome = step_outcome(obs[slot], result[slot], int(decisions[slot]), int(battle_actions[slot]))
+                    if outcome is not None:
+                        seed = int(seed_buffer[slot])
+                        finished[seed] = dict(
+                            seed=seed, result=outcome, cleared=cleared(obs[slot]),
+                            decisions=int(decisions[slot]), truncated=outcome == "truncated",
+                        )
+                        if next_episode == len(all_seeds):
+                            active[slot] = False
+                        else:
+                            seed_buffer[slot] = all_seeds[next_episode]
+                            next_episode += 1
+                            decisions[slot] = battle_actions[slot] = 0
+                            refill[slot] = True
+                if refill.any():
+                    obs, mask = env.reset(seed_buffer, where=refill)
+                for item in flush_ready_shards(env):
+                    yield item
+
+            if not active.any():
+                break
+
+            # 2) Every active slot is now in BATTLE: run one balanced parallel wave in Rust.
+            in_battle = active & (obs[:, 0] == BATTLE)
+            if in_battle.any():
+                obs, mask = env.advance_teacher_battles(
+                    in_battle, decisions, battle_actions,
+                    DECISIONS_PER_CAMPAIGN, ACTIONS_PER_BATTLE,
+                    obs_buf, leg_buf, act_buf, steps_buf, res_buf,
+                )
+                refill = np.zeros(slots, dtype=bool)
+                for slot in np.flatnonzero(in_battle):
+                    k = int(steps_buf[slot])
+                    seed = int(seed_buffer[slot])
+                    if k > 0:
+                        traces_obs.setdefault(seed, []).append(obs_buf[slot, :k].copy())
+                        traces_leg.setdefault(seed, []).append(leg_buf[slot, :k].copy())
+                        traces_act.setdefault(seed, []).append(act_buf[slot, :k].copy())
+                    outcome = step_outcome(obs[slot], res_buf[slot], int(decisions[slot]), int(battle_actions[slot]))
+                    if outcome is not None:
+                        finished[seed] = dict(
+                            seed=seed, result=outcome, cleared=cleared(obs[slot]),
+                            decisions=int(decisions[slot]), truncated=outcome == "truncated",
+                        )
+                        if next_episode == len(all_seeds):
+                            active[slot] = False
+                        else:
+                            seed_buffer[slot] = all_seeds[next_episode]
+                            next_episode += 1
+                            decisions[slot] = battle_actions[slot] = 0
+                            refill[slot] = True
+                if refill.any():
+                    obs, mask = env.reset(seed_buffer, where=refill)
+                for item in flush_ready_shards(env):
+                    yield item
+
+
 def collect(args):
     os.environ.update(TEACHER_SETTINGS)
     checkpoint = args.teacher if args.mode == "demo" else args.student
@@ -187,6 +393,7 @@ def collect(args):
                     max_decisions=DECISIONS_PER_CAMPAIGN, max_battle_actions=ACTIONS_PER_BATTLE,
                     search=TEACHER_SETTINGS)
     totals = Counter()
+    pending_shards = []
     for start in range(0, len(seeds), args.shard_size):
         selected = list(seeds[start:start + args.shard_size])
         path = args.out / f"{args.mode}-{start:06}.npz"
@@ -194,29 +401,72 @@ def collect(args):
             meta, _ = read_shard(path)
             if meta["settings"] != settings or [row["seed"] for row in meta["rows"]] != selected:
                 raise ValueError(f"existing shard differs from requested run: {path}")
+            totals.update({key: meta["summary"][key] for key in (
+                "episodes", "wins", "decisions", "correction_queries", "correction_labels",
+                "regular_labels", "branch_pairs", "search_expansions")})
+            emit("collect", shard=str(path), **dict(totals))
         else:
-            recorder = Recorder(args.mode)
-            summary, rows = evaluate_campaigns(
-                model, selected, mode="teacher-battle" if args.mode == "demo" else "model",
-                batch_size=args.slots, workers=args.workers, device=args.device,
-                on_decision=recorder,
-            )
+            pending_shards.append((start, selected, path))
+
+    if pending_shards and args.mode == "demo":
+        for path, meta in _collect_demo_fast(model, pending_shards, settings, args):
+            totals.update({key: meta["summary"][key] for key in (
+                "episodes", "wins", "decisions", "correction_queries", "correction_labels",
+                "regular_labels", "branch_pairs", "search_expansions")})
+            emit("collect", shard=str(path), **dict(totals))
+    elif pending_shards:
+        # Stream all pending OPD shards through one continuous batch to eliminate per-shard drain tails.
+        all_opd_seeds = [seed for _, selected, _ in pending_shards for seed in selected]
+        recorder = Recorder(args.mode)
+        summary_all, all_rows = evaluate_campaigns(
+            model, all_opd_seeds, mode="model",
+            batch_size=args.slots, workers=args.workers, device=args.device,
+            on_decision=recorder,
+        )
+        rows_by_seed = {row["seed"]: row for row in all_rows}
+        branches_by_seed = {}
+        for br in recorder.branches:
+            branches_by_seed.setdefault(br["seed"], []).append(br)
+        n_shards = len(pending_shards)
+        per_shard_sec = summary_all["seconds"] / max(n_shards, 1)
+        per_shard_exp = summary_all["search_expansions"] // max(n_shards, 1)
+        exp_rem = summary_all["search_expansions"] - per_shard_exp * n_shards
+        for idx_s, (_, selected, path) in enumerate(pending_shards):
+            rows = [rows_by_seed[s] for s in selected]
             for row in rows:
                 row["team_seed"] = mix_seed(row["seed"], 0x243F6A8885A308D3)
                 row["search_seed"] = mix_seed(row["seed"], 0x13198A2E03707344)
             arrays = recorder.arrays(rows)
+            shard_branches = [b for s in selected for b in branches_by_seed.get(s, ())]
+            wins = sum(r["result"] == "victory" for r in rows)
             early = arrays["kind"] == CORRECTION
-            summary.update(correction_queries=int(early.sum()),
-                           correction_labels=int((early & (arrays["actual"] != arrays["target"])).sum()),
-                           regular_labels=int((arrays["kind"] == REGULAR).sum()),
-                           branch_pairs=len(recorder.branches))
+            summary = {
+                "mode": "model",
+                "episodes": len(rows),
+                "wins": wins,
+                "win_rate": wins / len(rows),
+                "wilson_95": wilson(wins, len(rows)),
+                "first_battle_wins": sum(r["cleared"] >= 1 for r in rows),
+                "truncated": sum(r["truncated"] for r in rows),
+                "total_cleared": sum(r["cleared"] for r in rows),
+                "cleared_histogram": dict(sorted(Counter(r["cleared"] for r in rows).items())),
+                "decisions": sum(r["decisions"] for r in rows),
+                "search_expansions": per_shard_exp + (exp_rem if idx_s == 0 else 0),
+                "seconds": per_shard_sec,
+                "greedy": True,
+                "correction_queries": int(early.sum()),
+                "correction_labels": int((early & (arrays["actual"] != arrays["target"])).sum()),
+                "regular_labels": int((arrays["kind"] == REGULAR).sum()),
+                "branch_pairs": len(shard_branches),
+            }
             meta = dict(format=FORMAT, settings=settings, rows=rows, summary=summary,
-                        branches=recorder.branches)
+                        branches=shard_branches)
             write_shard(path, meta, arrays)
-        totals.update({key: meta["summary"][key] for key in (
-            "episodes", "wins", "decisions", "correction_queries", "correction_labels",
-            "regular_labels", "branch_pairs", "search_expansions")})
-        emit("collect", shard=str(path), **dict(totals))
+            totals.update({key: meta["summary"][key] for key in (
+                "episodes", "wins", "decisions", "correction_queries", "correction_labels",
+                "regular_labels", "branch_pairs", "search_expansions")})
+            emit("collect", shard=str(path), **dict(totals))
+
     unexpected = set(args.out.glob("*.npz")) - {
         args.out / f"{args.mode}-{start:06}.npz" for start in range(0, len(seeds), args.shard_size)
     }
@@ -384,11 +634,42 @@ def matched_rows(demo, opd, count, correction_limit, regular_limit, rng):
 
 
 def supervised_epoch(policy, optimizer, primary, indices, args, group, *, opd=None, use_opd=None):
+    order = np.random.default_rng(args.seed).permutation(len(indices))
+    if fast_gpu_enabled(policy, args.device):
+        if opd is None:
+            if (len(indices) == len(primary["obs"])
+                    and np.array_equal(indices, np.arange(len(indices), dtype=indices.dtype))):
+                obs_arr = primary["obs"]
+                leg_arr = primary["legal"]
+                tgt_arr = primary["target"]
+            else:
+                obs_arr = primary["obs"][indices]
+                leg_arr = primary["legal"][indices]
+                tgt_arr = primary["target"][indices]
+        else:
+            obs_arr = np.empty((len(indices), *primary["obs"].shape[1:]), dtype=primary["obs"].dtype)
+            leg_arr = np.empty((len(indices), *primary["legal"].shape[1:]), dtype=primary["legal"].dtype)
+            tgt_arr = np.empty((len(indices),), dtype=primary["target"].dtype)
+            obs_arr[~use_opd] = primary["obs"][indices[~use_opd]]
+            obs_arr[use_opd] = opd["obs"][indices[use_opd]]
+            leg_arr[~use_opd] = primary["legal"][indices[~use_opd]]
+            leg_arr[use_opd] = opd["legal"][indices[use_opd]]
+            tgt_arr[~use_opd] = primary["target"][indices[~use_opd]]
+            tgt_arr[use_opd] = opd["target"][indices[use_opd]]
+        runner = FastSupervisedRunner(policy, optimizer, args.minibatch, args.device)
+        return runner.run_epoch(
+            obs_arr,
+            leg_arr,
+            tgt_arr,
+            order,
+            log_every=args.log_every,
+            log_fn=lambda **kw: emit("train_progress", group=group, **kw),
+        )
+
     policy.train()
     start = time.monotonic()
     steps = active_rows = correct = 0
     loss_sum = 0.0
-    order = np.random.default_rng(args.seed).permutation(len(indices))
     for off in range(0, len(order), args.minibatch):
         positions = order[off:off + args.minibatch]
         ids = indices[positions]
@@ -472,9 +753,16 @@ def fit(args):
     rng = np.random.default_rng(args.seed)
     control, mixed, replacements = matched_rows(
         demo, opd, args.rows, args.correction_labels, args.regular_labels, rng)
+    eval_policy = checkpoint_model(source).to(args.device)
+
+    def eval_weights(policy, group):
+        if policy is not eval_policy:
+            eval_policy.load_state_dict(policy.state_dict())
+        return evaluate(eval_policy, args, group)
+
     report = dict(data_manifest=manifest, collection=dict(demo=demo_stats, opd=opd_stats),
                   original=dict(checkpoint=str(args.student), sha256=manifest["student_sha256"],
-                                **evaluate(checkpoint_model(source).to(args.device), args, "original")))
+                                **eval_weights(eval_policy, "original")))
 
     def train(group, base, primary_indices, *, use_opd=None):
         policy = checkpoint_model(base).to(args.device)
@@ -491,7 +779,12 @@ def fit(args):
             policy = checkpoint_model(payload).to(args.device)
             emit("reuse", group=group, path=str(path))
         else:
-            optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, weight_decay=0.01)
+            if fast_gpu_enabled(policy, args.device):
+                optimizer = torch.optim.AdamW(
+                    policy.parameters(), lr=args.lr, weight_decay=0.01, fused=True, capturable=True
+                )
+            else:
+                optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, weight_decay=0.01)
             metrics = supervised_epoch(policy, optimizer, demo, primary_indices, args, group,
                                        opd=opd if use_opd is not None else None, use_opd=use_opd)
             from train_offline import CHECKPOINT_FORMAT, feature_schema
@@ -503,7 +796,7 @@ def fit(args):
             policy.to(args.device)
             emit("trained", group=group, **metrics)
         report[group] = dict(training=metrics, checkpoint=str(path), sha256=digest(path),
-                             **evaluate(policy, args, group))
+                             **eval_weights(policy, group))
         return payload
 
     warm = train("warm", source, np.arange(len(demo["obs"])))
@@ -564,12 +857,13 @@ def main():
     training.add_argument("--log-every", type=positive, default=50)
     training.add_argument("--lr", type=float, default=1e-4)
     training.add_argument("--seed", type=positive, default=17)
+    default_workers = os.cpu_count() or 8
     for command in (collection, validation, training):
         command.add_argument("--student", type=Path, default=STUDENT)
         command.add_argument("--teacher", type=Path, default=TEACHER)
         command.add_argument("--device", default="cpu")
-        command.add_argument("--slots", type=positive, default=64)
-        command.add_argument("--workers", type=positive, default=8)
+        command.add_argument("--slots", type=positive, default=256)
+        command.add_argument("--workers", type=positive, default=default_workers)
         command.add_argument("--threads", type=positive, default=4)
     args = parser.parse_args()
     if args.command == "fit" and (args.dev_episodes > 256 or not np.isfinite(args.lr) or args.lr <= 0):

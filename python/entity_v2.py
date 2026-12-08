@@ -177,6 +177,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 __all__ = [
     "ABI_VERSION",
@@ -571,6 +572,31 @@ def _group_encoder(in_dim: int, d_model: int) -> nn.Sequential:
     )
 
 
+# Canonical 31-tile Legend board coordinates (identical across every Legend 12 map).
+CANONICAL_TILE_XY = (
+    (1, -3), (2, -3), (3, -3), (4, -3),
+    (1, -2), (2, -2), (3, -2), (4, -2), (5, -2),
+    (1, -1), (2, -1), (3, -1), (4, -1),
+    (1, 0), (2, 0), (3, 0), (4, 0), (5, 0),
+    (1, 1), (2, 1), (3, 1), (4, 1),
+    (1, 2), (2, 2), (3, 2), (4, 2), (5, 2),
+    (1, 3), (2, 3), (3, 3), (4, 3),
+)
+
+_TRITON_FLASH_ATTN = None
+
+
+def _get_triton_flash_attn():
+    global _TRITON_FLASH_ATTN
+    if _TRITON_FLASH_ATTN is None:
+        try:
+            from entity_v2_triton import flash_attn_64_qkv_relbias
+            _TRITON_FLASH_ATTN = flash_attn_64_qkv_relbias
+        except Exception:
+            _TRITON_FLASH_ATTN = False
+    return _TRITON_FLASH_ATTN or None
+
+
 class _EncoderLayer(nn.Module):
     """Pre-norm Transformer encoder layer with an additive attention bias."""
 
@@ -580,6 +606,7 @@ class _EncoderLayer(nn.Module):
         self.heads = heads
         self.head_dim = d_model // heads
         self.scale = self.head_dim ** -0.5
+        self.dropout_p = float(dropout)
         self.ln1 = nn.LayerNorm(d_model)
         self.qkv = nn.Linear(d_model, 3 * d_model)
         self.proj = nn.Linear(d_model, d_model)
@@ -596,20 +623,52 @@ class _EncoderLayer(nn.Module):
         self,
         x: torch.Tensor,
         bias: torch.Tensor | None,
-        key_mask: torch.Tensor,
+        key_mask: torch.Tensor | None = None,
+        *,
+        shared_bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
         batch, length, _ = x.shape
-        q, k, v = self.qkv(self.ln1(x)).chunk(3, dim=-1)
+        qkv = self.qkv(self.ln1(x))
+        if (
+            shared_bias is not None
+            and key_mask is not None
+            and qkv.is_cuda
+            and length == NUM_TOKENS
+            and self.head_dim in (16, 32, 64)
+            and (not self.training or self.dropout_p == 0.0)
+        ):
+            triton_attn = _get_triton_flash_attn()
+            if triton_attn is not None:
+                out = triton_attn(qkv, shared_bias, key_mask, self.heads, self.scale)
+                x = x + self.dropout(self.proj(out))
+                x = x + self.dropout(self.ffn(self.ln2(x)))
+                return x
+        q, k, v = qkv.chunk(3, dim=-1)
         q = q.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
         k = k.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
         v = v.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
-        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
-        if bias is not None:
-            scores = scores + bias
-        scores = scores.masked_fill(~key_mask[:, None, None, :], float("-inf"))
-        attn = torch.softmax(scores, dim=-1)
-        attn = self.dropout(attn)
-        out = torch.matmul(attn, v).transpose(1, 2).reshape(batch, length, self.d_model)
+        attn_bias = bias
+        if shared_bias is not None and attn_bias is None:
+            attn_bias = shared_bias[None, :, :, :]
+        if key_mask is not None:
+            if attn_bias is None:
+                attn_bias = torch.zeros(
+                    (batch, 1, 1, length), dtype=q.dtype, device=q.device
+                ).masked_fill(~key_mask[:, None, None, :], float("-inf"))
+            else:
+                attn_bias = attn_bias.to(q.dtype).masked_fill(
+                    ~key_mask[:, None, None, :], float("-inf")
+                )
+        elif attn_bias is not None and attn_bias.dtype != q.dtype:
+            attn_bias = attn_bias.to(q.dtype)
+        out = F.scaled_dot_product_attention(
+            q,
+            k,
+            v,
+            attn_mask=attn_bias,
+            dropout_p=self.dropout_p if self.training else 0.0,
+        )
+        out = out.transpose(1, 2).reshape(batch, length, self.d_model)
         x = x + self.dropout(self.proj(out))
         x = x + self.dropout(self.ffn(self.ln2(x)))
         return x
@@ -704,6 +763,89 @@ class EntityV2(nn.Module):
         )
         self.register_buffer(
             "token_positions", torch.tensor(TOKEN_POSITIONS, dtype=torch.long), persistent=True
+        )
+        # Non-persistent static index buffers (excluded from state_dict for full checkpoint compat).
+        self.register_buffer("_hero_slot_ids", torch.arange(HERO_COUNT, dtype=torch.long), persistent=False)
+        self.register_buffer("_hero_one_based", torch.arange(1, HERO_COUNT + 1, dtype=torch.long), persistent=False)
+        self.register_buffer("_scroll_slot_ids", torch.arange(SCROLL_SLOTS, dtype=torch.long), persistent=False)
+        self.register_buffer(
+            "_summon_owner_ids",
+            torch.arange(SUMMON_SLOTS, dtype=torch.long) // SUMMONS_PER_HERO,
+            persistent=False,
+        )
+        self.register_buffer(
+            "_summon_slot_ids",
+            torch.arange(SUMMON_SLOTS, dtype=torch.long) % SUMMONS_PER_HERO,
+            persistent=False,
+        )
+        self.register_buffer("_upgrade_slot_ids", torch.arange(UPGRADE_SLOTS, dtype=torch.long), persistent=False)
+        self.register_buffer("_offer_pos_ids", torch.arange(OFFER_SLOTS, dtype=torch.long), persistent=False)
+        self.register_buffer(
+            "_offer_side_ids",
+            torch.tensor([0, 0, 1, 1, 1, 1], dtype=torch.long),
+            persistent=False,
+        )
+        self.register_buffer(
+            "_offer_group_ids",
+            torch.tensor([0, 1, 0, 1, 0, 1], dtype=torch.long),
+            persistent=False,
+        )
+        self.register_buffer("_tile_bit_shifts", torch.arange(8, dtype=torch.long), persistent=False)
+        self.register_buffer(
+            "_global_pres_idx",
+            torch.tensor(
+                [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 0, 0],
+                dtype=torch.long,
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "_draft_champ_codes",
+            torch.arange(1, CHAMPION_EMBEDDINGS, dtype=torch.long),
+            persistent=False,
+        )
+        # Static lookup tables mapping each of 592 actions to factorized left/right indices.
+        is_battle = torch.zeros(ACTION_COUNT, dtype=torch.bool)
+        is_battle[0:BATTLE_ACTION_COUNT] = True
+        is_battle[LEGEND_CAST_SCROLL:ACTION_COUNT] = True
+        is_camp = ~is_battle
+        b_left_idx = torch.zeros(ACTION_COUNT, dtype=torch.long)
+        b_right_idx = torch.full((ACTION_COUNT,), TILE_COUNT, dtype=torch.long)
+        for a in range(1, BATTLE_ACTION_COUNT):
+            b_left_idx[a] = 1 + (a - 1) // TILE_COUNT
+            b_right_idx[a] = (a - 1) % TILE_COUNT
+        for a in range(LEGEND_CAST_SCROLL, LEGEND_CAST_SUMMON):
+            b_left_idx[a] = 4 + (a - LEGEND_CAST_SCROLL)
+        for a in range(LEGEND_CAST_SUMMON, ACTION_COUNT):
+            b_left_idx[a] = 8 + (a - LEGEND_CAST_SUMMON) // TILE_COUNT
+            b_right_idx[a] = (a - LEGEND_CAST_SUMMON) % TILE_COUNT
+        c_left_idx = torch.zeros(ACTION_COUNT, dtype=torch.long)
+        c_static_idx = torch.zeros(ACTION_COUNT, dtype=torch.long)
+        for a in range(LEGEND_PICK_CHAMPION, LEGEND_PICK_LEADER):
+            c_left_idx[a] = 1
+            c_static_idx[a] = 1 + (a - LEGEND_PICK_CHAMPION)
+        for a in range(LEGEND_PICK_LEADER, LEGEND_OPEN_SCROLL):
+            c_left_idx[a] = 2 + (a - LEGEND_PICK_LEADER)
+        for a in range(LEGEND_PICK_SUMMON, LEGEND_PICK_UPGRADE):
+            c_left_idx[a] = 5 + (a - LEGEND_PICK_SUMMON)
+        for a in range(LEGEND_PICK_UPGRADE, LEGEND_PICK_SCROLL):
+            c_left_idx[a] = 8 + (a - LEGEND_PICK_UPGRADE)
+        for a in range(LEGEND_PICK_SCROLL, LEGEND_CAST_SCROLL):
+            off = a - LEGEND_PICK_SCROLL
+            c_left_idx[a] = 11 + off // 48
+            c_static_idx[a] = 13 + off % 48
+        self.register_buffer("_is_battle_action", is_battle, persistent=False)
+        self.register_buffer("_is_camp_action", is_camp, persistent=False)
+        self.register_buffer("_b_left_idx", b_left_idx, persistent=False)
+        self.register_buffer("_b_right_idx", b_right_idx, persistent=False)
+        self.register_buffer("_c_left_idx", c_left_idx, persistent=False)
+        self.register_buffer("_c_static_idx", c_static_idx, persistent=False)
+        cx = torch.tensor([pt[0] for pt in CANONICAL_TILE_XY], dtype=torch.long)
+        cy = torch.tensor([pt[1] for pt in CANONICAL_TILE_XY], dtype=torch.long)
+        cdx = (cx[None, :] - cx[:, None]).clamp(-4, 4) + 4
+        cdy = (cy[None, :] - cy[:, None]).clamp(-6, 6) + 6
+        self.register_buffer(
+            "_canonical_tile_bias_idx", (cdy * 9 + cdx).reshape(-1), persistent=False
         )
         self.catalog_loaded = bool(catalog_loaded)
 
@@ -865,12 +1007,11 @@ class EntityV2(nn.Module):
         hp_frac = total_hp / total_max
 
         # Recent mover rank per hero slot: 0, 1, 2 or -1 when not listed.
-        slot_ids = torch.arange(1, HERO_COUNT + 1, device=obs.device)
-        recent_match = recent[:, :, None] == slot_ids[None, None, :]
+        recent_match = recent[:, :, None] == self._hero_one_based[None, None, :]
         recent_rank = torch.where(
             recent_match.any(dim=1),
             recent_match.to(torch.int64).argmax(dim=1),
-            torch.full((batch, HERO_COUNT), -1, dtype=torch.long, device=obs.device),
+            -1,
         )
 
         return {
@@ -928,67 +1069,83 @@ class EntityV2(nn.Module):
         return torch.stack(values, dim=-1), torch.stack(presence, dim=-1)
 
     def _encode_global(self, p: dict[str, Any]) -> torch.Tensor:
-        battle = p["in_battle"]
-        party = p["has_party"]
-        ones = torch.ones_like(battle)
-        progress = (p["region"] * 3 + p["encounter"]).float()
-        pairs = [
-            (p["region"].float() / 3.0, party),
-            (p["encounter"].float() / 11.0, party),
-            (progress / 11.0, party),
-            (p["xp"].float() / 1000.0, party),
-            (p["level"].float() / 7.0, party),
-            (p["turn"].float() / 64.0, battle),
-            (p["actions"].float() / 64.0, battle),
-            (p["overkill"].float() / 32.0, battle),
-            (p["extra_xp"].float() / 64.0, battle),
-            (p["minions"].float() / 16.0, battle),
-            (p["ally_count"].float() / 3.0, battle),
-            (p["enemy_count"].float() / 6.0, battle),
-            (p["occupied"].float() / 6.0, battle),
-            (p["blocked_count"].float() / 31.0, battle),
-            (p["hp_frac"], battle),
-            (p["prev_skill"].abs().float() / 48.0, battle),
-            ((p["prev_skill"] < 0).float(), battle),
-            (p["last_scroll"].float() / 84.0, battle),
-            ((p["roster"] > 0).sum(dim=1).float() / 3.0, ones),
-            ((p["spent"] != 0).sum(dim=(1, 2)).float() / 12.0, battle),
-            ((p["scrolls"] > 0).sum(dim=1).float() / 4.0, party),
-            ((p["upgrades"][..., 1] > 0).sum(dim=1).float() / 7.0, party),
-        ]
-        values, presence = self._stack(pairs)
-        embeddings = torch.cat(
-            (self.phase_id(p["phase"]), self.map_id(p["map_code"])), dim=-1
+        battle_f = p["in_battle"].float()
+        party_f = p["has_party"].float()
+        ones_f = torch.ones_like(battle_f)
+        pres = torch.stack((party_f, battle_f, ones_f), dim=-1)[:, self._global_pres_idx]
+        region_f = p["region"].float()
+        encounter_f = p["encounter"].float()
+        progress = region_f * 3.0 + encounter_f
+        prev_skill = p["prev_skill"]
+        raw = torch.stack(
+            (
+                region_f * (1.0 / 3.0),
+                encounter_f * (1.0 / 11.0),
+                progress * (1.0 / 11.0),
+                p["xp"].float() * 0.001,
+                p["level"].float() * (1.0 / 7.0),
+                p["turn"].float() * (1.0 / 64.0),
+                p["actions"].float() * (1.0 / 64.0),
+                p["overkill"].float() * (1.0 / 32.0),
+                p["extra_xp"].float() * (1.0 / 64.0),
+                p["minions"].float() * (1.0 / 16.0),
+                p["ally_count"].float() * (1.0 / 3.0),
+                p["enemy_count"].float() * (1.0 / 6.0),
+                p["occupied"].float() * (1.0 / 6.0),
+                p["blocked_count"].float() * (1.0 / 31.0),
+                p["hp_frac"],
+                prev_skill.abs().float() * (1.0 / 48.0),
+                (prev_skill < 0).float(),
+                p["last_scroll"].float() * (1.0 / 84.0),
+                (p["roster"] > 0).sum(dim=1).float() * (1.0 / 3.0),
+                (p["spent"] != 0).sum(dim=(1, 2)).float() * (1.0 / 12.0),
+                (p["scrolls"] > 0).sum(dim=1).float() * 0.25,
+                (p["upgrades"][..., 1] > 0).sum(dim=1).float() * (1.0 / 7.0),
+            ),
+            dim=-1,
         )
-        x = torch.cat((values.unsqueeze(1), presence.unsqueeze(1), embeddings.unsqueeze(1)), dim=-1)
+        values = raw * pres
+        x = torch.cat(
+            (values, pres, self.phase_id(p["phase"]), self.map_id(p["map_code"])),
+            dim=-1,
+        ).unsqueeze(1)
         return self.global_encoder(x)
 
     def _encode_tiles(self, p: dict[str, Any]) -> torch.Tensor:
         batch = p["phase"].shape[0]
         tile_mask = p["in_battle"][:, None].expand(batch, TILE_COUNT)
-        unit = (p["job"] > 0) & tile_mask
+        job = p["job"]
+        occupancy = job > 0
+        unit = occupancy & tile_mask
         flags = p["flags"]
-        bits = [((flags >> bit) & 1) for bit in range(8)]
-        speed = (flags >> 8) & 0x7F
-        mods = p["modifiers"]
-        occupancy = p["job"] > 0
-        is_party = occupancy & (p["job"] <= 12)  # champion job codes are 1..12
-        pairs = [
-            (p["x"].float() / 5.0, tile_mask),
-            (p["y"].float() / 7.0, tile_mask),
-            (p["blocked"].clamp(0, 1), tile_mask),
-            (occupancy.float(), tile_mask),
-            (is_party.float(), tile_mask),
-            (p["hp"].float() / p["max_hp"].clamp(min=1).float(), tile_mask),
-            (p["hp"].float() / 40.0, tile_mask),
-            (p["max_hp"].float() / 40.0, tile_mask),
-        ]
-        pairs += [(bit, unit) for bit in bits]
-        pairs.append((speed.float() / 4.0, unit))
-        pairs += [(mods[..., index] / 4.0, tile_mask) for index in range(5)]
-        values, presence = self._stack(pairs)
-        job = self.job_id(p["job"].clamp(0, JOB_EMBEDDINGS - 1))
-        return self.tile_encoder(torch.cat((values, presence, job), dim=-1))
+        hp_f = p["hp"].float()
+        max_hp_f = p["max_hp"].float()
+        base8 = torch.stack(
+            (
+                p["x"].float() * 0.2,
+                p["y"].float() * (1.0 / 7.0),
+                p["blocked"].clamp(0, 1).float(),
+                occupancy.float(),
+                (occupancy & (job <= 12)).float(),
+                hp_f / p["max_hp"].clamp(min=1).float(),
+                hp_f * 0.025,
+                max_hp_f * 0.025,
+            ),
+            dim=-1,
+        )
+        flag_bits = ((flags.unsqueeze(-1) >> self._tile_bit_shifts) & 1).float()
+        speed = ((flags >> 8) & 0x7F).float().unsqueeze(-1) * 0.25
+        mods_f = p["modifiers"].float() * 0.25
+        raw = torch.cat((base8, flag_bits, speed, mods_f), dim=-1)
+        tm_f = tile_mask.float().unsqueeze(-1)
+        un_f = unit.float().unsqueeze(-1)
+        presence = torch.cat(
+            (tm_f.expand(-1, -1, 8), un_f.expand(-1, -1, 9), tm_f.expand(-1, -1, 5)),
+            dim=-1,
+        )
+        values = raw * presence
+        job_emb = self.job_id(job.clamp(0, JOB_EMBEDDINGS - 1))
+        return self.tile_encoder(torch.cat((values, presence, job_emb), dim=-1))
 
     def _encode_heroes(self, p: dict[str, Any]) -> torch.Tensor:
         batch = p["phase"].shape[0]
@@ -996,8 +1153,8 @@ class EntityV2(nn.Module):
         present = p["roster"] > 0
         battle = p["in_battle"][:, None].expand(batch, HERO_COUNT)
         leader = p["leader"]
-        slot_ids = torch.arange(HERO_COUNT, device=leader.device)
-        leader_flag = (leader[:, None] - 1 == slot_ids[None, :]) & (leader > 0)[:, None]
+        leader_ok = (leader > 0)[:, None].expand(batch, HERO_COUNT)
+        leader_flag = (leader[:, None] - 1 == self._hero_slot_ids[None, :]) & leader_ok
 
         upgrades = p["upgrades"]
         upgrade_id = upgrades[..., 1].clamp(0, UPGRADE_EMBEDDINGS - 1)
@@ -1005,37 +1162,46 @@ class EntityV2(nn.Module):
         owner_match = (upgrades[..., 0][:, :, None] == p["roster"][:, None, :]) & (
             upgrade_present[:, :, None]
         )
-        upgrade_agg = torch.einsum(
-            "bks,bkd->bsd", owner_match.float(), self.upgrade_id(upgrade_id)
-        )
+        upgrade_emb = self.upgrade_id(upgrade_id)
+        upgrade_agg = torch.bmm(owner_match.to(upgrade_emb.dtype).transpose(1, 2), upgrade_emb)
         upgrade_count = owner_match.sum(dim=1).float()
 
         summon_present = p["summons"] > 0
-        summon_agg = (
-            self.summon_id(p["summons"].clamp(0, SUMMON_EMBEDDINGS - 1))
-            * summon_present[..., None].float()
-        ).sum(dim=2)
+        summon_emb = self.summon_id(p["summons"].clamp(0, SUMMON_EMBEDDINGS - 1))
+        summon_agg = (summon_emb * summon_present[..., None].to(summon_emb.dtype)).sum(dim=2)
         summon_count = summon_present.sum(dim=2).float()
         spent_count = (p["spent"] != 0).sum(dim=2).float()
 
         found = p["hero_found"] & battle
+        bp = battle & present
         hero_hp_frac = p["hero_hp"].float() / p["hero_max_hp"].clamp(min=1).float()
         alive = (p["hero_job"] > 0) & (p["hero_hp"] > 0)
-        pairs = [
-            (leader_flag.float(), (leader > 0)[:, None].expand(batch, HERO_COUNT)),
-            (p["haste"].float() / 8.0, battle & present),
-            (p["lunge"].float(), battle & present),
-            (p["recent_rank"].float() / 3.0, battle & present),
-            (upgrade_count / 7.0, present),
-            (summon_count / 4.0, present),
-            (spent_count / 4.0, battle & present),
-            (alive.float(), found),
-            (hero_hp_frac, found),
-        ]
-        values, presence = self._stack(pairs)
+
+        raw = torch.stack(
+            (
+                leader_flag.float(),
+                p["haste"].float() * 0.125,
+                p["lunge"].float(),
+                p["recent_rank"].float() * (1.0 / 3.0),
+                upgrade_count * (1.0 / 7.0),
+                summon_count * 0.25,
+                spent_count * 0.25,
+                alive.float(),
+                hero_hp_frac,
+            ),
+            dim=-1,
+        )
+        bp_f = bp.float()
+        pres_f = present.float()
+        found_f = found.float()
+        presence = torch.stack(
+            (leader_ok.float(), bp_f, bp_f, bp_f, pres_f, pres_f, bp_f, found_f, found_f),
+            dim=-1,
+        )
+        values = raw * presence
         champion = self.champion_id(roster)
         role = self.role_id(self.champion_roles[roster].clamp(0, 2))
-        slot = self.hero_slot_id(slot_ids).expand(batch, -1, -1)
+        slot = self.hero_slot_id(self._hero_slot_ids).expand(batch, -1, -1)
         x = torch.cat(
             (values, presence, champion, role, slot, upgrade_agg, summon_agg), dim=-1
         )
@@ -1047,13 +1213,12 @@ class EntityV2(nn.Module):
         present = p["scrolls"] > 0
         power = self.scroll_power_table[codes]
         power_present = present & (power > 0)
-        values, presence = self._stack(
-            [(present.float(), present), (power / 5.0, power_present)]
-        )
-        slot = self.scroll_slot_id(torch.arange(SCROLL_SLOTS, device=codes.device))
-        x = torch.cat(
-            (values, presence, self.scroll_id(codes), slot.expand(batch, -1, -1)), dim=-1
-        )
+        pres_f = present.float()
+        pp_f = power_present.float()
+        values = torch.stack((pres_f, (power * 0.2) * pp_f), dim=-1)
+        presence = torch.stack((pres_f, pp_f), dim=-1)
+        slot = self.scroll_slot_id(self._scroll_slot_ids).expand(batch, -1, -1)
+        x = torch.cat((values, presence, self.scroll_id(codes), slot), dim=-1)
         return self.scroll_encoder(x)
 
     def _encode_summons(self, p: dict[str, Any]) -> torch.Tensor:
@@ -1063,29 +1228,14 @@ class EntityV2(nn.Module):
         present = flat > 0
         spent = p["spent"].reshape(batch, SUMMON_SLOTS) != 0
         available = present & ~spent
-        values, presence = self._stack(
-            [
-                (present.float(), present),
-                (spent.float(), present),
-                (available.float(), present),
-            ]
+        pres_f = present.float()
+        values = torch.stack(
+            (pres_f, (spent & present).float(), available.float()), dim=-1
         )
-        owner = self.summon_owner_id(
-            torch.arange(SUMMON_SLOTS, device=flat.device) // SUMMONS_PER_HERO
-        )
-        slot = self.summon_slot_id(
-            torch.arange(SUMMON_SLOTS, device=flat.device) % SUMMONS_PER_HERO
-        )
-        x = torch.cat(
-            (
-                values,
-                presence,
-                self.summon_id(codes),
-                owner.expand(batch, -1, -1),
-                slot.expand(batch, -1, -1),
-            ),
-            dim=-1,
-        )
+        presence = pres_f.unsqueeze(-1).expand(-1, -1, 3)
+        owner = self.summon_owner_id(self._summon_owner_ids).expand(batch, -1, -1)
+        slot = self.summon_slot_id(self._summon_slot_ids).expand(batch, -1, -1)
+        x = torch.cat((values, presence, self.summon_id(codes), owner, slot), dim=-1)
         return self.summon_encoder(x)
 
     def _encode_upgrades(self, p: dict[str, Any]) -> torch.Tensor:
@@ -1097,111 +1247,108 @@ class EntityV2(nn.Module):
         owner_present = owners > 0
         owner_match = (owners[:, :, None] == p["roster"][:, None, :]) & owner_present[:, :, None]
         owner_slot = owner_match.to(torch.int64).argmax(dim=-1)
-        values, presence = self._stack(
-            [(present.float(), present), (owner_present.float(), present)]
-        )
-        slot = self.upgrade_slot_id(torch.arange(UPGRADE_SLOTS, device=ids.device))
+        pres_f = present.float()
+        values = torch.stack((pres_f, (owner_present & present).float()), dim=-1)
+        presence = pres_f.unsqueeze(-1).expand(-1, -1, 2)
+        slot = self.upgrade_slot_id(self._upgrade_slot_ids).expand(batch, -1, -1)
+        owner_emb = self.upgrade_owner_id(owner_slot)
         x = torch.cat(
             (
                 values,
                 presence,
                 self.upgrade_id(ids),
-                self.upgrade_owner_id(owner_slot) * owner_present[..., None].float(),
-                slot.expand(batch, -1, -1),
+                owner_emb * owner_present[..., None].to(owner_emb.dtype),
+                slot,
             ),
             dim=-1,
         )
         return self.upgrade_encoder(x)
 
-    def _encode_offers(self, p: dict[str, Any]) -> torch.Tensor:
+    def _encode_offers_and_slots(
+        self, p: dict[str, Any]
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         batch = p["phase"].shape[0]
-        device = p["phase"].device
         kind = p["offer_kind"]
-        tokens = []
-        for position in range(OFFER_SLOTS):
-            scroll_code = (
-                p["offer_scroll"][:, position] if position < SCROLL_OFFER_SLOTS
-                else torch.zeros(batch, dtype=torch.long, device=device)
-            )
-            summon_code = (
-                p["offer_summon"][:, position] if position < SUMMON_OFFER_SLOTS
-                else torch.zeros(batch, dtype=torch.long, device=device)
-            )
-            upgrade_owner = (
-                p["offer_upgrade_owner"][:, position] if position < UPGRADE_OFFER_SLOTS
-                else torch.zeros(batch, dtype=torch.long, device=device)
-            )
-            upgrade_id = (
-                p["offer_upgrade_id"][:, position] if position < UPGRADE_OFFER_SLOTS
-                else torch.zeros(batch, dtype=torch.long, device=device)
-            )
-            is_scroll = kind == 1
-            is_summon = kind == 2
-            is_upgrade = kind == 3
-            code = torch.where(
-                is_scroll,
-                scroll_code,
-                torch.where(is_summon, summon_code, torch.where(is_upgrade, upgrade_id, 0)),
-            )
-            in_range = position < p["offer_count"]
-            present = in_range & (code > 0)
-            side_present = present & is_scroll
-            side = torch.where(is_scroll, torch.full_like(kind, position // 2),
-                               torch.zeros_like(kind))
-            group = torch.where(is_scroll, torch.full_like(kind, position % 2),
-                                torch.zeros_like(kind))
-            power = torch.where(
-                is_scroll,
-                self.scroll_power_table[code.clamp(0, SCROLL_EMBEDDINGS - 1)],
-                torch.zeros(batch, device=device),
-            )
-            power_present = present & (power > 0)
-            values, presence = self._stack(
-                [
-                    (present.float(), present),
-                    (in_range.float(), in_range),
-                    (side_present.float(), side_present),
-                    (power / 5.0, power_present),
-                ]
-            )
-            id_embedding = (
-                self.scroll_id(torch.where(is_scroll, scroll_code, 0).clamp(0, SCROLL_EMBEDDINGS - 1))
-                + self.summon_id(
-                    torch.where(is_summon, summon_code, 0).clamp(0, SUMMON_EMBEDDINGS - 1)
-                )
-                + self.upgrade_id(
-                    torch.where(is_upgrade, upgrade_id, 0).clamp(0, UPGRADE_EMBEDDINGS - 1)
-                )
-            )
-            owner = torch.where(
+        is_scroll = (kind == 1)[:, None]
+        is_summon = (kind == 2)[:, None]
+        is_upgrade = (kind == 3)[:, None]
+
+        scroll_codes = F.pad(p["offer_scroll"], (0, OFFER_SLOTS - SCROLL_OFFER_SLOTS))
+        summon_codes = F.pad(p["offer_summon"][:, :SUMMON_OFFER_SLOTS], (0, OFFER_SLOTS - SUMMON_OFFER_SLOTS))
+        upgrade_owners = F.pad(p["offer_upgrade_owner"], (0, OFFER_SLOTS - UPGRADE_OFFER_SLOTS))
+        upgrade_ids = F.pad(p["offer_upgrade_id"], (0, OFFER_SLOTS - UPGRADE_OFFER_SLOTS))
+
+        code = torch.where(
+            is_scroll,
+            scroll_codes,
+            torch.where(is_summon, summon_codes, torch.where(is_upgrade, upgrade_ids, 0)),
+        )
+        in_range = self._offer_pos_ids[None, :] < p["offer_count"][:, None]
+        present = in_range & (code > 0)
+        offer_present = present & (kind > 0)[:, None]
+        side_present = present & is_scroll
+
+        side = torch.where(is_scroll, self._offer_side_ids[None, :], 0)
+        group = torch.where(is_scroll, self._offer_group_ids[None, :], 0)
+        power = torch.where(
+            is_scroll,
+            self.scroll_power_table[code.clamp(0, SCROLL_EMBEDDINGS - 1)],
+            0.0,
+        )
+        power_present = present & (power > 0)
+
+        pres_f = present.float()
+        in_range_f = in_range.float()
+        sp_f = side_present.float()
+        pp_f = power_present.float()
+        values = torch.stack((pres_f, in_range_f, sp_f, (power * 0.2) * pp_f), dim=-1)
+        presence = torch.stack((pres_f, in_range_f, sp_f, pp_f), dim=-1)
+
+        id_embedding = (
+            self.scroll_id(torch.where(is_scroll, scroll_codes, 0).clamp(0, SCROLL_EMBEDDINGS - 1))
+            + self.summon_id(torch.where(is_summon, summon_codes, 0).clamp(0, SUMMON_EMBEDDINGS - 1))
+            + self.upgrade_id(torch.where(is_upgrade, upgrade_ids, 0).clamp(0, UPGRADE_EMBEDDINGS - 1))
+        )
+        upgrade_match = upgrade_owners[:, :, None] == p["roster"][:, None, :]
+        upgrade_slot_raw = upgrade_match.to(torch.int64).argmax(dim=-1)
+        upgrade_slot_valid = torch.where(upgrade_match.any(dim=-1), upgrade_slot_raw, -1)
+        offer_owner_slot = torch.where(
+            in_range,
+            torch.where(
                 is_summon,
-                p["offer_owner"],
-                torch.where(
-                    is_upgrade,
-                    (
-                        upgrade_owner[:, None] == p["roster"]
-                    ).to(torch.int64).argmax(dim=-1),
-                    torch.zeros(batch, dtype=torch.long, device=device),
-                ),
-            )
-            owner_ok = present & (is_summon | is_upgrade)
-            position_ids = torch.full((batch,), position, dtype=torch.long, device=device)
-            x = torch.cat(
-                (
-                    values,
-                    presence,
-                    id_embedding,
-                    self.offer_kind_id(kind.clamp(0, 3)),
-                    self.offer_pos_id(position_ids),
-                    self.offer_owner_id(owner.clamp(0, HERO_COUNT - 1))
-                    * owner_ok[..., None].float(),
-                    self.offer_side_id(side.clamp(0, 1)) * side_present[..., None].float(),
-                    self.offer_group_id(group.clamp(0, 1)) * side_present[..., None].float(),
-                ),
-                dim=-1,
-            )
-            tokens.append(self.offer_encoder(x))
-        return torch.stack(tokens, dim=1)
+                p["offer_owner"][:, None].expand(batch, OFFER_SLOTS),
+                torch.where(is_upgrade, upgrade_slot_valid, -1),
+            ),
+            -1,
+        )
+
+        owner = torch.where(
+            is_summon,
+            p["offer_owner"][:, None],
+            torch.where(is_upgrade, upgrade_slot_raw, 0),
+        )
+        owner_ok = present & (is_summon | is_upgrade)
+
+        kind_emb = self.offer_kind_id(kind.clamp(0, 3))[:, None, :].expand(batch, OFFER_SLOTS, -1)
+        pos_emb = self.offer_pos_id(self._offer_pos_ids)[None, :, :].expand(batch, -1, -1)
+        owner_emb = self.offer_owner_id(owner.clamp(0, HERO_COUNT - 1))
+        side_emb = self.offer_side_id(side)
+        group_emb = self.offer_group_id(group)
+        dt = owner_emb.dtype
+        x = torch.cat(
+            (
+                values,
+                presence,
+                id_embedding,
+                kind_emb,
+                pos_emb,
+                owner_emb * owner_ok[..., None].to(dt),
+                side_emb * side_present[..., None].to(dt),
+                group_emb * side_present[..., None].to(dt),
+            ),
+            dim=-1,
+        )
+        return self.offer_encoder(x), offer_present, offer_owner_slot
 
     def _encode_tokens(self, p: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
         batch = p["phase"].shape[0]
@@ -1212,39 +1359,15 @@ class EntityV2(nn.Module):
         scrolls = self._encode_scrolls(p)
         summons = self._encode_summons(p)
         upgrades = self._encode_upgrades(p)
-        offers = self._encode_offers(p)
+        offers, offer_present, offer_owner_slot = self._encode_offers_and_slots(p)
+        p["offer_owner_slot"] = offer_owner_slot
         tokens = torch.cat(
             (global_token, tiles, heroes, scrolls, summons, upgrades, offers), dim=1
         )
-        tokens = tokens + self.token_type_id(self.token_type_ids)[None, :, :]
-        tokens = tokens + self.token_pos_id(self.token_positions)[None, :, :]
+        tokens = tokens + (
+            self.token_type_id(self.token_type_ids) + self.token_pos_id(self.token_positions)
+        )[None, :, :]
 
-        offer_present = torch.stack(
-            [
-                (position < p["offer_count"])
-                & (p["offer_kind"] > 0)
-                & (
-                    torch.where(
-                        p["offer_kind"] == 1,
-                        p["offer_scroll"][:, position]
-                        if position < SCROLL_OFFER_SLOTS
-                        else torch.zeros(batch, dtype=torch.long, device=device),
-                        torch.where(
-                            p["offer_kind"] == 2,
-                            p["offer_summon"][:, position]
-                            if position < SUMMON_OFFER_SLOTS
-                            else torch.zeros(batch, dtype=torch.long, device=device),
-                            p["offer_upgrade_id"][:, position]
-                            if position < UPGRADE_OFFER_SLOTS
-                            else torch.zeros(batch, dtype=torch.long, device=device),
-                        ),
-                    )
-                    > 0
-                )
-                for position in range(OFFER_SLOTS)
-            ],
-            dim=1,
-        )
         token_mask = torch.cat(
             (
                 torch.ones(batch, 1, dtype=torch.bool, device=device),
@@ -1259,30 +1382,47 @@ class EntityV2(nn.Module):
         )
         return tokens, token_mask
 
-    def _relative_bias(self, p: dict[str, Any]) -> torch.Tensor:
+    def _relative_bias(self, p: dict[str, Any], dtype: torch.dtype = torch.float32) -> torch.Tensor:
         batch = p["phase"].shape[0]
         length = NUM_TOKENS
         heads = self.config.heads
         bias = torch.zeros(
-            (batch, heads, length, length), dtype=torch.float32, device=p["phase"].device
+            (batch, heads, length, length), dtype=dtype, device=p["phase"].device
         )
         dx = (p["x"][:, None, :] - p["x"][:, :, None]).clamp(-4, 4) + 4
         dy = (p["y"][:, None, :] - p["y"][:, :, None]).clamp(-6, 6) + 6
         index = (dy * 9 + dx).reshape(batch, -1)
-        flat = self.tile_bias.reshape(heads, 13 * 9)
+        flat = self.tile_bias.to(dtype).reshape(heads, 13 * 9)
         tile_bias = flat[:, index].reshape(heads, batch, TILE_COUNT, TILE_COUNT)
         bias[:, :, TILE_START:TILE_END, TILE_START:TILE_END] = tile_bias.permute(1, 0, 2, 3)
         return bias
 
+    def _canonical_bias_64(self, dtype: torch.dtype = torch.float32) -> torch.Tensor:
+        heads = self.config.heads
+        flat = self.tile_bias.to(dtype).reshape(heads, 13 * 9)
+        tb = flat[:, self._canonical_tile_bias_idx].reshape(heads, TILE_COUNT, TILE_COUNT)
+        return F.pad(tb, (TILE_START, NUM_TOKENS - TILE_END, TILE_START, NUM_TOKENS - TILE_END))
+
     def _encode(
-        self, tokens: torch.Tensor, token_mask: torch.Tensor, p: dict[str, Any]
+        self,
+        tokens: torch.Tensor,
+        token_mask: torch.Tensor,
+        p: dict[str, Any],
+        *,
+        canonical_board: bool = False,
     ) -> torch.Tensor:
-        if not bool(token_mask[:, GLOBAL_TOKEN].all()):
-            raise RuntimeError("the global token must always be available")
-        bias = self._relative_bias(p)
+        if canonical_board:
+            shared_bias = self._canonical_bias_64(dtype=torch.float32)
+            x = tokens
+            for layer in self.encoder:
+                x = layer(x, None, token_mask, shared_bias=shared_bias)
+            return self.ln_f(x)
+        attn_bias = self._relative_bias(p, dtype=tokens.dtype).masked_fill(
+            ~token_mask[:, None, None, :], float("-inf")
+        )
         x = tokens
         for layer in self.encoder:
-            x = layer(x, bias, token_mask)
+            x = layer(x, attn_bias)
         return self.ln_f(x)
 
     # -- candidate scoring --------------------------------------------------
@@ -1582,6 +1722,471 @@ class EntityV2(nn.Module):
         )
         return self.camp_candidate(x).squeeze(-1)
 
+    @staticmethod
+    def _mlp_tail(seq: nn.Sequential, z: torch.Tensor) -> torch.Tensor:
+        x = seq[1](z)
+        x = seq[2](x)
+        x = seq[3](x)
+        x = seq[4](x)
+        return seq[5](x).squeeze(-1)
+
+    def _score_all_actions_factorized(
+        self, h: torch.Tensor, p: dict[str, Any]
+    ) -> torch.Tensor:
+        """Score all 592 ABI v6 actions via exact linear-layer factorization.
+
+        Mathematically identical to scoring every action with ``_score_battle``
+        and ``_score_camp`` when ``preview is None``, without materializing
+        ``[B, K, 5*d+...]`` tensors or sorting/scattering candidate indices.
+        """
+        batch = h.shape[0]
+        d = self.d_model
+        ident = self.id_dim
+
+        # --- Battle head (actions 0, 1..93, 216..219, 220..591) ------------
+        bw = self.battle_candidate[0].weight
+        bb = self.battle_candidate[0].bias
+        bw_global = bw[:, 0:d]
+        bw_hero = bw[:, d : 2 * d]
+        bw_start = bw[:, 2 * d : 3 * d]
+        bw_target = bw[:, 3 * d : 4 * d]
+        bw_slot = bw[:, 4 * d : 5 * d]
+        bw_skill = bw[:, 5 * d : 5 * d + ident]
+        bw_type = bw[:, 5 * d + ident : 5 * d + 2 * ident]
+        bw_flags = bw[:, 5 * d + 2 * ident : 5 * d + 2 * ident + BATTLE_FLAGS]
+
+        p_global = F.linear(h[:, GLOBAL_TOKEN], bw_global, bb)  # [B, H]
+        dt = p_global.dtype
+        bw_flags_t = bw_flags.to(dt)  # [H, 5]
+        p_global = p_global + p["in_battle"].to(dt)[:, None] * bw_flags_t[:, 4]
+
+        p_hero = F.linear(h[:, HERO_START:HERO_END], bw_hero)  # [B, 3, H]
+        hero_found = p["hero_found"]  # [B, 3]
+        start_tok = self._gather_tokens(
+            h, TILE_START + p["hero_tile"].clamp(0, TILE_COUNT - 1), hero_found
+        )
+        p_start = F.linear(start_tok, bw_start) + hero_found.to(dt)[..., None] * bw_flags_t[:, 1]
+        p_tile = F.linear(h[:, TILE_START:TILE_END], bw_target)  # [B, 31, H]
+        p_scroll_slot = F.linear(h[:, SCROLL_START:SCROLL_END], bw_slot)  # [B, 4, H]
+        p_summon_slot = F.linear(h[:, SUMMON_START:SUMMON_END], bw_slot)  # [B, 12, H]
+
+        p_basic_skill = F.linear(
+            self.skill_id(p["roster"].clamp(0, CHAMPION_EMBEDDINGS - 1)), bw_skill
+        )  # [B, 3, H]
+        p_scroll_skill = F.linear(
+            self.scroll_id(p["scrolls"].clamp(0, SCROLL_EMBEDDINGS - 1)), bw_skill
+        )  # [B, 4, H]
+        p_summon_skill = F.linear(
+            self.summon_id(
+                p["summons"].reshape(batch, SUMMON_SLOTS).clamp(0, SUMMON_EMBEDDINGS - 1)
+            ),
+            bw_skill,
+        )  # [B, 12, H]
+        p_btype = F.linear(self.action_type_battle.weight, bw_type)  # [4, H]
+
+        flag_02 = bw_flags_t[:, 0] + bw_flags_t[:, 2]
+        flag_3 = bw_flags_t[:, 3]
+
+        # Action 0: end turn [B, 1, H]
+        z_end = (p_global + p_btype[0]).unsqueeze(1)
+        # Actions 1..93: basic [B, 93, H]
+        basic_actor = p_global[:, None, :] + p_hero + p_start + p_basic_skill + (p_btype[1] + flag_02)
+        z_basic = (basic_actor[:, :, None, :] + p_tile[:, None, :, :]).reshape(batch, 93, -1)
+        # Actions 216..219: scroll [B, 4, H]
+        z_scroll = p_global[:, None, :] + p_scroll_slot + p_scroll_skill + (p_btype[2] + flag_3)
+        # Actions 220..591: summon [B, 372, H]
+        summon_hero = p_global[:, None, :] + p_hero + p_start + (p_btype[3] + flag_02 + flag_3)
+        summon_slot = summon_hero.repeat_interleave(SUMMONS_PER_HERO, dim=1) + p_summon_slot + p_summon_skill
+        z_summon = (summon_slot[:, :, None, :] + p_tile[:, None, :, :]).reshape(batch, 372, -1)
+
+        z_battle_all = torch.cat((z_end, z_basic, z_scroll, z_summon), dim=1)  # [B, 470, H]
+        s_battle_all = self._mlp_tail(self.battle_candidate, z_battle_all)  # [B, 470]
+        s_battle_lo = s_battle_all[:, :94]    # 0..93
+        s_battle_hi = s_battle_all[:, 94:]    # 216..591
+
+        # --- Camp head (actions 94..215, 122 actions) ----------------------
+        cw = self.camp_candidate[0].weight
+        cb = self.camp_candidate[0].bias
+        cw_global = cw[:, 0:d]
+        cw_primary = cw[:, d : 2 * d]
+        cw_secondary = cw[:, 2 * d : 3 * d]
+        cw_leader = cw[:, 3 * d : 4 * d]
+        # cols 4*d..5*d are zeros_slot (always zero)
+        cw_type = cw[:, 5 * d : 5 * d + ident]
+        cw_side = cw[:, 5 * d + ident : 5 * d + 2 * ident]
+        cw_replace = cw[:, 5 * d + 2 * ident : 5 * d + 3 * ident]
+        cw_drop = cw[:, 5 * d + 3 * ident : 5 * d + 4 * ident]
+        cw_flags = cw[:, 5 * d + 4 * ident : 5 * d + 4 * ident + CAMP_FLAGS]
+
+        has_leader = p["leader"] > 0
+        leader_hero_slot = (p["leader"] - 1).clamp(0, HERO_COUNT - 1)
+        party_leader_tok = self._gather_tokens(
+            h, (HERO_START + leader_hero_slot)[:, None], has_leader[:, None]
+        ).squeeze(1)
+        is_camp_or_draft = (p["phase"] == PHASE_CAMP) | (p["phase"] == PHASE_DRAFT)
+
+        c_base = F.linear(h[:, GLOBAL_TOKEN], cw_global, cb) + F.linear(party_leader_tok, cw_leader)
+        cw_flags_t = cw_flags.to(c_base.dtype)
+        c_base = (
+            c_base
+            + has_leader.to(c_base.dtype)[:, None] * cw_flags_t[:, 2]
+            + is_camp_or_draft.to(c_base.dtype)[:, None] * cw_flags_t[:, 4]
+        )  # [B, H]
+
+        p_ctype = F.linear(self.action_type_camp.weight, cw_type)  # [8, H]
+        c_flag0 = cw_flags_t[:, 0]
+        c_flag1 = cw_flags_t[:, 1]
+        c_flag3 = cw_flags_t[:, 3]
+
+        # Action 94 (& 110..113 share exact same features): control [B, 1, H]
+        z_ctrl = (c_base + p_ctype[0]).unsqueeze(1)
+
+        # Actions 95..106: draft champion [12, H] + c_base
+        champ_tok = self.cand_champion_proj(self.champion_id(self._draft_champ_codes))
+        role_tok = self.cand_role_proj(
+            self.role_id(self.champion_roles[self._draft_champ_codes].clamp(0, 2))
+        )
+        p_draft_champ = F.linear(champ_tok, cw_primary) + F.linear(role_tok, cw_secondary) + (p_ctype[1] + c_flag0)
+        z_draft_champ = c_base[:, None, :] + p_draft_champ[None, :, :]  # [B, 12, H]
+
+        # Actions 107..109: draft leader [B, 3, H]
+        p_leader_cand = F.linear(h[:, HERO_START:HERO_END], cw_primary)
+        z_draft_leader = c_base[:, None, :] + p_leader_cand + (p_ctype[2] + c_flag0)
+
+        # Actions 114..119: pick summon (3) & pick upgrade (3)
+        p_offer_prim = F.linear(h[:, OFFER_START : OFFER_START + 3], cw_primary)
+        owner_slot3 = p["offer_owner_slot"][:, :3]
+        owner_ok3 = owner_slot3 >= 0
+        owner_tok3 = self._gather_tokens(
+            h, HERO_START + owner_slot3.clamp(0, HERO_COUNT - 1), owner_ok3
+        )
+        p_offer_sec = F.linear(owner_tok3, cw_secondary)
+        pick_shared = c_base[:, None, :] + p_offer_prim + p_offer_sec + (c_flag0 + c_flag1)
+        z_pick_summon = pick_shared + p_ctype[3]
+        z_pick_upgrade = pick_shared + p_ctype[4]
+
+        # Actions 120..215: scroll swap [B, 96, H] = [B, 2, 16, 3, H]
+        scroll_states = h[:, SCROLL_START:SCROLL_END]
+        scroll_mask = p["scrolls"] > 0
+        scroll_pool = (scroll_states * scroll_mask[..., None].to(scroll_states.dtype)).sum(dim=1) / (
+            scroll_mask.sum(dim=1, keepdim=True).clamp(min=1).to(scroll_states.dtype)
+        )
+        p_scroll_pool = F.linear(scroll_pool, cw_primary)  # [B, H]
+        offer_is_scroll = p["offer_kind"] == 1
+        side0 = 0.5 * (h[:, OFFER_START] + h[:, OFFER_START + 1])
+        side1 = 0.5 * (h[:, OFFER_START + 2] + h[:, OFFER_START + 3])
+        side_tok = torch.stack((side0, side1), dim=1) * offer_is_scroll.to(h.dtype)[:, None, None]
+        p_side_pool = F.linear(side_tok, cw_secondary)  # [B, 2, H]
+        p_swap_side = F.linear(self.swap_side_id.weight, cw_side)  # [2, H]
+        p_swap_rep = F.linear(self.swap_replace_id.weight, cw_replace)  # [16, H]
+        p_swap_drop = F.linear(self.swap_drop_id.weight, cw_drop)  # [3, H]
+        swap_side_base = (
+            c_base[:, None, :]
+            + p_scroll_pool[:, None, :]
+            + p_side_pool
+            + p_swap_side[None, :, :]
+            + (p_ctype[5] + c_flag0)
+            + offer_is_scroll.to(c_base.dtype)[:, None, None] * c_flag3
+        )  # [B, 2, H]
+        swap_rd = (p_swap_rep[:, None, :] + p_swap_drop[None, :, :]).reshape(48, -1)  # [48, H]
+        z_swap = (swap_side_base[:, :, None, :] + swap_rd[None, None, :, :]).reshape(batch, 96, -1)
+
+        # Unique camp rows: 1 (ctrl) + 12 + 3 + 3 + 3 + 96 = 118
+        z_camp_unique = torch.cat(
+            (z_ctrl, z_draft_champ, z_draft_leader, z_pick_summon, z_pick_upgrade, z_swap),
+            dim=1,
+        )
+        s_camp_u = self._mlp_tail(self.camp_candidate, z_camp_unique)  # [B, 118]
+        s_ctrl = s_camp_u[:, 0:1]
+        s_camp = torch.cat(
+            (
+                s_ctrl,              # 94
+                s_camp_u[:, 1:16],   # 95..109
+                s_ctrl.expand(-1, 4),  # 110..113
+                s_camp_u[:, 16:],    # 114..215
+            ),
+            dim=1,
+        )  # [B, 122]
+
+        return torch.cat((s_battle_lo, s_camp, s_battle_hi), dim=1).float()
+
+    def _encode_and_project(
+        self, obs: torch.Tensor, *, canonical_board: bool = False
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]:
+        """Static-shape encoder + factorized first-layer projections (100% CUDA-Graph friendly)."""
+        obs_l = obs if obs.dtype == torch.long else obs.long()
+        p = self._parse_obs(obs_l, None, None)
+        tokens, token_mask = self._encode_tokens(p)
+        h = self._encode(tokens, token_mask, p, canonical_board=canonical_board)
+
+        batch = h.shape[0]
+        d = self.d_model
+        ident = self.id_dim
+
+        # --- Battle head factorized projections ----------------------------
+        bw = self.battle_candidate[0].weight
+        bb = self.battle_candidate[0].bias
+        bw_global = bw[:, 0:d]
+        bw_hero = bw[:, d : 2 * d]
+        bw_start = bw[:, 2 * d : 3 * d]
+        bw_target = bw[:, 3 * d : 4 * d]
+        bw_slot = bw[:, 4 * d : 5 * d]
+        bw_skill = bw[:, 5 * d : 5 * d + ident]
+        bw_type = bw[:, 5 * d + ident : 5 * d + 2 * ident]
+        bw_flags = bw[:, 5 * d + 2 * ident : 5 * d + 2 * ident + BATTLE_FLAGS]
+
+        p_global = F.linear(h[:, GLOBAL_TOKEN], bw_global, bb)  # [B, H]
+        dt = p_global.dtype
+        bw_flags_t = bw_flags.to(dt)
+        p_global = p_global + p["in_battle"].to(dt)[:, None] * bw_flags_t[:, 4]
+
+        p_hero = F.linear(h[:, HERO_START:HERO_END], bw_hero)  # [B, 3, H]
+        hero_found = p["hero_found"]
+        start_tok = self._gather_tokens(
+            h, TILE_START + p["hero_tile"].clamp(0, TILE_COUNT - 1), hero_found
+        )
+        p_start = F.linear(start_tok, bw_start) + hero_found.to(dt)[..., None] * bw_flags_t[:, 1]
+        p_tile = F.linear(h[:, TILE_START:TILE_END], bw_target)  # [B, 31, H]
+        p_slot_all = F.linear(h[:, SCROLL_START:SUMMON_END], bw_slot)  # [B, 16, H]
+        p_scroll_slot = p_slot_all[:, :SCROLL_SLOTS]
+        p_summon_slot = p_slot_all[:, SCROLL_SLOTS:]
+
+        all_skill_emb = torch.cat(
+            (
+                self.skill_id(p["roster"].clamp(0, CHAMPION_EMBEDDINGS - 1)),
+                self.scroll_id(p["scrolls"].clamp(0, SCROLL_EMBEDDINGS - 1)),
+                self.summon_id(
+                    p["summons"].reshape(batch, SUMMON_SLOTS).clamp(0, SUMMON_EMBEDDINGS - 1)
+                ),
+            ),
+            dim=1,
+        )  # [B, 19, ident]
+        p_all_skill = F.linear(all_skill_emb, bw_skill)
+        p_basic_skill = p_all_skill[:, :HERO_COUNT]
+        p_scroll_skill = p_all_skill[:, HERO_COUNT : HERO_COUNT + SCROLL_SLOTS]
+        p_summon_skill = p_all_skill[:, HERO_COUNT + SCROLL_SLOTS :]
+        p_btype = F.linear(self.action_type_battle.weight, bw_type)  # [4, H]
+
+        flag_02 = bw_flags_t[:, 0] + bw_flags_t[:, 2]
+        flag_3 = bw_flags_t[:, 3]
+
+        z_end = (p_global + p_btype[0]).unsqueeze(1)  # [B, 1, H]
+        basic_actor = (
+            p_global[:, None, :] + p_hero + p_start + p_basic_skill + (p_btype[1] + flag_02)
+        )  # [B, 3, H]
+        z_scroll = (
+            p_global[:, None, :] + p_scroll_slot + p_scroll_skill + (p_btype[2] + flag_3)
+        )  # [B, 4, H]
+        summon_hero = (
+            p_global[:, None, :] + p_hero + p_start + (p_btype[3] + flag_02 + flag_3)
+        )  # [B, 3, H]
+        summon_slot = (
+            summon_hero.repeat_interleave(SUMMONS_PER_HERO, dim=1)
+            + p_summon_slot
+            + p_summon_skill
+        )  # [B, 12, H]
+        b_left = torch.cat((z_end, basic_actor, z_scroll, summon_slot), dim=1)  # [B, 20, H]
+        b_right = F.pad(p_tile, (0, 0, 0, 1))  # [B, 32, H], slot 31 is zeros
+
+        # --- Camp head factorized projections ------------------------------
+        cw = self.camp_candidate[0].weight
+        cb = self.camp_candidate[0].bias
+        cw_global = cw[:, 0:d]
+        cw_primary = cw[:, d : 2 * d]
+        cw_secondary = cw[:, 2 * d : 3 * d]
+        cw_leader = cw[:, 3 * d : 4 * d]
+        cw_type = cw[:, 5 * d : 5 * d + ident]
+        cw_side = cw[:, 5 * d + ident : 5 * d + 2 * ident]
+        cw_replace = cw[:, 5 * d + 2 * ident : 5 * d + 3 * ident]
+        cw_drop = cw[:, 5 * d + 3 * ident : 5 * d + 4 * ident]
+        cw_flags = cw[:, 5 * d + 4 * ident : 5 * d + 4 * ident + CAMP_FLAGS]
+
+        has_leader = p["leader"] > 0
+        leader_hero_slot = (p["leader"] - 1).clamp(0, HERO_COUNT - 1)
+        party_leader_tok = self._gather_tokens(
+            h, (HERO_START + leader_hero_slot)[:, None], has_leader[:, None]
+        ).squeeze(1)
+        is_camp_or_draft = (p["phase"] == PHASE_CAMP) | (p["phase"] == PHASE_DRAFT)
+
+        c_base = F.linear(h[:, GLOBAL_TOKEN], cw_global, cb) + F.linear(
+            party_leader_tok, cw_leader
+        )
+        cdt = c_base.dtype
+        cw_flags_t = cw_flags.to(cdt)
+        c_base = (
+            c_base
+            + has_leader.to(cdt)[:, None] * cw_flags_t[:, 2]
+            + is_camp_or_draft.to(cdt)[:, None] * cw_flags_t[:, 4]
+        )  # [B, H]
+
+        p_ctype = F.linear(self.action_type_camp.weight, cw_type)
+        c_flag0 = cw_flags_t[:, 0]
+        c_flag1 = cw_flags_t[:, 1]
+        c_flag3 = cw_flags_t[:, 3]
+
+        z_ctrl = (c_base + p_ctype[0]).unsqueeze(1)  # [B, 1, H]
+        p_leader_cand = F.linear(h[:, HERO_START:HERO_END], cw_primary)
+        z_draft_leader = c_base[:, None, :] + p_leader_cand + (p_ctype[2] + c_flag0)  # [B, 3, H]
+
+        p_offer_prim = F.linear(h[:, OFFER_START : OFFER_START + 3], cw_primary)
+        owner_slot3 = p["offer_owner_slot"][:, :3]
+        owner_ok3 = owner_slot3 >= 0
+        owner_tok3 = self._gather_tokens(
+            h, HERO_START + owner_slot3.clamp(0, HERO_COUNT - 1), owner_ok3
+        )
+        p_offer_sec = F.linear(owner_tok3, cw_secondary)
+        pick_shared = c_base[:, None, :] + p_offer_prim + p_offer_sec + (c_flag0 + c_flag1)
+        z_pick_summon = pick_shared + p_ctype[3]  # [B, 3, H]
+        z_pick_upgrade = pick_shared + p_ctype[4]  # [B, 3, H]
+
+        scroll_states = h[:, SCROLL_START:SCROLL_END]
+        scroll_mask = p["scrolls"] > 0
+        scroll_pool = (scroll_states * scroll_mask[..., None].to(scroll_states.dtype)).sum(
+            dim=1
+        ) / (scroll_mask.sum(dim=1, keepdim=True).clamp(min=1).to(scroll_states.dtype))
+        p_scroll_pool = F.linear(scroll_pool, cw_primary)
+        offer_is_scroll = p["offer_kind"] == 1
+        side0 = 0.5 * (h[:, OFFER_START] + h[:, OFFER_START + 1])
+        side1 = 0.5 * (h[:, OFFER_START + 2] + h[:, OFFER_START + 3])
+        side_tok = torch.stack((side0, side1), dim=1) * offer_is_scroll.to(h.dtype)[:, None, None]
+        p_side_pool = F.linear(side_tok, cw_secondary)
+        p_swap_side = F.linear(self.swap_side_id.weight, cw_side)
+        swap_side_base = (
+            c_base[:, None, :]
+            + p_scroll_pool[:, None, :]
+            + p_side_pool
+            + p_swap_side[None, :, :]
+            + (p_ctype[5] + c_flag0)
+            + offer_is_scroll.to(cdt)[:, None, None] * c_flag3
+        )  # [B, 2, H]
+        c_left = torch.cat(
+            (z_ctrl, c_base.unsqueeze(1), z_draft_leader, z_pick_summon, z_pick_upgrade, swap_side_base),
+            dim=1,
+        )  # [B, 13, H]
+
+        champ_tok = self.cand_champion_proj(self.champion_id(self._draft_champ_codes))
+        role_tok = self.cand_role_proj(
+            self.role_id(self.champion_roles[self._draft_champ_codes].clamp(0, 2))
+        )
+        p_draft_champ = (
+            F.linear(champ_tok, cw_primary) + F.linear(role_tok, cw_secondary) + (p_ctype[1] + c_flag0)
+        )  # [12, H]
+        p_swap_rep = F.linear(self.swap_replace_id.weight, cw_replace)
+        p_swap_drop = F.linear(self.swap_drop_id.weight, cw_drop)
+        swap_rd = (p_swap_rep[:, None, :] + p_swap_drop[None, :, :]).reshape(48, -1)  # [48, H]
+        c_static = torch.cat(
+            (torch.zeros((1, p_draft_champ.shape[-1]), dtype=cdt, device=h.device), p_draft_champ, swap_rd),
+            dim=0,
+        )  # [61, H]
+
+        trunk = self.value_trunk(h[:, GLOBAL_TOKEN])
+        campaign_logit = self.campaign_out(trunk).squeeze(-1).float()
+        future_clear = torch.sigmoid(self.future_out(trunk).squeeze(-1).float())
+        battle_logit = self.battle_out(trunk).squeeze(-1).float()
+        return b_left, b_right, c_left, c_static, campaign_logit, future_clear, battle_logit, trunk
+
+    def _score_sparse_legal(
+        self,
+        b_left: torch.Tensor,
+        b_right: torch.Tensor,
+        c_left: torch.Tensor,
+        c_static: torch.Tensor,
+        legal: torch.Tensor,
+    ) -> torch.Tensor:
+        """Score ONLY legal actions using factorized projections (~10x less MLP compute & VRAM)."""
+        batch = b_left.shape[0]
+        scores = torch.full(
+            (batch, ACTION_COUNT), float("-inf"), dtype=torch.float32, device=b_left.device
+        )
+        b_rows, b_acts = (legal & self._is_battle_action).nonzero(as_tuple=True)
+        if b_rows.numel() > 0:
+            z_b = b_left[b_rows, self._b_left_idx[b_acts]] + b_right[b_rows, self._b_right_idx[b_acts]]
+            scores[b_rows, b_acts] = self._mlp_tail(self.battle_candidate, z_b).float()
+        c_rows, c_acts = (legal & self._is_camp_action).nonzero(as_tuple=True)
+        if c_rows.numel() > 0:
+            z_c = c_left[c_rows, self._c_left_idx[c_acts]] + c_static[self._c_static_idx[c_acts]]
+            scores[c_rows, c_acts] = self._mlp_tail(self.camp_candidate, z_c).float()
+        return scores
+
+    def forward_packed(
+        self,
+        obs: torch.Tensor,
+        legal: torch.Tensor,
+        *,
+        cap_b: int,
+        cap_c: int,
+        packed_bits: bool = False,
+        canonical_board: bool = True,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Static-shape flat-sparse forward (CUDA-Graph safe, ~10x less candidate MLP compute).
+
+        Returns ``(scores, campaign_logit, future_clear, battle_logit, hidden, counters, choices)``.
+        """
+        from entity_v2_triton import pack_legal_592
+
+        b_left, b_right, c_left, c_static, campaign_logit, future_clear, battle_logit, trunk = (
+            self._encode_and_project(obs, canonical_board=canonical_board)
+        )
+        batch = b_left.shape[0]
+        b_rows, b_acts, c_rows, c_acts, counters, choices = pack_legal_592(
+            legal, cap_b, cap_c, packed_bits=packed_bits
+        )
+        b_rows_safe = b_rows.clamp(max=batch - 1)
+        z_b = b_left[b_rows_safe, self._b_left_idx[b_acts]] + b_right[b_rows_safe, self._b_right_idx[b_acts]]
+        s_b = self._mlp_tail(self.battle_candidate, z_b).float()
+
+        c_rows_safe = c_rows.clamp(max=batch - 1)
+        z_c = c_left[c_rows_safe, self._c_left_idx[c_acts]] + c_static[self._c_static_idx[c_acts]]
+        s_c = self._mlp_tail(self.camp_candidate, z_c).float()
+
+        scores_flat = torch.full(
+            ((batch + 1) * ACTION_COUNT,),
+            float("-inf"),
+            dtype=torch.float32,
+            device=b_left.device,
+        )
+        all_idx = torch.cat((b_rows * ACTION_COUNT + b_acts, c_rows * ACTION_COUNT + c_acts), dim=0)
+        all_s = torch.cat((s_b, s_c), dim=0)
+        scores_flat = scores_flat.scatter(0, all_idx, all_s)
+        scores = scores_flat[: batch * ACTION_COUNT].view(batch, ACTION_COUNT)
+        return scores, campaign_logit, future_clear, battle_logit, trunk, counters, choices
+
+    def forward_compact(
+        self,
+        obs: torch.Tensor,
+        legal: torch.Tensor,
+        *,
+        sparse: bool = True,
+        canonical_board: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Fast compile-friendly forward returning ``(logits, campaign_logit, future_clear, battle_logit, hidden)``."""
+        legal_b = legal if legal.dtype == torch.bool else legal != 0
+        if sparse:
+            b_left, b_right, c_left, c_static, campaign_logit, future_clear, battle_logit, trunk = (
+                self._encode_and_project(obs, canonical_board=canonical_board)
+            )
+            scores = self._score_sparse_legal(b_left, b_right, c_left, c_static, legal_b)
+            return scores, campaign_logit, future_clear, battle_logit, trunk
+        obs_l = obs if obs.dtype == torch.long else obs.long()
+        p = self._parse_obs(obs_l, None, None)
+        tokens, token_mask = self._encode_tokens(p)
+        h = self._encode(tokens, token_mask, p, canonical_board=canonical_board)
+        scores = self._score_all_actions_factorized(h, p).masked_fill(~legal_b, float("-inf"))
+        trunk = self.value_trunk(h[:, GLOBAL_TOKEN])
+        campaign_logit = self.campaign_out(trunk).squeeze(-1).float()
+        future_clear = torch.sigmoid(self.future_out(trunk).squeeze(-1).float())
+        battle_logit = self.battle_out(trunk).squeeze(-1).float()
+        return scores, campaign_logit, future_clear, battle_logit, trunk
+
     # -- forward ------------------------------------------------------------
 
     def forward(
@@ -1605,7 +2210,6 @@ class EntityV2(nn.Module):
         )
 
         p = self._parse_obs(obs, phase, hero_tiles)
-        p["offer_owner_slot"] = self._offer_owner_slots(p)
         tokens, token_mask = self._encode_tokens(p)
         h = self._encode(tokens, token_mask, p)
 
@@ -1625,7 +2229,7 @@ class EntityV2(nn.Module):
         scores.scatter_reduce_(
             1,
             cand_ids.clamp(0, ACTION_COUNT - 1),
-            candidate_scores,
+            candidate_scores.float(),
             reduce="amax",
             include_self=True,
         )
@@ -1634,9 +2238,9 @@ class EntityV2(nn.Module):
 
         global_state = h[:, GLOBAL_TOKEN]
         trunk = self.value_trunk(global_state)
-        campaign_logit = self.campaign_out(trunk).squeeze(-1)
-        future_clear = torch.sigmoid(self.future_out(trunk).squeeze(-1))
-        battle_logit = self.battle_out(trunk).squeeze(-1)
+        campaign_logit = self.campaign_out(trunk).squeeze(-1).float()
+        future_clear = torch.sigmoid(self.future_out(trunk).squeeze(-1).float())
+        battle_logit = self.battle_out(trunk).squeeze(-1).float()
 
         out = {
             "scores": scores,

@@ -16,8 +16,9 @@ from torch import nn
 from torch.nn import functional as F
 
 from astrals import Batch, Status
-from eval_legend_model import (BATTLE, CAMP, DRAFT, cleared, evaluate_campaigns,
+from eval_legend_model import (BATTLE, CAMP, DRAFT, VICTORY, cleared, evaluate_campaigns,
                                MAX_BATTLE_ACTIONS, MAX_DECISIONS)
+from fast_entity_v2 import FastPPORunner, fast_gpu_enabled
 from offline_data import load_dataset
 from train_offline import checkpoint_model, load_checkpoint, metrics_path, save_checkpoint, selection_key
 
@@ -301,6 +302,230 @@ def update(model, optimizer, segments, args, rng):
                 battle_rows=int((~outside).sum()), excluded_rows=int((~valid).sum()))
 
 
+@dataclass
+class FastSegment:
+    row_ids: np.ndarray
+    phases: np.ndarray
+    actions: np.ndarray
+    log_probs: np.ndarray
+    values: np.ndarray
+    rewards: np.ndarray
+    boundary: str = ""
+    successor_phase: int = -1
+    bootstrap: float | None = None
+
+    def targets(self):
+        outside = self.phases != BATTLE
+        aligned = self.boundary == "terminal" or self.successor_phase in (DRAFT, CAMP)
+        return dual_gae(
+            self.values.astype(np.float32, copy=False),
+            self.rewards.astype(np.float32, copy=False),
+            outside,
+            bootstrap=self.bootstrap,
+            next_outside=aligned,
+        )
+
+
+def _cleared_vec(obs: np.ndarray) -> np.ndarray:
+    phase = obs[:, 0]
+    return np.where(
+        phase == VICTORY,
+        12,
+        np.minimum(12, obs[:, 1].astype(np.int32) * 3 + obs[:, 2].astype(np.int32) + (phase == CAMP)),
+    )
+
+
+@torch.no_grad()
+def collect_fast(runner: FastPPORunner, env: Batch, seeds, args, *, starts=None):
+    """GPU-slab + CUDA-Graphed synchronous rollout with vectorized bookkeeping."""
+    count = len(seeds)
+    active = np.ones(count, dtype=bool)
+    steps = np.zeros(count, dtype=np.int32)
+    battle_steps = np.zeros(count, dtype=np.int32)
+    seg_start = np.zeros(count, dtype=np.int32)
+    seg_len = np.zeros(count, dtype=np.int32)
+    pending_cut: dict[int, FastSegment] = {}
+    trunc_boots: list[tuple[np.ndarray, np.ndarray, FastSegment]] = []
+    segments: list[FastSegment] = []
+    stats = Counter()
+
+    max_t = args.max_decisions + 1
+    hist_row_id = np.empty((max_t, count), dtype=np.int32)
+    hist_phase = np.empty((max_t, count), dtype=np.int8)
+    hist_act = np.empty((max_t, count), dtype=np.int32)
+    hist_lp = np.empty((max_t, count), dtype=np.float32)
+    hist_val = np.empty((max_t, count), dtype=np.float32)
+    hist_rew = np.empty((max_t, count), dtype=np.float32)
+
+    obs, legal = env.reset(np.asarray(seeds, dtype=np.uint64))
+    if starts is not None:
+        obs, legal = replay_starts(env, starts, obs, legal)
+        init_clears = np.array([cleared(s.first.obs) for s in starts], dtype=np.int32)
+    else:
+        init_clears = None
+
+    cursor = 0
+    step_t = 0
+    while active.any():
+        phase = obs[:, 0].copy()
+        battle = phase == BATTLE
+        live_ok = (phase == BATTLE) | (phase == CAMP) | (phase == DRAFT)
+        # 592 == 74 * 8: view as uint64 for an 8x faster non-empty legal check without copying.
+        has_legal = (legal.view(np.uint64) != 0).any(axis=1)
+        if not live_ok[active].all() or not has_legal[active].all():
+            raise RuntimeError("active rollout slot has no decision")
+        before_all = _cleared_vec(obs)
+
+        active_slots = np.flatnonzero(active)
+        n_act = len(active_slots)
+        actions_all, lps_all, vals_all, s_obs_gpu, s_legal_gpu, compacted = runner.sample_all(
+            obs, legal, active, active_slots
+        )
+
+        # Fill cut-segment bootstraps from the exact value of their next-step successor obs.
+        if pending_cut:
+            for slot, seg_c in pending_cut.items():
+                seg_c.bootstrap = float(vals_all[slot])
+            pending_cut.clear()
+
+        buf_obs, buf_legal = runner.ensure_rollout_buf(cursor + n_act)
+        if compacted or n_act == count:
+            buf_obs[cursor : cursor + n_act].copy_(s_obs_gpu)
+            buf_legal[cursor : cursor + n_act].copy_(s_legal_gpu)
+        else:
+            act_t = torch.as_tensor(active_slots, dtype=torch.int64, device=runner.device)
+            buf_obs[cursor : cursor + n_act].copy_(s_obs_gpu.index_select(0, act_t))
+            buf_legal[cursor : cursor + n_act].copy_(s_legal_gpu.index_select(0, act_t))
+
+        hist_row_id[step_t, active_slots] = np.arange(cursor, cursor + n_act, dtype=np.int32)
+        cursor += n_act
+        hist_phase[step_t] = phase
+        hist_lp[step_t] = lps_all
+        hist_val[step_t] = vals_all
+
+        actions = np.where(active, actions_all, -1).astype(np.int32, copy=False)
+        hist_act[step_t] = actions
+
+        steps[active] += 1
+        seg_len[active] += 1
+        battle_steps[~battle] = 0
+        battle_steps[active & battle] += 1
+
+        obs, legal, result = env.step(actions)
+        if not np.array_equal(result[:, 3], np.where(active, Status.OK, Status.SKIPPED)):
+            raise RuntimeError("unexpected native rollout status")
+
+        after_all = _cleared_vec(obs)
+        next_phase = obs[:, 0]
+        native_terminal = result[:, 1] != 0
+        battle_end = battle & (native_terminal | (next_phase == CAMP))
+        terminal = native_terminal | ((starts is not None) & battle_end)
+        truncated = (~terminal) & (
+            (result[:, 2] != 0)
+            | (steps >= args.max_decisions)
+            | ((next_phase == BATTLE) & (battle_steps >= args.max_battle_actions))
+        )
+        cut = (
+            (starts is None)
+            & (args.segment_steps > 0)
+            & (next_phase == CAMP)
+            & battle
+            & (seg_len >= args.segment_steps)
+        )
+        if starts is not None:
+            rewards_all = np.where(battle_end, np.where(after_all > before_all, 1.0, -1.0), 0.0).astype(np.float32)
+        else:
+            rewards_all = (args.clear_reward * (after_all - before_all) + result[:, 0].astype(np.float32)).astype(np.float32)
+        hist_rew[step_t] = rewards_all
+
+        events = active & (terminal | truncated | cut)
+        if events.any():
+            next_live = (next_phase == BATTLE) | (next_phase == CAMP) | (next_phase == DRAFT)
+            for slot in np.flatnonzero(events):
+                t0 = int(seg_start[slot])
+                t1 = step_t + 1
+                is_term = bool(terminal[slot])
+                is_trunc = bool(truncated[slot])
+                seg = FastSegment(
+                    row_ids=hist_row_id[t0:t1, slot].copy(),
+                    phases=hist_phase[t0:t1, slot].copy(),
+                    actions=hist_act[t0:t1, slot].copy(),
+                    log_probs=hist_lp[t0:t1, slot].copy(),
+                    values=hist_val[t0:t1, slot].copy(),
+                    rewards=hist_rew[t0:t1, slot].copy(),
+                    boundary="terminal" if is_term else ("truncated" if is_trunc else "segment"),
+                    bootstrap=0.0 if is_term else None,
+                )
+                if is_term:
+                    stats["wins"] += int((after_all[slot] > before_all[slot]) if starts is not None else result[slot, 0] > 0)
+                has_succ = bool(next_live[slot]) and bool(legal[slot].any())
+                if has_succ:
+                    seg.successor_phase = int(next_phase[slot])
+                    if is_trunc:
+                        trunc_boots.append((obs[slot].copy(), legal[slot].copy(), seg))
+                    elif not is_term:
+                        pending_cut[slot] = seg
+                segments.append(seg)
+                seg_start[slot] = t1
+                seg_len[slot] = 0
+                if is_term or is_trunc:
+                    active[slot] = False
+                    stats["truncated"] += int(is_trunc)
+                    stats["clears"] += int(after_all[slot]) - (int(init_clears[slot]) if init_clears is not None else 0)
+        step_t += 1
+
+    if trunc_boots:
+        b_obs = np.stack([item[0] for item in trunc_boots], axis=0)
+        b_leg = np.stack([item[1] for item in trunc_boots], axis=0)
+        b_vals = runner.value_batch(b_obs, b_leg)
+        for (_, _, seg), val in zip(trunc_boots, b_vals):
+            seg.bootstrap = float(val)
+
+    buf_obs, buf_legal = runner.ensure_rollout_buf(max(cursor, 1))
+    stats.update(
+        steps=int(steps.sum()),
+        segments=len(segments),
+        episodes=count,
+        intermediate_segments=sum(s.boundary == "segment" for s in segments),
+    )
+    return segments, dict(stats), buf_obs, buf_legal
+
+
+def update_fast(runner: FastPPORunner, segments, buf_obs, buf_legal, args, rng):
+    row_ids = np.concatenate([s.row_ids for s in segments])
+    phases = np.concatenate([s.phases for s in segments])
+    actions = np.concatenate([s.actions for s in segments])
+    old_lp = np.concatenate([s.log_probs for s in segments]).astype(np.float32, copy=False)
+    advantages, returns = map(np.concatenate, zip(*(s.targets() for s in segments)))
+    valid = np.isfinite(advantages) & np.isfinite(returns)
+    if not valid.any():
+        raise RuntimeError("rollout has no usable value targets")
+    outside = phases[valid] != BATTLE
+    advantages = normalize(advantages[valid], outside)
+
+    n_valid = int(valid.sum())
+    runner.ensure_slabs(n_valid)
+    v_ids = torch.as_tensor(row_ids[valid], dtype=torch.int64, device=runner.device)
+    runner._slab_obs[:n_valid].copy_(buf_obs.index_select(0, v_ids))
+    runner._slab_legal[:n_valid].copy_(buf_legal.index_select(0, v_ids))
+    runner._slab_act[:n_valid].copy_(torch.as_tensor(actions[valid], dtype=torch.int64, device=runner.device))
+    runner._slab_lp[:n_valid].copy_(torch.as_tensor(old_lp[valid], dtype=torch.float32, device=runner.device))
+    runner._slab_adv[:n_valid].copy_(torch.as_tensor(advantages, dtype=torch.float32, device=runner.device))
+    runner._slab_ret[:n_valid].copy_(torch.as_tensor(returns[valid], dtype=torch.float32, device=runner.device))
+
+    averages, epochs_ran, updates = runner.run_ppo_update(
+        n_valid, rng, epochs=EPOCHS, kl_limit=KL_LIMIT
+    )
+    return dict(
+        zip(("policy_loss", "value_mse", "entropy", "approx_kl"), map(float, averages)),
+        epochs=epochs_ran,
+        optimizer_steps=updates,
+        outside_rows=int(outside.sum()),
+        battle_rows=int((~outside).sum()),
+        excluded_rows=int((~valid).sum()),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--init", type=Path, required=True)
@@ -324,6 +549,8 @@ def main():
     parser.add_argument("--eval-every", type=int, default=5)
     parser.add_argument("--dev-split", default="dev2")
     parser.add_argument("--eval-episodes", type=int, default=64)
+    parser.add_argument("--allow-repeat-seeds", action="store_true",
+                        help="sample training seeds with replacement when --batch-size exceeds pool size")
     args = parser.parse_args()
     if (min(args.iterations, args.batch_size, args.minibatch, args.threads, args.workers,
             args.max_decisions, args.max_battle_actions, args.eval_every, args.eval_episodes) < 1
@@ -351,7 +578,7 @@ def main():
         if not starts:
             parser.error("no training battles found in --battle-data")
     pool = starts if starts is not None else train_seeds
-    if args.batch_size > len(pool):
+    if args.batch_size > len(pool) and not args.allow_repeat_seeds:
         parser.error("--batch-size exceeds the training pool")
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
@@ -363,7 +590,20 @@ def main():
     if critic_state is not None and bool(args.battle_data) != payload["training"]["single_battle"]:
         critic_state = None  # Changed reward horizon; start the scalar critic fresh.
     model = PPOPolicy(checkpoint_model(payload), critic_state).to(args.device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
+    use_fast = fast_gpu_enabled(model, args.device)
+    if use_fast:
+        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5, fused=True, capturable=True)
+        fast_runner = FastPPORunner(
+            model, optimizer, args.batch_size, args.minibatch, args.device,
+            clip=CLIP, battle_entropy=BATTLE_ENTROPY, outside_entropy=OUTSIDE_ENTROPY,
+        )
+        persistent_env = Batch(
+            np.arange(args.batch_size, dtype=np.uint64), workers=args.workers, scenario="legend-full-random"
+        )
+    else:
+        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
+        fast_runner = None
+        persistent_env = None
     training = dict(single_battle=starts is not None, init_checkpoint=str(args.init),
                     reference="AlphaDefect-Public@51b6ccba61d181740a040be0d76874a8f72ad544", gamma=1.0, micro_lambda=MICRO_LAMBDA,
                     macro_lambda=MACRO_LAMBDA, clip=CLIP, epochs=EPOCHS, kl_limit=KL_LIMIT,
@@ -379,42 +619,57 @@ def main():
     metrics = metrics_path(args.out)
     metrics.parent.mkdir(parents=True, exist_ok=True)
     payload.pop("critic", None)
-    with metrics.open("w", encoding="utf-8") as sink:
-        for iteration in range(args.iterations + 1):
-            started = time.monotonic()
-            record = {"iteration": iteration}
-            exhausted = bool(args.max_sampled_steps is not None
-                             and total_steps >= args.max_sampled_steps)
-            if iteration:
+    try:
+        with metrics.open("w", encoding="utf-8") as sink:
+            for iteration in range(args.iterations + 1):
+                started = time.monotonic()
+                record = {"iteration": iteration}
+                exhausted = bool(args.max_sampled_steps is not None
+                                 and total_steps >= args.max_sampled_steps)
+                if iteration:
+                    if exhausted:
+                        record["stopped"] = "sampled_step_budget"
+                    else:
+                        selected = [pool[i] for i in rng.choice(
+                            len(pool), size=args.batch_size, replace=args.allow_repeat_seeds and args.batch_size > len(pool)
+                        )]
+                        seeds = selected if starts is None else [start.seed for start in selected]
+                        if fast_runner is not None:
+                            segments, rollout, buf_obs, buf_legal = collect_fast(
+                                fast_runner, persistent_env, seeds, args, starts=None if starts is None else selected
+                            )
+                            total_steps += rollout["steps"]
+                            record.update(rollout=rollout, update=update_fast(
+                                fast_runner, segments, buf_obs, buf_legal, args, rng
+                            ))
+                        else:
+                            segments, rollout = collect(model, seeds, args, starts=None if starts is None else selected)
+                            total_steps += rollout["steps"]
+                            record.update(rollout=rollout, update=update(model, optimizer, segments, args, rng))
+                record["total_sampled_steps"] = total_steps
+                if exhausted or iteration % args.eval_every == 0 or iteration == args.iterations:
+                    record["dev"], _ = evaluate_campaigns(model.policy, dev_seeds, device=args.device,
+                        batch_size=args.batch_size, workers=args.workers, max_decisions=args.max_decisions,
+                        max_battle_actions=args.max_battle_actions)
+                record["seconds"] = time.monotonic() - started
+                history.append(record)
+                if "dev" in record:
+                    key = selection_key(record["dev"], 0.0)
+                    if best is None or key > best:
+                        best = key
+                        payload["model"]["state_dict"] = model.policy.state_dict()
+                        payload.update(training=training, objective="ppo", best_epoch=iteration, metrics=record,
+                                       history=history, ppo_critic=model.critic.state_dict(), created_unix=int(time.time()))
+                        save_checkpoint(args.out, payload)
+                line = json.dumps(record)
+                sink.write(line + "\n")
+                sink.flush()
+                print(line, flush=True)
                 if exhausted:
-                    record["stopped"] = "sampled_step_budget"
-                else:
-                    selected = [pool[i] for i in rng.choice(len(pool), size=args.batch_size, replace=False)]
-                    seeds = selected if starts is None else [start.seed for start in selected]
-                    segments, rollout = collect(model, seeds, args, starts=None if starts is None else selected)
-                    total_steps += rollout["steps"]
-                    record.update(rollout=rollout, update=update(model, optimizer, segments, args, rng))
-            record["total_sampled_steps"] = total_steps
-            if exhausted or iteration % args.eval_every == 0 or iteration == args.iterations:
-                record["dev"], _ = evaluate_campaigns(model.policy, dev_seeds, device=args.device,
-                    batch_size=args.batch_size, workers=args.workers, max_decisions=args.max_decisions,
-                    max_battle_actions=args.max_battle_actions)
-            record["seconds"] = time.monotonic() - started
-            history.append(record)
-            if "dev" in record:
-                key = selection_key(record["dev"], 0.0)
-                if best is None or key > best:
-                    best = key
-                    payload["model"]["state_dict"] = model.policy.state_dict()
-                    payload.update(training=training, objective="ppo", best_epoch=iteration, metrics=record,
-                                   history=history, ppo_critic=model.critic.state_dict(), created_unix=int(time.time()))
-                    save_checkpoint(args.out, payload)
-            line = json.dumps(record)
-            sink.write(line + "\n")
-            sink.flush()
-            print(line, flush=True)
-            if exhausted:
-                break
+                    break
+    finally:
+        if persistent_env is not None:
+            persistent_env.close()
 
 
 if __name__ == "__main__":

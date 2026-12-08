@@ -245,6 +245,17 @@ class PolicyAdapter(nn.Module):
             return self.backbone(obs, legal)
         # ABI observations are integral; EntityV2Policy._as_obs rejects floats.
         integer_obs = obs.long() if (obs.is_floating_point() or obs.dtype == torch.bool) else obs
+        if hasattr(self.backbone, "forward_compact"):
+            logits, campaign_logit, future_clear, battle_logit, hidden = self.backbone.forward_compact(
+                integer_obs, legal
+            )
+            return PolicyOutputs(
+                logits=logits,
+                campaign_logit=campaign_logit,
+                future_clear=future_clear,
+                battle_logit=battle_logit,
+                hidden=hidden,
+            )
         return self._entity_outputs(self.backbone(integer_obs, legal), obs, legal)
 
     def _entity_outputs(self, raw, obs: torch.Tensor, legal: torch.Tensor) -> PolicyOutputs:

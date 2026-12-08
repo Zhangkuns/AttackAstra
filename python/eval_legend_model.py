@@ -19,6 +19,7 @@ import numpy as np
 import torch
 
 from astrals import Batch, Status
+from fast_entity_v2 import get_eval_runner
 
 MAX_DECISIONS = 512
 MAX_BATTLE_ACTIONS = 128
@@ -64,15 +65,19 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
     battle_actions = np.zeros(slots, dtype=np.uint32)
     finished = {}
     started_at = time.monotonic()
+    runner = None
     if model is not None:
         model.eval()
+        if mode != "teacher":
+            runner = get_eval_runner(model, slots, device)
 
     with Batch(seed_buffer, workers=workers, scenario="legend-full-random") as env:
         obs, mask = env.observe()
         while active.any():
-            phases = obs[:, 0].copy()
+            phases = obs[:, 0]
             battle = phases == BATTLE
-            if np.any(active & (~mask.any(axis=1) | ~np.isin(phases, (BATTLE, CAMP, DRAFT)))):
+            live_phase = (phases == BATTLE) | (phases == CAMP) | (phases == DRAFT)
+            if np.any(active & (~mask.any(axis=1) | ~live_phase)):
                 raise RuntimeError("active campaign has no legal decision")
             battle_actions[~battle] = 0
             teacher = active & (
@@ -84,15 +89,21 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
             if teacher.any():
                 actions = env.teacher_actions(teacher, decisions, battle_actions)
             if model_slots.any():
-                obs_t = torch.as_tensor(obs[model_slots], dtype=torch.long, device=device)
-                legal_t = torch.as_tensor(mask[model_slots], dtype=torch.bool, device=device)
-                with torch.inference_mode():
-                    output = model(obs_t, legal_t)
-                    logits = output.logits if hasattr(output, "logits") else output["logits"]
-                    scores = logits.masked_fill(~legal_t, -torch.inf)
-                    if not torch.isfinite(scores[legal_t]).all():
-                        raise RuntimeError("nonfinite policy score for a legal action")
-                    actions[model_slots] = scores.argmax(dim=1).cpu().numpy()
+                if runner is not None:
+                    if model_slots.all():
+                        actions[:] = runner.greedy_actions(obs, mask)
+                    else:
+                        actions[model_slots] = runner.greedy_actions(obs[model_slots], mask[model_slots])
+                else:
+                    obs_t = torch.as_tensor(obs[model_slots], dtype=torch.long, device=device)
+                    legal_t = torch.as_tensor(mask[model_slots], dtype=torch.bool, device=device)
+                    with torch.inference_mode():
+                        output = model(obs_t, legal_t)
+                        logits = output.logits if hasattr(output, "logits") else output["logits"]
+                        scores = logits.masked_fill(~legal_t, -torch.inf)
+                        if not torch.isfinite(scores[legal_t]).all():
+                            raise RuntimeError("nonfinite policy score for a legal action")
+                        actions[model_slots] = scores.argmax(dim=1).cpu().numpy()
             chosen = actions[active]
             if ((chosen < 0) | (chosen >= mask.shape[1])).any() or not mask[active, chosen].all():
                 raise RuntimeError("policy selected an illegal action")
