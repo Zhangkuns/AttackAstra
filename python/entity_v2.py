@@ -1644,6 +1644,7 @@ class EntityV2(nn.Module):
             "candidate_scores": candidate_scores,
             "candidate_actions": cand_ids,
             "candidate_mask": cand_mask,
+            "hidden": trunk,
             "campaign_logit": campaign_logit,
             "future_clear": future_clear,
             "future_clear_count": future_clear * 12.0,

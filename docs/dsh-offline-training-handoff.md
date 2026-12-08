@@ -89,16 +89,27 @@ PYTHONPATH=python .local/torch-venv/bin/python python/train_offline.py \
 
 ## P4 强化学习对照采用 AlphaDefect PPO
 
-1. **版本和实验组。** 以本地 `~/Disk/AIAgent/AlphaDefect-Public` 的 `081e437` 为参考，核对 `python/sts2rl/train.py` 的 `gae`、`gae_macro`、PPO 更新及 `actor.py` 的采样和奖励。保留固定数据的硬标签 BC 与 BC 加分支排序两组，对选出的同一个 BC 检查点评估初始化成绩及 AlphaDefect PPO 更新后的成绩。IQL 仅用于复现旧实验。所有 Astra 组使用同一个实体编码器、局内和局外两个候选头以及 `legend-full-random` 协议。
+1. **版本和实验组。** 以 GitHub `hmty-CHEN/AlphaDefect-Public` 的 `main` 提交 `51b6ccb` 为参考，检出在项目根目录的 `AlphaDefect-Public/`。已核对 `python/sts2rl/train.py` 的 `gae`、`gae_macro`、PPO 更新及 `actor.py` 的采样和奖励。保留固定数据的硬标签 BC 与 BC 加分支排序两组，对选出的同一个 BC 检查点评估初始化成绩及 AlphaDefect PPO 更新后的成绩。实验矩阵只包含 BC、BC 加分支排序和 AlphaDefect 式 PPO。所有 Astra 组使用同一个实体编码器、局内和局外两个候选头以及 `legend-full-random` 协议。
 2. **更新规则。** 采用 AlphaDefect 训练文档记录的 `γ=1`、局内和局外各 `λ=0.95`、PPO clip `0.2`、每批最多 2 轮，近似 KL 超过 `1.5 × 0.02` 时停止本批继续更新。复刻 `0.5 × value MSE` 和局内、局外熵系数 `0.01`、`0.05`，先用一个标量回报价值输出。采用 Adam `eps=1e-5`。公开代码的通用配置是 3 轮，本对照固定用训练记录中的 2 轮。记录覆盖参数和训练步数。
 3. **双轨 GAE。** 局内行保留全时间轴的逐步 GAE。局外行沿队长和营地决策链重算，把从当前局外决策到下一局外决策前的奖励之和计入当前局外决策，再按局外步数衰减。先在轨迹上算优势和价值目标，再按局内与局外分别标准化策略优势。复刻 `gae_macro` 的默认分段语义，在安全的局外决策边界切段，使用下一段首个局外观测的价值。自然终止 bootstrap 为零，缺失后继的截断屏蔽相关目标。加入短人工轨迹对照 AlphaDefect 的两套 GAE 输出及终止、跨段 bootstrap 数值。
-4. **在线采样和课程。** 用当前模型在合法动作上采样，记录动作、合法掩码、行为 `log_prob`、价值、奖励、后继观测和边界类型。支持完整战役、从训练集快照恢复的单战和可变长度战役片段。以 64 步作为分段提交的起始阈值，到安全局外边界才提交。同步版以每次更新前冻结的策略采样。单战给本战胜负，战役给清关进展和终局信号。记录 Astra 的奖励定义和各项权重，沿用同一奖励口径比较不同 PPO 设置。搜索轨迹与摘要分支分别为 BC 和排序提供监督。
+4. **在线采样和课程。** 用当前模型在合法动作上采样，记录动作、合法掩码、行为 `log_prob`、价值、奖励、后继观测和边界类型。支持完整战役、从训练集轨迹精确重放到战斗起点的单战，以及可变长度战役片段。以 64 步作为分段提交的起始阈值，到安全局外边界才提交。同步版在每次更新前冻结策略，收齐这批战役或单战的片段后更新。单战胜负为 `+1/-1`。战役每清一关默认 `+0.1`，最终胜负额外 `+1/-1`。真正结算才记胜负，达到动作上限用真实后继作 bootstrap。若该后继是局内状态，未闭合的局外区间从策略和价值目标中屏蔽。搜索轨迹与摘要分支分别为 BC 和排序提供监督。
 5. **验收。** 同一组预登记开发种子评估首战通过、总清关、整局通关和截断。固定策略与配置后跑独立 `final`。保留教师和混合策略诊断。报告 PPO 的新采样步数、更新量、阶段样本数和运行时间。
+
+[`python/train_legend_ppo.py`](../python/train_legend_ppo.py) 默认用 128 个并行槽、64 步分段阈值，并在同一开发种子上评估起始 BC 和后续 PPO 检查点。日志记录每轮实际采样步数、局内局外目标数量、KL 和优化器步数。使用 `--segment-steps 0` 按完整战役计算优势。提供 `--battle-data` 时，老师动作只用于重放到战斗起点，进入战斗后采样和记概率均使用当前策略。
+
+```bash
+PYTHONPATH=python .local/torch-venv/bin/python python/train_legend_ppo.py \
+  --init .local/models/legend-bc.pt \
+  --out .local/models/legend-ppo-campaign.pt \
+  --dev-split dev2 --iterations 100 --batch-size 128 --segment-steps 64
+```
+
+单战训练时追加 `--battle-data '.local/offline-training/train-v1/shard-*.jsonl'`，并另设 `--out`。对照实验固定 BC 初始化、采样步数或实际算力预算、动作上限和评估种子。
 
 ## DSH 目标
 
 允许使用 DSH 原生 `subagent` 并行处理独立任务，由主代理核对接口、合并和验收。P0–P2 已有教师、数据和网络产物。
 
 ```text
-/goal 在 AttackAstra 的 neon 分支读取 docs/dsh-offline-training-handoff.md，从 P3–P4 接续。用开发种子对比主轨迹 BC 与 BC 加反事实分支排序，用同一个 BC 检查点作初始化对照，按 P4 直接复刻 AlphaDefect 的在线 PPO、双轨 GAE 及分段提交。优先提高局内首战通过率，保留实体双头、随机英雄阵容与队长起点。支持单战、可变长度快照分段及完整战役，局内逐步 GAE 和局外决策链 GAE 分开计算。遵循阶段结算和截断语义。用同种子四组配对评测及独立 final 集验证。允许 DSH 原生 subagent 处理独立任务，主代理负责合并与验收。
+/goal 在 AttackAstra 的 neon 分支读取 docs/dsh-offline-training-handoff.md，从 P3–P4 接续。用开发种子对比主轨迹 BC 与 BC 加反事实分支排序，用同一个 BC 检查点作初始化对照，按 P4 运行已实现的在线 PPO，使用 GitHub AlphaDefect main 的 51b6ccb 作为算法参考。优先提高局内首战通过率，保留实体双头、随机英雄阵容与队长起点。支持从训练轨迹重放的单战、可变长度战役片段及完整战役，局内逐步 GAE 和局外决策链 GAE 分开计算。遵循阶段结算和截断语义。用同种子四组配对评测及独立 final 集验证。允许 DSH 原生 subagent 处理独立任务，主代理负责合并与验收。
 ```
