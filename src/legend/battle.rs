@@ -2296,7 +2296,8 @@ impl LegendBattle {
             _ => {}
         }
         if let Some(slot) = summon_slot {
-            self.summons.mark_used(slot, selected);
+            self.summons
+                .mark_used(slot, selected, self.units[actor].summons_repeatable);
         }
         if !skill.is_free() {
             self.units[actor].used = true;
@@ -2531,6 +2532,14 @@ impl LegendBattle {
                 );
             }
             self.check_outcome();
+        }
+        // Dreamcatcher resets the selected summon, even when it copied another skill.
+        if let Some(slot) = summon_slot
+            && self.units[actor].health != 0
+            && self.units[actor].summons_repeatable
+            && !selected.is_free()
+        {
+            self.summons.clear_turn_usage_slot(slot);
         }
     }
 

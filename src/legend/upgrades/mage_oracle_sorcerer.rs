@@ -386,20 +386,6 @@ pub(super) fn respond(ctx: &mut UpgradeCtx<'_>, event: &UpgradeEvent) -> bool {
             }
         }
         (
-            "DREAMCATCHER",
-            UpgradeEvent::SkillExecution {
-                actor,
-                skill: SkillKind::Summon(_),
-                ..
-            },
-        ) if *actor < PARTY_SIZE
-            && ctx.unit(*actor).health != 0
-            && ctx.unit(*actor).summons_repeatable =>
-        {
-            ctx.b.summons.refresh_summons(*actor);
-            true
-        }
-        (
             "AVALANCHE",
             UpgradeEvent::SkillExecution {
                 actor,
@@ -846,8 +832,8 @@ mod tests {
         let s = b.summons.skill_ids(1);
         assert!(s.len() == 1 && s[0] != "SKILL_HEAVENS_SPEAR");
 
-        let (mut b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "DREAMCATCHER")), false);
-        assert!(b.units()[1].summons_repeatable && b.dispatch_upgrade_event(sk0(1, SPEAR)));
+        let (b, _) = new_b(ORACLE, Some(("ORACLE_JOB", "DREAMCATCHER")), false);
+        assert!(b.units()[1].summons_repeatable);
 
         for (upg, key) in [
             (None, "damage_control"),

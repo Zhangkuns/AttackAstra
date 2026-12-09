@@ -167,17 +167,16 @@ impl LegendBattle {
             .nth(choice as usize)
     }
 
-    fn draw_lowest_champion(&mut self) -> usize {
+    fn draw_lowest_champion(&mut self) -> Option<usize> {
         let ch = &self.units[..PARTY_SIZE];
         let lo = ch
             .iter()
             .filter(|u| u.health != 0)
             .map(|u| u.health)
-            .min()
-            .unwrap();
+            .min()?;
         let tied = ch.iter().enumerate().filter(|(_, u)| u.health == lo);
         let choice = self.rng.next() as usize % tied.clone().count();
-        tied.map(|(i, _)| i).nth(choice).unwrap()
+        tied.map(|(i, _)| i).nth(choice)
     }
 
     fn draw_enemies(&mut self, count: usize, amount: u16) -> Vec<(usize, u16)> {
@@ -319,12 +318,9 @@ impl LegendBattle {
     }
 
     fn draw_central_tiles(&mut self, count: usize, start: u8, keep_paths: bool) -> Vec<usize> {
-        let center = self
-            .board
-            .coords
-            .iter()
-            .position(|xy| *xy == [3, 0])
-            .unwrap();
+        let Some(center) = self.board.coords.iter().position(|xy| *xy == [3, 0]) else {
+            return Vec::new();
+        };
         let occ = self.occupancy();
         let leaders = if keep_paths {
             self.units
@@ -601,6 +597,8 @@ impl LegendBattle {
         let mods_before = self.engine_modifier_mask();
         let (mut reward_power, mut fixed_scroll, mut impact) =
             (None, None, ScrollImpact::default());
+        // Queued casts can lose their targets before execution. Godot resets targeting and
+        // skips the spell effect in that case, but the cast command still processes responses.
         match id {
             "SPELL_SACRIFICE_1" => {
                 let living = self.living_champions();
@@ -656,13 +654,14 @@ impl LegendBattle {
                 self.spawn_central_bombs(2);
             }
             "SPELL_DEMOLISH" => {
-                let t = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact = self.apply_scroll_damage([(t, 4)], false);
-                let ts: Vec<_> = self
-                    .adjacent_units(t, true)
-                    .filter(|&i| self.units[i].job.is_minion())
-                    .collect();
-                impact.merge(self.exec_iter(ts.into_iter()));
+                if let Some(t) = self.draw_astral(self.astral_targets(id)) {
+                    impact = self.apply_scroll_damage([(t, 4)], false);
+                    let ts: Vec<_> = self
+                        .adjacent_units(t, true)
+                        .filter(|&i| self.units[i].job.is_minion())
+                        .collect();
+                    impact.merge(self.exec_iter(ts.into_iter()));
+                }
             }
             "SPELL_INFERNO" => {
                 let hits = 1 + self.units[..PARTY_SIZE]
@@ -677,31 +676,36 @@ impl LegendBattle {
                 }
             }
             "SPELL_HUNT" => {
-                let t = self.draw_astral(self.astral_targets(id)).unwrap();
-                add_cap(&mut self.units[t].mark, 1);
+                if let Some(t) = self.draw_astral(self.astral_targets(id)) {
+                    add_cap(&mut self.units[t].mark, 1);
+                }
             }
             "SPELL_INNER_FIRE" => {
-                let i = self.recent_living_mover().unwrap();
-                let g = self.upgrade_template_gain(1);
-                add_cap(&mut self.units[i].revenge, 2);
-                add_cap(&mut self.units[i].speed_up, g);
+                if let Some(i) = self.recent_living_mover() {
+                    let g = self.upgrade_template_gain(1);
+                    add_cap(&mut self.units[i].revenge, 2);
+                    add_cap(&mut self.units[i].speed_up, g);
+                }
             }
             "SPELL_COMMUNION" => {
-                let i = self.draw_lowest_champion();
-                self.units[i].poison = true;
-                let ts = self.adjacent_units(i, false).map(|j| (j, 2)).collect();
-                impact = self.steal_from(i, ts);
+                if let Some(i) = self.draw_lowest_champion() {
+                    self.units[i].poison = true;
+                    let ts = self.adjacent_units(i, false).map(|j| (j, 2)).collect();
+                    impact = self.steal_from(i, ts);
+                }
             }
             "SPELL_EQUINOX" => {
-                let (i, tiles) = (self.recent_living_mover().unwrap(), self.astral_targets(id));
-                let amt = if tiles.count_ones() == 1 { 4 } else { 1 };
-                let ts = (PARTY_SIZE..self.units.len())
-                    .filter(|&j| {
-                        self.units[j].health != 0 && tiles & (1 << self.units[j].tile) != 0
-                    })
-                    .map(|j| (j, amt))
-                    .collect();
-                impact = self.steal_from(i, ts);
+                if let Some(i) = self.recent_living_mover() {
+                    let tiles = self.astral_targets(id);
+                    let amt = if tiles.count_ones() == 1 { 4 } else { 1 };
+                    let ts = (PARTY_SIZE..self.units.len())
+                        .filter(|&j| {
+                            self.units[j].health != 0 && tiles & (1 << self.units[j].tile) != 0
+                        })
+                        .map(|j| (j, amt))
+                        .collect();
+                    impact = self.steal_from(i, ts);
+                }
             }
             "SPELL_CALL_TO_ARMS" => {
                 let mut actors: Vec<_> = BitIndexes(self.living_champions().into())
@@ -798,13 +802,14 @@ impl LegendBattle {
                 impact = self.exec_iter(ts.into_iter());
             }
             "SPELL_SNEAK" | "SPELL_PANACEA" => {
-                let t = self.draw_lowest_champion();
-                if id == "SPELL_SNEAK" {
-                    let g = self.upgrade_template_gain(1) as i16;
-                    self.upgrade_add_modifier(t, Modifier::SpeedUp, g, 1);
-                } else {
-                    self.units[t].health = self.units[t].max_health();
-                    self.upgrade_add_modifier(t, Modifier::Fatigue, 1, 1);
+                if let Some(t) = self.draw_lowest_champion() {
+                    if id == "SPELL_SNEAK" {
+                        let g = self.upgrade_template_gain(1) as i16;
+                        self.upgrade_add_modifier(t, Modifier::SpeedUp, g, 1);
+                    } else {
+                        self.units[t].health = self.units[t].max_health();
+                        self.upgrade_add_modifier(t, Modifier::Fatigue, 1, 1);
+                    }
                 }
             }
             "SPELL_AEGIS" => self.mod_champs(|i, u, ch, n| {
@@ -891,13 +896,15 @@ impl LegendBattle {
                 impact = self.apply_scroll_damage(ts, false);
             }
             "SPELL_TRAP" | "SPELL_INCINERATE" => {
-                let t = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact =
-                    self.apply_scroll_damage([(t, if id == "SPELL_TRAP" { 4 } else { 7 })], false);
+                if let Some(t) = self.draw_astral(self.astral_targets(id)) {
+                    let amount = if id == "SPELL_TRAP" { 4 } else { 7 };
+                    impact = self.apply_scroll_damage([(t, amount)], false);
+                }
             }
             "SPELL_DEADEYE" => {
-                let t = self.draw_astral(self.astral_targets(id)).unwrap();
-                add_cap(&mut self.units[t].mark, (self.turn + 1).min(999) as u16);
+                if let Some(t) = self.draw_astral(self.astral_targets(id)) {
+                    add_cap(&mut self.units[t].mark, (self.turn + 1).min(999) as u16);
+                }
             }
             "SPELL_LIGHTNING_BLAST" | "SPELL_LIGHTNING_BLAST_2" => {
                 let v2 = id == "SPELL_LIGHTNING_BLAST_2";
@@ -964,9 +971,10 @@ impl LegendBattle {
                 }
             }
             "SPELL_CHALLENGE_1" => {
-                let i = self.draw_astral(self.astral_targets(id)).unwrap();
-                self.units[i].protect = true;
-                self.extra_xp += 25;
+                if let Some(i) = self.draw_astral(self.astral_targets(id)) {
+                    self.units[i].protect = true;
+                    self.extra_xp += 25;
+                }
             }
             "SPELL_CHALLENGE_2" => {
                 for u in self.units[PARTY_SIZE..]
@@ -1010,8 +1018,9 @@ impl LegendBattle {
                 }
             }
             "SPELL_CONSUME" => {
-                let t = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact = self.exec_iter([t].into_iter());
+                if let Some(t) = self.draw_astral(self.astral_targets(id)) {
+                    impact = self.exec_iter([t].into_iter());
+                }
             }
             "SPELL_CONSUME_2" => {
                 let tiles = self.astral_targets(id);
@@ -1036,19 +1045,22 @@ impl LegendBattle {
             }
             "SPELL_GUARD" => {
                 let ties = self.guard_targets();
-                let t = BitIndexes(ties)
-                    .nth((self.rng.next() % ties.count_ones()) as usize)
-                    .unwrap();
-                self.units[t].protect = true;
+                if ties != 0
+                    && let Some(t) =
+                        BitIndexes(ties).nth((self.rng.next() % ties.count_ones()) as usize)
+                {
+                    self.units[t].protect = true;
+                }
             }
             "SPELL_INTIMIDATE" | "SPELL_INTIMIDATE_2" => {
-                let actor = self.recent_living_mover().unwrap();
-                self.rng.next();
-                let bonus = id == "SPELL_INTIMIDATE_2"
-                    && self.units[PARTY_SIZE..]
-                        .iter()
-                        .any(|u| u.job.is_astral() && u.health == 0);
-                add_cap(&mut self.units[actor].revenge, 3 + 2 * u16::from(bonus));
+                if let Some(actor) = self.recent_living_mover() {
+                    self.rng.next();
+                    let bonus = id == "SPELL_INTIMIDATE_2"
+                        && self.units[PARTY_SIZE..]
+                            .iter()
+                            .any(|u| u.job.is_astral() && u.health == 0);
+                    add_cap(&mut self.units[actor].revenge, 3 + 2 * u16::from(bonus));
+                }
             }
             "SPELL_ENFLAME" => {
                 for u in self.units[..PARTY_SIZE]
@@ -1086,37 +1098,47 @@ impl LegendBattle {
             }
             "SPELL_EARTHQUAKE" => impact = self.dmg_where(1, false, |i, _| i >= PARTY_SIZE),
             "SPELL_GUARD_2" => {
-                let actor = self.recent_living_mover().unwrap();
-                let nb = self.board.neighbors[usize::from(self.units[actor].tile)];
-                let mut ch = vec![(actor, Modifier::Protect, 1)];
-                for i in (0..PARTY_SIZE).filter(|&i| {
-                    i != actor && self.units[i].health != 0 && nb & (1 << self.units[i].tile) != 0
-                }) {
-                    ch.push((i, Modifier::Protect, 1));
+                if let Some(actor) = self.recent_living_mover() {
+                    let nb = self.board.neighbors[usize::from(self.units[actor].tile)];
+                    let mut ch = vec![(actor, Modifier::Protect, 1)];
+                    for i in (0..PARTY_SIZE).filter(|&i| {
+                        i != actor
+                            && self.units[i].health != 0
+                            && nb & (1 << self.units[i].tile) != 0
+                    }) {
+                        ch.push((i, Modifier::Protect, 1));
+                    }
+                    self.upgrade_add_modifier_batch(&ch, 1);
                 }
-                self.upgrade_add_modifier_batch(&ch, 1);
             }
-            "SPELL_HEROIZE" => self.refresh_skill(self.recent_living_mover().unwrap()),
+            "SPELL_HEROIZE" => {
+                if let Some(actor) = self.recent_living_mover().filter(|&i| self.units[i].used) {
+                    self.refresh_skill(actor);
+                }
+            }
             "SPELL_APPLAUSE" => {
-                let a = self.recent_living_mover().unwrap();
-                let g = self.upgrade_template_gain(2) as i16;
-                self.upgrade_add_modifier(a, Modifier::SpeedUp, g, 1);
-                if self.units[a].health <= 4 && self.units[a].used {
-                    self.refresh_skill(a);
+                if let Some(a) = self.recent_living_mover() {
+                    let g = self.upgrade_template_gain(2) as i16;
+                    self.upgrade_add_modifier(a, Modifier::SpeedUp, g, 1);
+                    if self.units[a].health <= 4 && self.units[a].used {
+                        self.refresh_skill(a);
+                    }
                 }
             }
             "SPELL_PSYCHIC_WHIP" => {
-                let a = self.recent_living_mover().unwrap();
-                impact = self.apply_scroll_damage([(a, 3)], false);
-                if self.units[a].health != 0 {
-                    self.refresh_skill(a);
+                if let Some(a) = self.recent_living_mover() {
+                    impact = self.apply_scroll_damage([(a, 3)], false);
+                    if self.units[a].health != 0 {
+                        self.refresh_skill(a);
+                    }
                 }
             }
             "SPELL_FORESIGHT" => {
-                let a = self.recent_living_mover().unwrap();
-                self.units[a].fatigue = true;
-                self.units[a].confuse = true;
-                self.refresh_skill(a);
+                if let Some(a) = self.recent_living_mover() {
+                    self.units[a].fatigue = true;
+                    self.units[a].confuse = true;
+                    self.refresh_skill(a);
+                }
             }
             "SPELL_CRYSTALLIZE" => {
                 for a in 0..PARTY_SIZE {
@@ -1176,15 +1198,19 @@ impl LegendBattle {
                 });
             }
             "SPELL_CHILL" | "SPELL_LIGHTNING_BOLT" | "SPELL_LIGHTNING_BOLT_2" => {
-                let p = id == "SPELL_CHILL";
-                let t = self.draw_astral(self.astral_targets(id)).unwrap();
-                impact = self.apply_scroll_damage([(t, if p { 2 } else { 3 })], p);
+                if let Some(t) = self.draw_astral(self.astral_targets(id)) {
+                    let piercing = id == "SPELL_CHILL";
+                    impact =
+                        self.apply_scroll_damage([(t, if piercing { 2 } else { 3 })], piercing);
+                }
             }
             "SPELL_PENANCE" => {
                 let ch = self.draw_lowest_champion();
                 let ast = self.draw_astral(self.astral_targets(id));
-                impact = self
-                    .apply_scroll_damage([(ch, 1)].into_iter().chain(ast.map(|i| (i, 3))), false);
+                impact = self.apply_scroll_damage(
+                    ch.map(|i| (i, 1)).into_iter().chain(ast.map(|i| (i, 3))),
+                    false,
+                );
             }
             "SPELL_REPULSE" | "SPELL_REPULSE_2" => {
                 let (first, tiles, amt) = if id == "SPELL_REPULSE_2" {
@@ -1416,6 +1442,72 @@ mod tests {
         let mut p = crate::legend::LegendParty::new(42, roster, 2, true).unwrap();
         p.set_scrolls_for_fixture(slots.map(|id| (!id.is_empty()).then_some(id)));
         (b, p)
+    }
+
+    #[test]
+    fn astral_only_scrolls_are_unavailable_when_only_minions_remain() {
+        let ids = [
+            "SPELL_CHILL",
+            "SPELL_DEMOLISH",
+            "SPELL_HUNT",
+            "SPELL_TRAP",
+            "SPELL_DEADEYE",
+            "SPELL_INCINERATE",
+            "SPELL_CHALLENGE_1",
+            "SPELL_CONSUME",
+        ];
+        let (mut b, _) = scroll_fixture_env([""; 4]);
+        let tile = b.units[PARTY_SIZE].tile;
+        for unit in &mut b.units[PARTY_SIZE..] {
+            unit.health = 0;
+        }
+        b.units.push(LegendUnit::new(Job::BombMinion, tile, 1));
+        for id in ids {
+            // A secondary cast may run before the outer event settles victory.
+            assert_eq!(b.outcome, Outcome::Ongoing);
+            assert!(!b.can_cast_scroll(id), "{id}");
+            let mut pending = b.clone();
+            let rng_before = pending.rng;
+            let xp_before = pending.extra_xp;
+            pending.cast_scroll(id);
+            assert_eq!(pending.rng, rng_before, "{id}");
+            assert_eq!(pending.units.last().unwrap().health, 1, "{id}");
+            assert_eq!(pending.extra_xp, xp_before, "{id}");
+        }
+    }
+
+    #[test]
+    fn lightning_bolt_rechecks_adjacency_when_a_queued_cast_resolves() {
+        let ids = ["SPELL_LIGHTNING_BOLT", "SPELL_LIGHTNING_BOLT_2"];
+        let (mut b, p) = scroll_fixture_env([ids[0], ids[1], "", ""]);
+        let astral = PARTY_SIZE;
+        for unit in &mut b.units[astral + 1..] {
+            unit.health = 0;
+        }
+        let occupied_champions = b.units[..PARTY_SIZE]
+            .iter()
+            .fold(0, |mask, unit| mask | (1 << unit.tile));
+        let candidates = !b.blocked & !occupied_champions;
+        let isolated = BitIndexes(candidates & !b.champion_neighbors())
+            .find(|&tile| tile < TILE_COUNT)
+            .unwrap();
+        let adjacent = BitIndexes(candidates & b.champion_neighbors())
+            .next()
+            .unwrap();
+        b.units[astral].tile = isolated as u8;
+        for idx in p.scroll_ids().iter().flatten() {
+            assert!(b.can_cast_scroll_idx(*idx));
+        }
+        b.units[astral].tile = adjacent as u8;
+        let health = b.units[astral].health;
+        for (id, idx) in ids.into_iter().zip(p.scroll_ids().iter().flatten()) {
+            assert!(!b.can_cast_scroll_idx(*idx), "{id}");
+            let rng_before = b.rng;
+            b.cast_scroll(id);
+            assert_eq!(b.units[astral].health, health, "{id}");
+            assert_eq!(b.rng, rng_before, "{id}");
+            assert_eq!(b.last_scroll, Some(id));
+        }
     }
 
     fn replay_fixture(source: &str, scroll_ids: [&'static str; 4], sacred_flame: bool) {

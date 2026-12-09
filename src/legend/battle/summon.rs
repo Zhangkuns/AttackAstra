@@ -155,6 +155,9 @@ impl BattleSummons {
         self.used_this_turn &= mask;
         self.spent &= mask;
     }
+    pub(super) fn clear_turn_usage_slot(&mut self, slot: usize) {
+        self.used_this_turn &= !(1 << slot);
+    }
     pub(super) fn effective_skill(&self, skill: ShiftSkill) -> ShiftSkill {
         if skill.copies_previous() {
             self.last_skill.filter(|&p| p != skill).unwrap_or(skill)
@@ -211,10 +214,10 @@ impl BattleSummons {
                 true
             })
     }
-    pub(super) fn mark_used(&mut self, slot: usize, selected: ShiftSkill) {
+    pub(super) fn mark_used(&mut self, slot: usize, selected: ShiftSkill, dreamcatcher: bool) {
         self.used_since_reflection |= 1 << slot;
         self.used_this_turn |= 1 << slot;
-        if !selected.is_repeatable() {
+        if !selected.is_repeatable() && !(dreamcatcher && !selected.is_free()) {
             self.spent |= 1 << slot;
         }
     }
@@ -932,9 +935,86 @@ mod tests {
                 && s.skill_ids(0) == vec!["SKILL_SIPHON"]
         );
         assert!(!s.replace_for_upgrade(0, "SKILL_OPEN_THE_GATE", "SKILL_SIPHON"));
-        s.mark_used(0, ShiftSkill::Siphon);
+        s.mark_used(0, ShiftSkill::Siphon, false);
         assert!(s.used_this_turn(0) && s.spent & 1 != 0);
         s.refresh_summons(0);
         assert!(!s.used_this_turn(0) && s.spent & 1 == 0);
+    }
+
+    #[test]
+    fn dreamcatcher_preserves_free_summon_consumption_through_copy_and_turn_end() {
+        let mut party =
+            LegendParty::new(42, ["TEMPLAR_JOB", "ORACLE_JOB", "GLADIATOR_JOB"], 0, false).unwrap();
+        party.clear_summons_for_fixture();
+        party.equip_for_fixture("ORACLE_JOB", "DREAMCATCHER");
+        let mut b = LegendBattle::from_party_deferred(
+            LegendSetup::from_seed(42).encounter(0, 0).unwrap(),
+            Pcg32::new(42),
+            Pcg32::new(42),
+            &mut party,
+        )
+        .unwrap();
+        b.start_turn_for_fixture();
+        let bomb = SUMMON_SLOTS_PER_CHAMPION;
+        let copy = bomb + 1;
+        let spear = bomb + 2;
+        b.summons.set_slot(bomb, Some(ShiftSkill::ClusterBomb));
+        b.summons.set_slot(copy, Some(ShiftSkill::TimeLoop));
+        b.summons.set_slot(spear, Some(ShiftSkill::HeavensSpear));
+        let action = |b: &LegendBattle, slot: usize| {
+            let tiles = b.summon_action_masks(b.legal_actions()).0[slot];
+            assert_ne!(tiles, 0, "no legal targets for summon slot {slot}");
+            LEGEND_CAST_SUMMON + (slot * TILE_COUNT + tiles.trailing_zeros() as usize) as u16
+        };
+
+        let counted_actions = b.actions();
+        b.cast_summon(action(&b, bomb)).unwrap();
+        assert!(b.summon_spent(bomb));
+        assert_eq!(b.summon_action_masks(b.legal_actions()).0[bomb], 0);
+        assert_eq!(
+            b.summons.effective_skill(ShiftSkill::TimeLoop),
+            ShiftSkill::ClusterBomb
+        );
+        b.cast_summon(action(&b, copy)).unwrap();
+        assert!(b.summon_spent(bomb));
+        assert!(!b.summon_spent(copy) && !b.summons.used_this_turn(copy));
+        assert_eq!(b.actions(), counted_actions);
+
+        let mut paid = b.clone();
+        paid.cast_summon(action(&paid, spear)).unwrap();
+        assert!(!paid.summon_spent(spear) && !paid.summons.used_this_turn(spear));
+        paid.step(0).unwrap();
+        assert_ne!(paid.summon_action_masks(paid.legal_actions()).0[spear], 0);
+
+        b.cast_summon(action(&b, copy)).unwrap();
+        assert!(b.units()[1].used);
+        assert_eq!(b.actions(), counted_actions + 1);
+        assert_eq!(b.summon_action_masks(b.legal_actions()).0[copy], 0);
+    }
+
+    #[test]
+    fn dreamcatcher_reuses_paid_summons_but_preserves_free_summon_usage() {
+        let mut s = BattleSummons::default();
+        s.set_slot(0, Some(ShiftSkill::HeavensSpear));
+        s.set_slot(1, Some(ShiftSkill::ClusterBomb));
+        s.set_slot(2, Some(ShiftSkill::TimeLoop));
+
+        s.set_slot(3, Some(ShiftSkill::HeavensSpear));
+        s.mark_used(0, ShiftSkill::HeavensSpear, true);
+        assert!(s.used_this_turn(0) && s.spent & 1 == 0);
+        s.clear_turn_usage_slot(0);
+        assert!(!s.used_this_turn(0) && s.has_used_summon(0));
+
+        s.mark_used(1, ShiftSkill::ClusterBomb, true);
+        s.mark_used(3, ShiftSkill::HeavensSpear, false);
+        s.mark_used(0, ShiftSkill::HeavensSpear, true);
+        s.clear_turn_usage_slot(0);
+        assert!(s.used_this_turn(3) && s.spent & (1 << 3) != 0);
+
+        s.mark_used(2, ShiftSkill::TimeLoop, true);
+        assert!(s.used_this_turn(2) && s.spent & (1 << 2) == 0);
+        s.clear_turn_usage_slot(2);
+        assert!(!s.used_this_turn(2));
+        assert!(s.used_this_turn(1) && s.spent & (1 << 1) != 0);
     }
 }
