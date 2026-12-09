@@ -13,6 +13,7 @@ mathematical semantics and transparent fallback on CPU or non-EntityV2 models:
 
 from __future__ import annotations
 
+import copy
 import os
 from typing import Any
 
@@ -332,7 +333,13 @@ class FastSupervisedRunner:
 
         # Save initial weights/optimizer so warmup does not perturb weights before epoch.
         saved_state = {k: v.detach().clone() for k, v in self.policy.state_dict().items()}
-        saved_opt = {k: v.copy() if isinstance(v, dict) else v for k, v in opt.state_dict().items()}
+        saved_opt_state = {
+            p: {
+                sk: (sv.detach().clone() if torch.is_tensor(sv) else copy.deepcopy(sv))
+                for sk, sv in st.items()
+            }
+            for p, st in opt.state.items()
+        }
 
         self.policy.train()
         self._stream.wait_stream(torch.cuda.current_stream(self.device))
@@ -368,11 +375,21 @@ class FastSupervisedRunner:
             s_steps_sum.add_(has_any.to(torch.int64))
         torch.cuda.synchronize(self.device)
 
-        # Restore exact pre-warmup weights and optimizer state.
+        # Restore exact pre-warmup weights and optimizer state in-place so captured
+        # CUDA Graph tensor addresses stay valid and restored state is never mutated.
         with torch.no_grad():
             for k, p in self.policy.state_dict().items():
                 p.copy_(saved_state[k])
-        opt.load_state_dict(saved_opt)
+            for p, st in opt.state.items():
+                prev = saved_opt_state.get(p)
+                for sk, sv in st.items():
+                    if torch.is_tensor(sv):
+                        if prev is not None and sk in prev:
+                            sv.copy_(prev[sk])
+                        else:
+                            sv.zero_()
+                    elif prev is not None and sk in prev:
+                        st[sk] = copy.deepcopy(prev[sk])
         s_loss_sum.zero_()
         s_correct_sum.zero_()
         s_active_sum.zero_()
@@ -514,6 +531,9 @@ class FastPPORunner:
         clip: float = 0.2,
         battle_entropy: float = 0.01,
         outside_entropy: float = 0.05,
+        lr_tensor: torch.Tensor | None = None,
+        base_lr: float | None = None,
+        warmup_updates: int = 0,
     ) -> None:
         _configure_cuda_math()
         self.device = torch.device(device)
@@ -521,8 +541,32 @@ class FastPPORunner:
         self.backbone = unwrap_entity_v2(ppo_policy)
         if self.backbone is None:
             raise TypeError("FastPPORunner requires an EntityV2-backed PPOPolicy")
-        self.critic = ppo_policy.critic
+        self.dual_critic = bool(getattr(ppo_policy, "dual_critic", False))
+        self.critic = getattr(ppo_policy, "critic", None)
+        self.battle_critic = getattr(ppo_policy, "battle_critic", None)
+        self.outside_critic = getattr(ppo_policy, "outside_critic", None)
+        if self.dual_critic:
+            if self.battle_critic is None or self.outside_critic is None:
+                raise TypeError("Dual-critic PPOPolicy must define battle_critic and outside_critic")
+        elif self.critic is None:
+            raise TypeError("Single-critic PPOPolicy must define critic")
         self.optimizer = optimizer
+        if lr_tensor is None and optimizer.param_groups:
+            group_lr = optimizer.param_groups[0].get("lr")
+            if torch.is_tensor(group_lr):
+                lr_tensor = group_lr
+        self.lr_tensor = lr_tensor
+        if base_lr is None:
+            if self.lr_tensor is not None:
+                base_lr = float(self.lr_tensor.item())
+            elif optimizer.param_groups:
+                base_lr = float(optimizer.param_groups[0]["lr"])
+            else:
+                base_lr = 3e-4
+        self.base_lr = float(base_lr)
+        self.warmup_updates = int(warmup_updates)
+        self.total_updates = 0
+        self.current_lr = self.base_lr
         self.rollout_slots = int(rollout_slots)
         self.minibatch = int(minibatch)
         self.clip = float(clip)
@@ -555,6 +599,29 @@ class FastPPORunner:
         self._slab_ret: torch.Tensor | None = None
         self._update_graph_cache: dict[tuple[int, int, int], dict[str, Any]] = {}
 
+    def _eval_critic(self, obs: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
+        h = hidden.float()
+        if self.dual_critic:
+            b_val = self.battle_critic(h)
+            o_val = self.outside_critic(h)
+            return torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+        return self.critic(h).squeeze(-1)
+
+    def _scheduled_lr(self, step: int) -> float:
+        if self.warmup_updates <= 0 or step >= self.warmup_updates:
+            return self.base_lr
+        return self.base_lr * (0.1 + 0.9 * (float(step) / float(self.warmup_updates)))
+
+    def _apply_step_lr(self) -> None:
+        if self.warmup_updates > 0 and self.total_updates <= self.warmup_updates:
+            lr_val = self._scheduled_lr(self.total_updates)
+            self.current_lr = lr_val
+            if self.lr_tensor is not None:
+                self.lr_tensor.fill_(lr_val)
+            else:
+                for group in self.optimizer.param_groups:
+                    group["lr"] = lr_val
+
     def _build_rollout_graph(self, bs: int | None = None) -> dict[str, Any]:
         bs = self.rollout_slots if bs is None else int(bs)
         cap_b, cap_c = _pack_capacities(bs, battle_per_row=72, camp_per_row=12)
@@ -562,7 +629,10 @@ class FastPPORunner:
         s_legal = torch.zeros((bs, ACTION_COUNT), dtype=torch.bool, device=self.device)
         s_legal[:, 0] = True
         bb = self.backbone
+        dual_critic = self.dual_critic
         critic = self.critic
+        battle_critic = self.battle_critic
+        outside_critic = self.outside_critic
         amp_dtype = self.amp_dtype
         use_amp = amp_dtype != torch.float32
 
@@ -577,7 +647,13 @@ class FastPPORunner:
                 logits, _, _, _, hidden, counters, _ = bb.forward_packed(
                     obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
                 )
-            values = critic(hidden.float()).squeeze(-1)
+            h = hidden.float()
+            if dual_critic:
+                b_val = battle_critic(h)
+                o_val = outside_critic(h)
+                values = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+            else:
+                values = critic(h).squeeze(-1)
             has_finite = torch.isfinite(logits).any(dim=-1, keepdim=True)
             safe_logits = torch.where(has_finite, logits, torch.zeros_like(logits))
             log_probs = F.log_softmax(safe_logits, dim=-1)
@@ -728,7 +804,7 @@ class FastPPORunner:
                 logits, _, _, _, hidden = self.backbone.forward_compact(
                     obs_t, legal_t, sparse=False, canonical_board=True
                 )
-            values = self.critic(hidden.float()).squeeze(-1)
+            values = self._eval_critic(obs_t, hidden)
             log_probs = F.log_softmax(logits, dim=-1)
             actions = torch.multinomial(log_probs.exp(), 1).squeeze(1)
             lp = log_probs.gather(1, actions.unsqueeze(1)).squeeze(1)
@@ -757,7 +833,7 @@ class FastPPORunner:
                 _, _, _, _, hidden = self.backbone.forward_compact(
                     obs_t, legal_t, sparse=False, canonical_board=True
                 )
-            values = self.critic(hidden.float()).squeeze(-1)
+            values = self._eval_critic(obs_t, hidden)
         return values.float().cpu().numpy()
 
     def ensure_rollout_buf(self, needed: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -802,7 +878,10 @@ class FastPPORunner:
 
         bs = self.minibatch
         bb = self.backbone
+        dual_critic = self.dual_critic
         critic = self.critic
+        battle_critic = self.battle_critic
+        outside_critic = self.outside_critic
         opt = self.optimizer
         params = self._params
         clip = self.clip
@@ -843,7 +922,13 @@ class FastPPORunner:
                         packed_bits=False,
                         canonical_board=True,
                     )
-                value = critic(hidden.float()).squeeze(-1)
+                h = hidden.float()
+                if dual_critic:
+                    b_val = battle_critic(h)
+                    o_val = outside_critic(h)
+                    value = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+                else:
+                    value = critic(h).squeeze(-1)
                 log_probs = F.log_softmax(logits, dim=-1)
                 probs = log_probs.exp()
                 # Safe entropy: 0 * (-inf) -> 0 without NaN.
@@ -874,7 +959,13 @@ class FastPPORunner:
 
         # Save weights/optimizer around warmup+capture so math is untouched.
         saved_state = {k: v.detach().clone() for k, v in self.ppo_policy.state_dict().items()}
-        saved_opt = {k: v.copy() if isinstance(v, dict) else v for k, v in opt.state_dict().items()}
+        saved_opt_state = {
+            p: {
+                sk: (sv.detach().clone() if torch.is_tensor(sv) else copy.deepcopy(sv))
+                for sk, sv in st.items()
+            }
+            for p, st in opt.state.items()
+        }
 
         # Keep dropout disabled (matches train_legend_ppo.py model.eval() during update).
         self.ppo_policy.eval()
@@ -920,10 +1011,21 @@ class FastPPORunner:
             s_accum[3].add_(kl.to(torch.float64))
         torch.cuda.synchronize(self.device)
 
+        # Restore weights and optimizer state in-place so captured CUDA Graph
+        # addresses (including lr_tensor and Adam state tensors) stay intact.
         with torch.no_grad():
             for k, p in self.ppo_policy.state_dict().items():
                 p.copy_(saved_state[k])
-        opt.load_state_dict(saved_opt)
+            for p, st in opt.state.items():
+                prev = saved_opt_state.get(p)
+                for sk, sv in st.items():
+                    if torch.is_tensor(sv):
+                        if prev is not None and sk in prev:
+                            sv.copy_(prev[sk])
+                        else:
+                            sv.zero_()
+                    elif prev is not None and sk in prev:
+                        st[sk] = copy.deepcopy(prev[sk])
         s_accum.zero_()
 
         entry = dict(graph=graph, s_idx=s_idx, s_weight=s_weight, s_accum=s_accum)
@@ -974,7 +1076,9 @@ class FastPPORunner:
             for step_idx in range(full_batches):
                 off = step_idx * bs
                 s_idx.copy_(perm_t[off : off + bs])
+                self._apply_step_lr()
                 graph.replay()
+                self.total_updates += 1
             minibatches = full_batches
             rem = n_valid - full_batches * bs
             if rem > 0:
@@ -984,7 +1088,9 @@ class FastPPORunner:
                 s_idx[rem:].copy_(perm_t[torch.arange(pad_len, device=self.device) % n_valid])
                 s_weight[:rem].fill_(1.0)
                 s_weight[rem:].fill_(0.0)
+                self._apply_step_lr()
                 graph.replay()
+                self.total_updates += 1
                 minibatches += 1
             updates += minibatches
             torch.cuda.synchronize(self.device)

@@ -78,8 +78,9 @@ def step_outcome(obs, result, decisions, battle_actions):
 
 
 class Recorder:
-    def __init__(self, mode):
+    def __init__(self, mode, *, opd_scope="all"):
         self.mode = mode
+        self.opd_scope = opd_scope
         self.traces = {}
         self.counts = Counter()
         self.branches = []
@@ -87,7 +88,7 @@ class Recorder:
 
     def __call__(self, env, seeds, active, decisions, battle_actions, obs, legal, actions):
         queries = np.zeros_like(active)
-        query_kinds = {}
+        query_details = {}
         for slot in np.flatnonzero(active):
             seed = int(seeds[slot])
             trace = self.traces.setdefault(seed, [])
@@ -101,24 +102,27 @@ class Recorder:
             trace.append((obs_row, legal_row, executed, target, kind))
             if self.mode != "opd" or obs_row[0] != BATTLE or legal[slot].sum() < 2:
                 continue
-            first = battle_id(obs_row) == 0
+            encounter = battle_id(obs_row)
             ordinal = int(battle_actions[slot])
             # Reserve a random phase of each three-action window for ordinary roots.
-            regular = ordinal % 3 == mix_seed(seed, battle_id(obs_row)) % 3
+            regular = ordinal % 3 == mix_seed(seed, encounter) % 3
             kind = REGULAR if regular else CORRECTION
             budget = 3 if regular else 9
-            if (not regular and (not first or ordinal < 2)) or self.counts[seed, kind] >= budget:
+            scope_key = (seed, encounter) if self.opd_scope == "all" else (seed,)
+            count_key = (*scope_key, kind)
+            correction_allowed = ordinal >= 2 and (self.opd_scope == "all" or encounter == 0)
+            if (not regular and not correction_allowed) or self.counts[count_key] >= budget:
                 continue
-            self.counts[seed, kind] += 1
+            self.counts[count_key] += 1
             queries[slot] = True
-            query_kinds[slot] = kind
+            query_details[slot] = (kind, scope_key)
 
         if not queries.any():
             return
         recommendations = env.teacher_actions(queries, decisions, battle_actions)
         audit_slots, audit_first, audit_second, audit_seeds, audit_max_steps = [], [], [], [], []
         audit_meta = []
-        for slot, kind in query_kinds.items():
+        for slot, (kind, scope_key) in query_details.items():
             seed = int(seeds[slot])
             idx = int(decisions[slot])
             obs_row, legal_row, executed, _, _ = self.traces[seed][idx]
@@ -126,11 +130,11 @@ class Recorder:
             if not 0 <= proposed < ACTION_COUNT or not legal[slot, proposed]:
                 raise ValueError("teacher returned an invalid label")
             self.traces[seed][idx] = (obs_row, legal_row, executed, proposed, kind)
-            # One root from each of roughly one in eight prespecified episodes.
-            if (proposed == executed or seed in self.audited
+            # Audit one disagreement per scope in roughly one in eight campaigns.
+            if (proposed == executed or scope_key in self.audited
                     or (seed - PROFILES["opd"]) % 8 != 0):
                 continue
-            self.audited.add(seed)
+            self.audited.add(scope_key)
             max_steps = min(ACTIONS_PER_BATTLE - int(battle_actions[slot]),
                             DECISIONS_PER_CAMPAIGN - idx)
             for repeat in range(8):
@@ -154,6 +158,29 @@ class Recorder:
         obs, legal, actual, target, kind = map(np.asarray, zip(*trace))
         return dict(obs=obs, legal=legal, actual=actual.astype(np.int16),
                     target=target.astype(np.int16), kind=kind.astype(np.uint8))
+
+
+def opd_battle_counts(rows, arrays, branches):
+    obs, kind = arrays["obs"], arrays["kind"]
+    encounters = 3 * obs[:, 1] + obs[:, 2] + 1
+    is_battle = obs[:, 0] == BATTLE
+    correction = kind == CORRECTION
+    disagreement = arrays["actual"] != arrays["target"]
+    offsets = {}
+    offset = 0
+    for row in rows:
+        offsets[row["seed"]] = offset
+        offset += row["decisions"]
+    branch_counts = Counter(int(encounters[offsets[b["seed"]] + b["index"]]) for b in branches)
+    counts = {}
+    for encounter in range(1, 13):
+        stage = is_battle & (encounters == encounter)
+        counts[str(encounter)] = dict(
+            battle_rows=int(stage.sum()), correction_queries=int((stage & correction).sum()),
+            correction_labels=int((stage & correction & disagreement).sum()),
+            regular_labels=int((stage & (kind == REGULAR)).sum()), branch_pairs=branch_counts[encounter],
+        )
+    return counts
 
 
 def write_shard(path, metadata, arrays):
@@ -392,6 +419,8 @@ def collect(args):
                     slots=args.slots, workers=args.workers, threads=args.threads,
                     max_decisions=DECISIONS_PER_CAMPAIGN, max_battle_actions=ACTIONS_PER_BATTLE,
                     search=TEACHER_SETTINGS)
+    if args.mode == "opd" and args.opd_scope == "all":
+        settings["opd_scope"] = "all"
     totals = Counter()
     pending_shards = []
     for start in range(0, len(seeds), args.shard_size):
@@ -417,7 +446,7 @@ def collect(args):
     elif pending_shards:
         # Stream all pending OPD shards through one continuous batch to eliminate per-shard drain tails.
         all_opd_seeds = [seed for _, selected, _ in pending_shards for seed in selected]
-        recorder = Recorder(args.mode)
+        recorder = Recorder(args.mode, opd_scope=args.opd_scope)
         summary_all, all_rows = evaluate_campaigns(
             model, all_opd_seeds, mode="model",
             batch_size=args.slots, workers=args.workers, device=args.device,
@@ -439,7 +468,7 @@ def collect(args):
             arrays = recorder.arrays(rows)
             shard_branches = [b for s in selected for b in branches_by_seed.get(s, ())]
             wins = sum(r["result"] == "victory" for r in rows)
-            early = arrays["kind"] == CORRECTION
+            correction = arrays["kind"] == CORRECTION
             summary = {
                 "mode": "model",
                 "episodes": len(rows),
@@ -454,10 +483,11 @@ def collect(args):
                 "search_expansions": per_shard_exp + (exp_rem if idx_s == 0 else 0),
                 "seconds": per_shard_sec,
                 "greedy": True,
-                "correction_queries": int(early.sum()),
-                "correction_labels": int((early & (arrays["actual"] != arrays["target"])).sum()),
+                "correction_queries": int(correction.sum()),
+                "correction_labels": int((correction & (arrays["actual"] != arrays["target"])).sum()),
                 "regular_labels": int((arrays["kind"] == REGULAR).sum()),
                 "branch_pairs": len(shard_branches),
+                "opd_by_battle": opd_battle_counts(rows, arrays, shard_branches),
             }
             meta = dict(format=FORMAT, settings=settings, rows=rows, summary=summary,
                         branches=shard_branches)
@@ -594,15 +624,20 @@ def load_training_data(directory, mode):
     return merged, seeds, fingerprints, settings, dict(collection)
 
 
-def matched_rows(demo, opd, count, correction_limit, regular_limit, rng):
-    if count > len(demo["obs"]):
-        raise ValueError("supervision budget exceeds the available teacher demonstrations")
+def select_opd_rows(opd, correction_limit, regular_limit, rng):
     candidates = rng.permutation(len(opd["obs"]))
     selected = np.concatenate([
         candidates[opd["kind"][candidates] == CORRECTION][:correction_limit],
         candidates[opd["kind"][candidates] == REGULAR][:regular_limit],
     ])
     rng.shuffle(selected)
+    return selected
+
+
+def matched_rows(demo, opd, count, correction_limit, regular_limit, rng):
+    if count > len(demo["obs"]):
+        raise ValueError("supervision budget exceeds the available teacher demonstrations")
+    selected = select_opd_rows(opd, correction_limit, regular_limit, rng)
     # Reserve matchable controls so a uniform sample cannot exhaust the first-battle quota.
     obs = demo["obs"]
     demo_battle = 3 * obs[:, 1] + obs[:, 2]
@@ -734,15 +769,26 @@ def evaluate(policy, args, group):
 
 
 def fit(args):
+    report_path = args.out / "report.json"
+    if report_path.exists():
+        previous = json.loads(report_path.read_text())
+        if args.opd_only != ("opd_only" in previous):
+            raise ValueError("OPD-only and matched fits require separate output directories")
     torch.manual_seed(args.seed)
-    demo, demo_seeds, demo_files, demo_settings, demo_stats = load_training_data(args.demo, "demo")
     opd, opd_seeds, opd_files, opd_settings, opd_stats = load_training_data(args.opd, "opd")
-    if len(demo_seeds) != args.demo_episodes or len(opd_seeds) != args.opd_episodes:
-        raise ValueError("shard counts differ from the requested training budgets")
-    if (demo_seeds.intersection(opd_seeds) or opd_settings["checkpoint_sha256"] != digest(args.student)
-            or demo_settings["checkpoint_sha256"] != digest(args.teacher)
-            or any(settings["search"] != TEACHER_SETTINGS for settings in (demo_settings, opd_settings))):
-        raise ValueError("training files do not match the frozen teacher and student collection")
+    if len(opd_seeds) != args.opd_episodes:
+        raise ValueError("OPD shard counts differ from the requested training budget")
+    if (opd_settings["checkpoint_sha256"] != digest(args.student)
+            or opd_settings["search"] != TEACHER_SETTINGS):
+        raise ValueError("OPD files do not match the frozen teacher and student collection")
+    demo_files, demo_stats = [], {}
+    if not args.opd_only:
+        demo, demo_seeds, demo_files, demo_settings, demo_stats = load_training_data(args.demo, "demo")
+        if len(demo_seeds) != args.demo_episodes:
+            raise ValueError("demonstration shard counts differ from the requested training budget")
+        if (demo_seeds.intersection(opd_seeds) or demo_settings["checkpoint_sha256"] != digest(args.teacher)
+                or demo_settings["search"] != TEACHER_SETTINGS):
+            raise ValueError("demonstration files do not match the frozen teacher collection")
     source = load_checkpoint(args.student)
     if source.get("objective") != "ppo" or source.get("best_epoch") != 910:
         raise ValueError("P5 expects the direct campaign PPO checkpoint at iteration 910")
@@ -751,8 +797,6 @@ def fit(args):
                     demo=demo_files, opd=opd_files, seed=args.seed, lr=args.lr,
                     minibatch=args.minibatch, device=args.device)
     rng = np.random.default_rng(args.seed)
-    control, mixed, replacements = matched_rows(
-        demo, opd, args.rows, args.correction_labels, args.regular_labels, rng)
     eval_policy = checkpoint_model(source).to(args.device)
 
     def eval_weights(policy, group):
@@ -764,11 +808,10 @@ def fit(args):
                   original=dict(checkpoint=str(args.student), sha256=manifest["student_sha256"],
                                 **eval_weights(eval_policy, "original")))
 
-    def train(group, base, primary_indices, *, use_opd=None):
+    def train(group, base, base_path, primary, primary_indices, *, use_opd=None):
         policy = checkpoint_model(base).to(args.device)
         path = args.out / f"{group}.pt"
-        plan = dict(manifest, group=group, base_sha256=digest(args.student if group == "warm" else
-                                                            args.out / "warm.pt"),
+        plan = dict(manifest, group=group, base_sha256=digest(base_path),
                     data_sha256=hashlib.sha256(primary_indices.tobytes()
                                                + (b"" if use_opd is None else use_opd.tobytes())).hexdigest())
         if path.exists():
@@ -785,7 +828,7 @@ def fit(args):
                 )
             else:
                 optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, weight_decay=0.01)
-            metrics = supervised_epoch(policy, optimizer, demo, primary_indices, args, group,
+            metrics = supervised_epoch(policy, optimizer, primary, primary_indices, args, group,
                                        opd=opd if use_opd is not None else None, use_opd=use_opd)
             from train_offline import CHECKPOINT_FORMAT, feature_schema
             payload = dict(format=CHECKPOINT_FORMAT, abi=source["abi"], contract=source["contract"],
@@ -799,16 +842,30 @@ def fit(args):
                              **eval_weights(policy, group))
         return payload
 
-    warm = train("warm", source, np.arange(len(demo["obs"])))
-    train("bc", warm, control)
-    train("opd", warm, mixed, use_opd=replacements)
-    report["label_counts"] = dict(opd=int(replacements.sum()), demo=len(mixed) - int(replacements.sum()),
-                                  corrections=int((opd["kind"][mixed[replacements]] == CORRECTION).sum()),
-                                  regular=int((opd["kind"][mixed[replacements]] == REGULAR).sum()))
-    report["best"] = max(("original", "warm", "bc", "opd"),
-                         key=lambda group: selection_key(report[group]["metrics"], 0.0))
-    for group, baseline in (("warm", "original"), ("bc", "original"),
-                            ("opd", "original"), ("opd", "bc")):
+    if args.opd_only:
+        selected = select_opd_rows(opd, args.correction_labels, args.regular_labels, rng)
+        train("opd_only", source, args.student, opd, selected)
+        label_indices = selected
+        comparisons = (("opd_only", "original"),)
+        groups = ("original", "opd_only")
+        demo_count = 0
+    else:
+        control, mixed, replacements = matched_rows(
+            demo, opd, args.rows, args.correction_labels, args.regular_labels, rng)
+        warm = train("warm", source, args.student, demo, np.arange(len(demo["obs"])))
+        train("bc", warm, args.out / "warm.pt", demo, control)
+        train("opd", warm, args.out / "warm.pt", demo, mixed, use_opd=replacements)
+        label_indices = mixed[replacements]
+        comparisons = (("warm", "original"), ("bc", "original"),
+                       ("opd", "original"), ("opd", "bc"))
+        groups = ("original", "warm", "bc", "opd")
+        demo_count = len(mixed) - len(label_indices)
+    label_kinds = opd["kind"][label_indices]
+    report["label_counts"] = dict(opd=len(label_indices), demo=demo_count,
+                                  corrections=int((label_kinds == CORRECTION).sum()),
+                                  regular=int((label_kinds == REGULAR).sum()))
+    report["best"] = max(groups, key=lambda group: selection_key(report[group]["metrics"], 0.0))
+    for group, baseline in comparisons:
         pairs = list(zip(report[group]["rows"], report[baseline]["rows"], strict=True))
         if any(candidate["seed"] != reference["seed"] for candidate, reference in pairs):
             raise ValueError("cannot compare results from different evaluation seeds")
@@ -817,11 +874,10 @@ def fit(args):
             fewer_clears=sum(a["cleared"] < b["cleared"] for a, b in pairs),
             more_wins=sum(a["result"] == "victory" and b["result"] != "victory" for a, b in pairs),
             fewer_wins=sum(a["result"] != "victory" and b["result"] == "victory" for a, b in pairs))
-    target = args.out / "report.json"
-    temporary = target.with_suffix(".tmp")
+    temporary = report_path.with_suffix(".tmp")
     temporary.write_text(json.dumps(report, indent=2) + "\n")
-    temporary.replace(target)
-    emit("complete", report=str(target), best=report["best"], **report["label_counts"])
+    temporary.replace(report_path)
+    emit("complete", report=str(report_path), best=report["best"], **report["label_counts"])
 
 
 def positive(value):
@@ -839,12 +895,16 @@ def main():
     collection.add_argument("--out", type=Path, required=True)
     collection.add_argument("--episodes", type=positive, default=4096)
     collection.add_argument("--shard-size", type=positive, default=128)
+    collection.add_argument("--opd-scope", choices=("all", "legacy"), default="all",
+                            help="use per-battle OPD quotas or reproduce the historical campaign quotas")
     validation = commands.add_parser("check")
     validation.add_argument("--data", type=Path, required=True)
     validation.add_argument("--shards", type=positive)
     validation.add_argument("--teacher-parity", action="store_true")
     training = commands.add_parser("fit")
-    training.add_argument("--demo", type=Path, required=True)
+    training.add_argument("--demo", type=Path)
+    training.add_argument("--opd-only", action="store_true",
+                          help="start at the student checkpoint and train solely on selected OPD labels")
     training.add_argument("--opd", type=Path, required=True)
     training.add_argument("--out", type=Path, required=True)
     training.add_argument("--demo-episodes", type=positive, default=4096)
@@ -866,8 +926,11 @@ def main():
         command.add_argument("--workers", type=positive, default=default_workers)
         command.add_argument("--threads", type=positive, default=4)
     args = parser.parse_args()
-    if args.command == "fit" and (args.dev_episodes > 256 or not np.isfinite(args.lr) or args.lr <= 0):
-        parser.error("fit requires 1–256 development episodes and a positive finite learning rate")
+    if args.command == "fit":
+        if args.opd_only == (args.demo is not None):
+            parser.error("fit requires exactly one of --demo and --opd-only")
+        if args.dev_episodes > 256 or not np.isfinite(args.lr) or args.lr <= 0:
+            parser.error("fit requires 1–256 development episodes and a positive finite learning rate")
     torch.set_num_threads(args.threads)
     {"collect": collect, "check": check, "fit": fit}[args.command](args)
 

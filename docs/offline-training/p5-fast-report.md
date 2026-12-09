@@ -352,7 +352,7 @@ cargo build --release --locked --lib
   --device cuda:0 --workers 128 --threads 4 --slots 32
 "$PY" -u python/legend_p5.py collect demo --episodes 4096 --out "$P5_DIR/demo" \
   --device cuda:0 --workers 128 --threads 4 --slots 512
-"$PY" -u python/legend_p5.py collect opd --episodes 4096 --out "$P5_DIR/opd" \
+"$PY" -u python/legend_p5.py collect opd --opd-scope legacy --episodes 4096 --out "$P5_DIR/opd" \
   --device cuda:0 --workers 128 --threads 4 --slots 512
 "$PY" -u python/legend_p5.py check --data "$P5_DIR/opd" --shards 2 --workers 128
 "$PY" -u python/legend_p5.py fit --demo "$P5_DIR/demo" --opd "$P5_DIR/opd" --out "$P5_DIR/fit" \

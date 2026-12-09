@@ -33,7 +33,7 @@ cargo build --release --locked --lib
   --device cuda:0 --slots 4 --workers 4 --threads 1 | tee "$P5_SMOKE/demo.log"
 "$PY" -u python/legend_p5.py check --data "$P5_SMOKE/demo" --teacher-parity \
   --device cuda:0 --slots 4 --workers 4 --threads 1 | tee "$P5_SMOKE/check.log"
-"$PY" -u python/legend_p5.py collect opd --episodes 8 --out "$P5_SMOKE/opd" \
+"$PY" -u python/legend_p5.py collect opd --opd-scope legacy --episodes 8 --out "$P5_SMOKE/opd" \
   --device cuda:0 --slots 4 --workers 4 --threads 1 | tee "$P5_SMOKE/opd.log"
 "$PY" -u python/legend_p5.py check --data "$P5_SMOKE/opd" --workers 4 | tee -a "$P5_SMOKE/check.log"
 "$PY" -u python/legend_p5.py fit --demo "$P5_SMOKE/demo" --opd "$P5_SMOKE/opd" \
