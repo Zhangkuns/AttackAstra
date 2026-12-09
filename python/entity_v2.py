@@ -190,6 +190,9 @@ __all__ = [
     "TOKEN_LAYOUT",
     "CHAMPION_JOB_CODES",
     "PREVIEW_FEATURES",
+    "DENSE_PREVIEW_DIM",
+    "DENSE_PREVIEW_FEATURES",
+    "DENSE_PREVIEW_SCALE",
     "ActionSpec",
     "decode_action",
     "action_family",
@@ -320,6 +323,20 @@ TILE_FLAG_NAMES = (
 TILE_MODIFIER_NAMES = ("mark", "revenge", "damage_up", "damage_down", "activated")
 PREVIEW_FEATURES = ("distance", "damage", "heal", "kills", "cost")
 PREVIEW_SCALE = (8.0, 32.0, 32.0, 3.0, 5.0)
+DENSE_PREVIEW_DIM = 10
+DENSE_PREVIEW_FEATURES = (
+    "astral_damage",
+    "astral_kills",
+    "minion_damage",
+    "minion_kills",
+    "hero_heal_delta",
+    "hero_protect_delta",
+    "dist_to_astral",
+    "battle_won",
+    "resource_cost_x2",
+    "unspent_heroes",
+)
+DENSE_PREVIEW_SCALE = (10.0, 2.0, 10.0, 3.0, 10.0, 3.0, 8.0, 1.0, 2.0, 3.0)
 
 # Embedding table sizes (padding index 0 is "missing" for ids).
 CHAMPION_EMBEDDINGS = len(CHAMPION_JOB_CODES)  # 13
@@ -439,6 +456,9 @@ class EntityV2Config:
     id_dim: int = 16
     obs_fields: int = OBS_FIELDS
     action_count: int = ACTION_COUNT
+    use_entity_priors: bool = False
+    preview_dim: int = 0
+    text_prior_path: str | None = None
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.heads <= 0 or self.d_model % self.heads:
@@ -459,6 +479,14 @@ class EntityV2Config:
             raise ValueError(
                 f"action_count must be {ACTION_COUNT} for ABI {ABI_VERSION}, "
                 f"got {self.action_count}"
+            )
+        self.use_entity_priors = bool(self.use_entity_priors)
+        self.preview_dim = int(self.preview_dim)
+        if self.text_prior_path is not None:
+            self.text_prior_path = str(self.text_prior_path)
+        if self.preview_dim not in (0, DENSE_PREVIEW_DIM):
+            raise ValueError(
+                f"preview_dim must be 0 or {DENSE_PREVIEW_DIM}, got {self.preview_dim}"
             )
 
     def to_dict(self) -> dict[str, Any]:
@@ -755,7 +783,10 @@ class EntityV2(nn.Module):
         )
         self.register_buffer(
             "preview_scale",
-            torch.tensor(PREVIEW_SCALE, dtype=torch.float32),
+            torch.tensor(
+                DENSE_PREVIEW_SCALE if config.preview_dim == DENSE_PREVIEW_DIM else PREVIEW_SCALE,
+                dtype=torch.float32,
+            ),
             persistent=True,
         )
         self.register_buffer(
@@ -860,6 +891,43 @@ class EntityV2(nn.Module):
         self.upgrade_encoder = _group_encoder(UPGRADE_NUMERIC * 2 + 3 * ident, d)
         self.offer_encoder = _group_encoder(OFFER_NUMERIC * 2 + 6 * ident, d)
 
+        # --- optional static entity attribute priors -----------------------
+        if config.use_entity_priors:
+            from entity_priors import build_entity_priors
+
+            priors = build_entity_priors(text_prior_path=config.text_prior_path)
+            self.register_buffer(
+                "job_prior_table",
+                torch.tensor(priors.job_prior, dtype=torch.float32),
+                persistent=True,
+            )
+            self.register_buffer(
+                "upgrade_prior_table",
+                torch.tensor(priors.upgrade_prior, dtype=torch.float32),
+                persistent=True,
+            )
+            self.register_buffer(
+                "scroll_prior_table",
+                torch.tensor(priors.scroll_prior, dtype=torch.float32),
+                persistent=True,
+            )
+            self.register_buffer(
+                "summon_prior_table",
+                torch.tensor(priors.summon_prior, dtype=torch.float32),
+                persistent=True,
+            )
+            self.job_prior_proj = nn.Linear(priors.job_dim, d, bias=False)
+            self.upgrade_prior_proj = nn.Linear(priors.upgrade_dim, d, bias=False)
+            self.scroll_prior_proj = nn.Linear(priors.scroll_dim, d, bias=False)
+            self.summon_prior_proj = nn.Linear(priors.summon_dim, d, bias=False)
+            for proj in (
+                self.job_prior_proj,
+                self.upgrade_prior_proj,
+                self.scroll_prior_proj,
+                self.summon_prior_proj,
+            ):
+                nn.init.zeros_(proj.weight)
+
         # --- encoder -------------------------------------------------------
         # Discrete relative-coordinate bias: (dy in [-6, 6], dx in [-4, 4]).
         self.tile_bias = nn.Parameter(torch.zeros(config.heads, 13, 9))
@@ -871,8 +939,11 @@ class EntityV2(nn.Module):
 
         # --- candidate heads ----------------------------------------------
         hidden = max(2 * d, 64)
+        preview_in_dim = (
+            config.preview_dim if config.preview_dim > 0 else 2 * len(PREVIEW_FEATURES)
+        )
         self.battle_candidate = nn.Sequential(
-            nn.Linear(5 * d + 2 * ident + BATTLE_FLAGS + 2 * len(PREVIEW_FEATURES), hidden),
+            nn.Linear(5 * d + 2 * ident + BATTLE_FLAGS + preview_in_dim, hidden),
             nn.GELU(),
             nn.Dropout(dropout),
             nn.Linear(hidden, max(hidden // 2, 32)),
@@ -1145,7 +1216,11 @@ class EntityV2(nn.Module):
         )
         values = raw * presence
         job_emb = self.job_id(job.clamp(0, JOB_EMBEDDINGS - 1))
-        return self.tile_encoder(torch.cat((values, presence, job_emb), dim=-1))
+        out = self.tile_encoder(torch.cat((values, presence, job_emb), dim=-1))
+        if self.config.use_entity_priors:
+            job_codes = torch.where(tile_mask, job.clamp(0, JOB_EMBEDDINGS - 1), 0)
+            out = out + self.job_prior_proj(self.job_prior_table[job_codes].to(out.dtype))
+        return out
 
     def _encode_heroes(self, p: dict[str, Any]) -> torch.Tensor:
         batch = p["phase"].shape[0]
@@ -1205,7 +1280,11 @@ class EntityV2(nn.Module):
         x = torch.cat(
             (values, presence, champion, role, slot, upgrade_agg, summon_agg), dim=-1
         )
-        return self.hero_encoder(x)
+        out = self.hero_encoder(x)
+        if self.config.use_entity_priors:
+            hero_job_codes = self.champion_job_codes[roster]
+            out = out + self.job_prior_proj(self.job_prior_table[hero_job_codes].to(out.dtype))
+        return out
 
     def _encode_scrolls(self, p: dict[str, Any]) -> torch.Tensor:
         batch = p["phase"].shape[0]
@@ -1219,7 +1298,10 @@ class EntityV2(nn.Module):
         presence = torch.stack((pres_f, pp_f), dim=-1)
         slot = self.scroll_slot_id(self._scroll_slot_ids).expand(batch, -1, -1)
         x = torch.cat((values, presence, self.scroll_id(codes), slot), dim=-1)
-        return self.scroll_encoder(x)
+        out = self.scroll_encoder(x)
+        if self.config.use_entity_priors:
+            out = out + self.scroll_prior_proj(self.scroll_prior_table[codes].to(out.dtype))
+        return out
 
     def _encode_summons(self, p: dict[str, Any]) -> torch.Tensor:
         batch = p["phase"].shape[0]
@@ -1236,7 +1318,10 @@ class EntityV2(nn.Module):
         owner = self.summon_owner_id(self._summon_owner_ids).expand(batch, -1, -1)
         slot = self.summon_slot_id(self._summon_slot_ids).expand(batch, -1, -1)
         x = torch.cat((values, presence, self.summon_id(codes), owner, slot), dim=-1)
-        return self.summon_encoder(x)
+        out = self.summon_encoder(x)
+        if self.config.use_entity_priors:
+            out = out + self.summon_prior_proj(self.summon_prior_table[codes].to(out.dtype))
+        return out
 
     def _encode_upgrades(self, p: dict[str, Any]) -> torch.Tensor:
         batch = p["phase"].shape[0]
@@ -1262,7 +1347,10 @@ class EntityV2(nn.Module):
             ),
             dim=-1,
         )
-        return self.upgrade_encoder(x)
+        out = self.upgrade_encoder(x)
+        if self.config.use_entity_priors:
+            out = out + self.upgrade_prior_proj(self.upgrade_prior_table[ids].to(out.dtype))
+        return out
 
     def _encode_offers_and_slots(
         self, p: dict[str, Any]
@@ -1348,7 +1436,18 @@ class EntityV2(nn.Module):
             ),
             dim=-1,
         )
-        return self.offer_encoder(x), offer_present, offer_owner_slot
+        out = self.offer_encoder(x)
+        if self.config.use_entity_priors:
+            scr_c = torch.where(is_scroll & in_range, scroll_codes, 0).clamp(0, SCROLL_EMBEDDINGS - 1)
+            sum_c = torch.where(is_summon & in_range, summon_codes, 0).clamp(0, SUMMON_EMBEDDINGS - 1)
+            upg_c = torch.where(is_upgrade & in_range, upgrade_ids, 0).clamp(0, UPGRADE_EMBEDDINGS - 1)
+            out = (
+                out
+                + self.scroll_prior_proj(self.scroll_prior_table[scr_c].to(out.dtype))
+                + self.summon_prior_proj(self.summon_prior_table[sum_c].to(out.dtype))
+                + self.upgrade_prior_proj(self.upgrade_prior_table[upg_c].to(out.dtype))
+            )
+        return out, offer_present, offer_owner_slot
 
     def _encode_tokens(self, p: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
         batch = p["phase"].shape[0]
@@ -1442,6 +1541,7 @@ class EntityV2(nn.Module):
         candidates: torch.Tensor,
         preview: torch.Tensor | None,
         preview_mask: torch.Tensor | None,
+        preview_dense: torch.Tensor | None = None,
     ) -> torch.Tensor:
         batch, width = candidates.shape
         device = candidates.device
@@ -1518,6 +1618,48 @@ class EntityV2(nn.Module):
         )
         action_type = self.action_type_battle(type_id)
 
+        flags = torch.stack(
+            (
+                has_actor.float(),
+                start_found.float(),
+                has_tile.float(),
+                has_slot.float(),
+                p["in_battle"][:, None].expand(batch, width).float(),
+            ),
+            dim=-1,
+        )
+        if self.config.preview_dim > 0:
+            if preview_dense is None:
+                preview_scaled = torch.zeros(
+                    batch, width, self.config.preview_dim, dtype=h.dtype, device=device
+                )
+            else:
+                if preview_dense.shape != (batch, ACTION_COUNT, self.config.preview_dim):
+                    raise ValueError(
+                        f"preview_dense must be [B, {ACTION_COUNT}, {self.config.preview_dim}], "
+                        f"got {tuple(preview_dense.shape)}"
+                    )
+                cand_safe = candidates.clamp(0, ACTION_COUNT - 1)
+                gathered = preview_dense.gather(
+                    1, cand_safe.unsqueeze(-1).expand(-1, -1, self.config.preview_dim)
+                )
+                preview_scaled = gathered.to(h.dtype) / self.preview_scale.to(h.dtype)
+            x = torch.cat(
+                (
+                    global_token,
+                    hero_token,
+                    start_token,
+                    target_token,
+                    slot_token,
+                    skill,
+                    action_type,
+                    flags,
+                    preview_scaled,
+                ),
+                dim=-1,
+            )
+            return self.battle_candidate(x).squeeze(-1)
+
         if preview is None:
             preview_values = torch.zeros(batch, width, len(PREVIEW_FEATURES), device=device)
             preview_present = torch.zeros(
@@ -1543,16 +1685,6 @@ class EntityV2(nn.Module):
                 preview_present = preview_present.to(torch.bool)
             preview_values = preview_values * preview_present.float()
         preview_values = preview_values / self.preview_scale
-        flags = torch.stack(
-            (
-                has_actor.float(),
-                start_found.float(),
-                has_tile.float(),
-                has_slot.float(),
-                p["in_battle"][:, None].expand(batch, width).float(),
-            ),
-            dim=-1,
-        )
         x = torch.cat(
             (
                 global_token,
@@ -1619,6 +1751,11 @@ class EntityV2(nn.Module):
 
         # Primary entity: champion / leader hero / offer entity / scroll pool.
         champion_token = self.cand_champion_proj(self.champion_id(champion_code))
+        if self.config.use_entity_priors:
+            champ_job_code = self.champion_job_codes[champion_code]
+            champion_token = champion_token + self.job_prior_proj(
+                self.job_prior_table[champ_job_code].to(champion_token.dtype)
+            )
         leader_token = self._gather_tokens(h, HERO_START + leader_slot, is_draft_leader)
         offer_token = self._gather_tokens(h, OFFER_START + offer_pos, is_pick)
         scroll_states = h[:, SCROLL_START:SCROLL_END]
@@ -1731,7 +1868,10 @@ class EntityV2(nn.Module):
         return seq[5](x).squeeze(-1)
 
     def _score_all_actions_factorized(
-        self, h: torch.Tensor, p: dict[str, Any]
+        self,
+        h: torch.Tensor,
+        p: dict[str, Any],
+        preview_dense: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Score all 592 ABI v6 actions via exact linear-layer factorization.
 
@@ -1800,6 +1940,14 @@ class EntityV2(nn.Module):
         z_summon = (summon_slot[:, :, None, :] + p_tile[:, None, :, :]).reshape(batch, 372, -1)
 
         z_battle_all = torch.cat((z_end, z_basic, z_scroll, z_summon), dim=1)  # [B, 470, H]
+        if self.config.preview_dim > 0 and preview_dense is not None:
+            bw_preview = bw[:, 5 * d + 2 * ident + BATTLE_FLAGS :]
+            p_battle = torch.cat(
+                (preview_dense[:, :BATTLE_ACTION_COUNT], preview_dense[:, LEGEND_CAST_SCROLL:]),
+                dim=1,
+            )
+            p_scaled = p_battle.to(dt) / self.preview_scale.to(dt)
+            z_battle_all = z_battle_all + F.linear(p_scaled, bw_preview.to(dt))
         s_battle_all = self._mlp_tail(self.battle_candidate, z_battle_all)  # [B, 470]
         s_battle_lo = s_battle_all[:, :94]    # 0..93
         s_battle_hi = s_battle_all[:, 94:]    # 216..591
@@ -1843,6 +1991,11 @@ class EntityV2(nn.Module):
 
         # Actions 95..106: draft champion [12, H] + c_base
         champ_tok = self.cand_champion_proj(self.champion_id(self._draft_champ_codes))
+        if self.config.use_entity_priors:
+            champ_job_codes = self.champion_job_codes[self._draft_champ_codes]
+            champ_tok = champ_tok + self.job_prior_proj(
+                self.job_prior_table[champ_job_codes].to(champ_tok.dtype)
+            )
         role_tok = self.cand_role_proj(
             self.role_id(self.champion_roles[self._draft_champ_codes].clamp(0, 2))
         )
@@ -2074,6 +2227,11 @@ class EntityV2(nn.Module):
         )  # [B, 13, H]
 
         champ_tok = self.cand_champion_proj(self.champion_id(self._draft_champ_codes))
+        if self.config.use_entity_priors:
+            champ_job_codes = self.champion_job_codes[self._draft_champ_codes]
+            champ_tok = champ_tok + self.job_prior_proj(
+                self.job_prior_table[champ_job_codes].to(champ_tok.dtype)
+            )
         role_tok = self.cand_role_proj(
             self.role_id(self.champion_roles[self._draft_champ_codes].clamp(0, 2))
         )
@@ -2101,6 +2259,7 @@ class EntityV2(nn.Module):
         c_left: torch.Tensor,
         c_static: torch.Tensor,
         legal: torch.Tensor,
+        preview_dense: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Score ONLY legal actions using factorized projections (~10x less MLP compute & VRAM)."""
         batch = b_left.shape[0]
@@ -2110,6 +2269,12 @@ class EntityV2(nn.Module):
         b_rows, b_acts = (legal & self._is_battle_action).nonzero(as_tuple=True)
         if b_rows.numel() > 0:
             z_b = b_left[b_rows, self._b_left_idx[b_acts]] + b_right[b_rows, self._b_right_idx[b_acts]]
+            if self.config.preview_dim > 0 and preview_dense is not None:
+                bw_preview = self.battle_candidate[0].weight[
+                    :, 5 * self.d_model + 2 * self.id_dim + BATTLE_FLAGS :
+                ]
+                p_scaled = preview_dense[b_rows, b_acts].to(z_b.dtype) / self.preview_scale.to(z_b.dtype)
+                z_b = z_b + F.linear(p_scaled, bw_preview.to(z_b.dtype))
             scores[b_rows, b_acts] = self._mlp_tail(self.battle_candidate, z_b).float()
         c_rows, c_acts = (legal & self._is_camp_action).nonzero(as_tuple=True)
         if c_rows.numel() > 0:
@@ -2126,6 +2291,7 @@ class EntityV2(nn.Module):
         cap_c: int,
         packed_bits: bool = False,
         canonical_board: bool = True,
+        preview_dense: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Static-shape flat-sparse forward (CUDA-Graph safe, ~10x less candidate MLP compute).
 
@@ -2142,6 +2308,15 @@ class EntityV2(nn.Module):
         )
         b_rows_safe = b_rows.clamp(max=batch - 1)
         z_b = b_left[b_rows_safe, self._b_left_idx[b_acts]] + b_right[b_rows_safe, self._b_right_idx[b_acts]]
+        if self.config.preview_dim > 0 and preview_dense is not None:
+            bw_preview = self.battle_candidate[0].weight[
+                :, 5 * self.d_model + 2 * self.id_dim + BATTLE_FLAGS :
+            ]
+            valid_b = (b_rows < batch).unsqueeze(-1).to(z_b.dtype)
+            p_scaled = (
+                preview_dense[b_rows_safe, b_acts].to(z_b.dtype) / self.preview_scale.to(z_b.dtype)
+            ) * valid_b
+            z_b = z_b + F.linear(p_scaled, bw_preview.to(z_b.dtype))
         s_b = self._mlp_tail(self.battle_candidate, z_b).float()
 
         c_rows_safe = c_rows.clamp(max=batch - 1)
@@ -2167,6 +2342,7 @@ class EntityV2(nn.Module):
         *,
         sparse: bool = True,
         canonical_board: bool = False,
+        preview_dense: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Fast compile-friendly forward returning ``(logits, campaign_logit, future_clear, battle_logit, hidden)``."""
         legal_b = legal if legal.dtype == torch.bool else legal != 0
@@ -2174,13 +2350,17 @@ class EntityV2(nn.Module):
             b_left, b_right, c_left, c_static, campaign_logit, future_clear, battle_logit, trunk = (
                 self._encode_and_project(obs, canonical_board=canonical_board)
             )
-            scores = self._score_sparse_legal(b_left, b_right, c_left, c_static, legal_b)
+            scores = self._score_sparse_legal(
+                b_left, b_right, c_left, c_static, legal_b, preview_dense=preview_dense
+            )
             return scores, campaign_logit, future_clear, battle_logit, trunk
         obs_l = obs if obs.dtype == torch.long else obs.long()
         p = self._parse_obs(obs_l, None, None)
         tokens, token_mask = self._encode_tokens(p)
         h = self._encode(tokens, token_mask, p, canonical_board=canonical_board)
-        scores = self._score_all_actions_factorized(h, p).masked_fill(~legal_b, float("-inf"))
+        scores = self._score_all_actions_factorized(
+            h, p, preview_dense=preview_dense
+        ).masked_fill(~legal_b, float("-inf"))
         trunk = self.value_trunk(h[:, GLOBAL_TOKEN])
         campaign_logit = self.campaign_out(trunk).squeeze(-1).float()
         future_clear = torch.sigmoid(self.future_out(trunk).squeeze(-1).float())
@@ -2199,6 +2379,7 @@ class EntityV2(nn.Module):
         phase: torch.Tensor | None = None,
         preview: torch.Tensor | None = None,
         preview_mask: torch.Tensor | None = None,
+        preview_dense: torch.Tensor | None = None,
         hero_tiles: torch.Tensor | None = None,
         return_tokens: bool = False,
     ) -> dict[str, torch.Tensor]:
@@ -2213,7 +2394,9 @@ class EntityV2(nn.Module):
         tokens, token_mask = self._encode_tokens(p)
         h = self._encode(tokens, token_mask, p)
 
-        battle_scores = self._score_battle(h, p, cand_ids, preview, preview_mask)
+        battle_scores = self._score_battle(
+            h, p, cand_ids, preview, preview_mask, preview_dense=preview_dense
+        )
         camp_scores = self._score_camp(h, p, cand_ids)
         is_camp_action = (cand_ids >= LEGEND_CONTINUE) & (cand_ids < LEGEND_CAST_SCROLL)
         candidate_scores = torch.where(is_camp_action, camp_scores, battle_scores)
@@ -2416,6 +2599,7 @@ class EntityV2Policy(EntityV2):
         phase: torch.Tensor | None = None,
         preview: torch.Tensor | None = None,
         preview_mask: torch.Tensor | None = None,
+        preview_dense: torch.Tensor | None = None,
         hero_tiles: torch.Tensor | None = None,
         return_tokens: bool = False,
     ) -> dict[str, torch.Tensor]:
@@ -2431,6 +2615,7 @@ class EntityV2Policy(EntityV2):
             phase=phase,
             preview=preview,
             preview_mask=preview_mask,
+            preview_dense=preview_dense,
             hero_tiles=hero_tiles,
             return_tokens=return_tokens,
         )

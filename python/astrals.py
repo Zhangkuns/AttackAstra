@@ -34,6 +34,7 @@ ACTION_COUNTS = {name: ACTION_COUNT + 3 * (name == "camp-arena") + (name == "leg
                  for name in SCENARIOS}
 LEGEND_CAST_SCROLL = 216
 LEGEND_CAST_SUMMON = LEGEND_CAST_SCROLL + 4
+LEGEND_PREVIEW_DIM = 10
 TILE_COUNT = (ACTION_COUNT - 1) // 3
 ACTION_COUNTS["legend-full"] = LEGEND_CAST_SUMMON + 3 * 4 * TILE_COUNT
 ACTION_COUNTS["legend-full-random"] = ACTION_COUNTS["legend-full"]
@@ -80,6 +81,17 @@ def _library(camp=False, squire=False, legend=False):
         symbol = getattr(lib, symbol_prefix + name)
         symbol.argtypes, symbol.restype = args, result
         setattr(lib, name, symbol)
+    if full:
+        previews = getattr(lib, "astrals_legend_batch_battle_previews", None)
+        if previews is not None:
+            previews.argtypes = [ptr, ptr, count]
+            previews.restype = C.c_int32
+            lib.battle_previews = previews
+        previews_masked = getattr(lib, "astrals_legend_batch_battle_previews_masked", None)
+        if previews_masked is not None:
+            previews_masked.argtypes = [ptr, ptr, count, ptr, count]
+            previews_masked.restype = C.c_int32
+            lib.battle_previews_masked = previews_masked
     if random_roster:
         teacher = getattr(lib, "astrals_v7_legend_teacher_actions", None)
         if teacher is not None:
@@ -194,6 +206,9 @@ class Batch:
         self._step_args = (self._actions.ctypes.data, result.ctypes.data, *self._observe_args)
         self._observation = (_readonly(obs), _readonly(mask))
         self._transition = (*self._observation, _readonly(result))
+        self._preview_buf = None
+        self._preview_view = None
+        self._preview_active = None
         self._lib = _library(
             scenario == "camp-arena",
             squire,
@@ -269,6 +284,44 @@ class Batch:
             self._actions[:] = _integers(actions, (self._n,), np.dtype(np.int32))
             self._call(self._lib.step, self._step_args)
             return self._transition
+
+    def battle_previews(self, active_mask=None):
+        """Return read-only int16[N, 592, 10] 1-step deterministic battle action previews."""
+        fn = getattr(self._lib, "battle_previews", None)
+        if fn is None:
+            raise RuntimeError("battle_previews requires a rebuilt legend-full/legend-full-random library")
+        if self._preview_buf is None:
+            self._preview_buf = np.empty(
+                (self._n, ACTION_COUNTS["legend-full"], LEGEND_PREVIEW_DIM), dtype=np.int16
+            )
+            self._preview_view = _readonly(self._preview_buf)
+        with self._lock:
+            if not self._handle:
+                raise RuntimeError("batch is closed")
+            if active_mask is None:
+                code = fn(self._handle, self._preview_buf.ctypes.data, self._preview_buf.size)
+            else:
+                fn_m = getattr(self._lib, "battle_previews_masked", None)
+                if fn_m is None:
+                    code = fn(self._handle, self._preview_buf.ctypes.data, self._preview_buf.size)
+                else:
+                    mask_arr = np.asarray(active_mask, dtype=np.bool_)
+                    if mask_arr.shape != (self._n,):
+                        raise ValueError("active_mask must have one entry per slot")
+                    if self._preview_active is None:
+                        self._preview_active = np.empty(self._n, dtype=np.bool_)
+                    self._preview_active[:] = mask_arr
+                    code = fn_m(
+                        self._handle,
+                        self._preview_active.ctypes.data,
+                        self._n,
+                        self._preview_buf.ctypes.data,
+                        self._preview_buf.size,
+                    )
+            if code:
+                self._close_handle()
+                raise RuntimeError(f"native batch battle_previews failed ({code})")
+            return self._preview_view
 
     def teacher_actions(self, where, decisions, battle_actions):
         """Score selected live Legend slots using counts before the next action."""

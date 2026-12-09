@@ -16,8 +16,8 @@ pub use campaign::{
     LEGEND_CAST_SCROLL, LEGEND_CAST_SUMMON, LEGEND_CONTINUE, LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS,
     LEGEND_OPEN_SCROLL, LEGEND_OPEN_SUMMON, LEGEND_OPEN_UPGRADE, LEGEND_PICK_CHAMPION,
     LEGEND_PICK_LEADER, LEGEND_PICK_SCROLL, LEGEND_PICK_SUMMON, LEGEND_PICK_UPGRADE,
-    LEGEND_SKIP_SCROLL, LEGEND_TILE_MODIFIER_WIDTH, LEGEND_V4_OBS, LegendBatch, LegendCampaign,
-    LegendPhase, legend_scroll_action,
+    LEGEND_SKIP_SCROLL, LEGEND_PREVIEW_DIM, LEGEND_TILE_MODIFIER_WIDTH, LEGEND_V4_OBS, LegendBatch,
+    LegendCampaign, LegendPhase, legend_scroll_action,
 };
 pub(crate) use campaign::{LEGEND_OBS, LEGEND_V2_OBS, LEGEND_V3_OBS, LEGEND_V5_OBS};
 pub use deep_search::{CandidateScore, SearchConfig, SearchResult, legend_deep_search};

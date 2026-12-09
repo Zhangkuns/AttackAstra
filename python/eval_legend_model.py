@@ -19,7 +19,7 @@ import numpy as np
 import torch
 
 from astrals import Batch, Status
-from fast_entity_v2 import get_eval_runner
+from fast_entity_v2 import get_eval_runner, unwrap_entity_v2
 
 MAX_DECISIONS = 512
 MAX_BATTLE_ACTIONS = 128
@@ -66,8 +66,11 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
     finished = {}
     started_at = time.monotonic()
     runner = None
+    use_preview = False
     if model is not None:
         model.eval()
+        bb = unwrap_entity_v2(model)
+        use_preview = bb is not None and int(getattr(bb.config, "preview_dim", 0)) > 0
         if mode != "teacher":
             runner = get_eval_runner(model, slots, device)
 
@@ -89,16 +92,26 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
             if teacher.any():
                 actions = env.teacher_actions(teacher, decisions, battle_actions)
             if model_slots.any():
+                prev = env.battle_previews(active_mask=model_slots) if use_preview else None
                 if runner is not None:
                     if model_slots.all():
-                        actions[:] = runner.greedy_actions(obs, mask)
+                        actions[:] = runner.greedy_actions(obs, mask, prev) if use_preview else runner.greedy_actions(obs, mask)
                     else:
-                        actions[model_slots] = runner.greedy_actions(obs[model_slots], mask[model_slots])
+                        actions[model_slots] = (
+                            runner.greedy_actions(obs[model_slots], mask[model_slots], prev[model_slots])
+                            if use_preview
+                            else runner.greedy_actions(obs[model_slots], mask[model_slots])
+                        )
                 else:
                     obs_t = torch.as_tensor(obs[model_slots], dtype=torch.long, device=device)
                     legal_t = torch.as_tensor(mask[model_slots], dtype=torch.bool, device=device)
+                    prev_t = (
+                        torch.as_tensor(prev[model_slots], dtype=torch.int16, device=device)
+                        if use_preview
+                        else None
+                    )
                     with torch.inference_mode():
-                        output = model(obs_t, legal_t)
+                        output = model(obs_t, legal_t, preview_dense=prev_t) if use_preview else model(obs_t, legal_t)
                         logits = output.logits if hasattr(output, "logits") else output["logits"]
                         scores = logits.masked_fill(~legal_t, -torch.inf)
                         if not torch.isfinite(scores[legal_t]).all():

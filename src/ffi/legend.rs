@@ -1,7 +1,7 @@
 use super::{RESULT, decode_action, ffi_handle_ops, guarded, outcome_row};
 use crate::legend::{
-    LEGEND_CAST_SUMMON, LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LEGEND_OBS, LEGEND_V2_OBS,
-    LEGEND_V3_OBS, LEGEND_V4_OBS, LEGEND_V5_OBS, LegendBatch, LegendPhase,
+    LEGEND_CAST_SUMMON, LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LEGEND_OBS, LEGEND_PREVIEW_DIM,
+    LEGEND_V2_OBS, LEGEND_V3_OBS, LEGEND_V4_OBS, LEGEND_V5_OBS, LegendBatch, LegendPhase,
 };
 use crate::{ACTION_COUNT, Step, StepError};
 use std::{panic::AssertUnwindSafe, panic::catch_unwind, ptr, slice};
@@ -361,6 +361,62 @@ unsafe extern "C" fn astrals_v7_legend_advance_teacher_battles(
                 slice::from_raw_parts_mut(actions_out, count * cap),
                 slice::from_raw_parts_mut(steps_out, count),
                 slice::from_raw_parts_mut(results_out, count * RESULT),
+            )
+        };
+        if ok { 0 } else { -1 }
+    })
+}
+
+/// Compute 1-step deterministic public-information battle action previews for every slot.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_legend_batch_battle_previews(
+    handle: *const LegendHandle,
+    out_preview: *mut i16,
+    out_len: usize,
+) -> i32 {
+    guarded(|| {
+        let Some(handle) = (unsafe { handle.as_ref() }) else {
+            return -1;
+        };
+        let expected = handle.len() * LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM;
+        if handle.obs_width != LEGEND_FULL_OBS || out_preview.is_null() || out_len != expected {
+            return -1;
+        }
+        let ok = unsafe {
+            handle
+                .batch
+                .battle_previews_into(None, slice::from_raw_parts_mut(out_preview, out_len))
+        };
+        if ok { 0 } else { -1 }
+    })
+}
+
+/// Compute 1-step deterministic battle action previews only for slots where `active[slot] != 0`.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_legend_batch_battle_previews_masked(
+    handle: *const LegendHandle,
+    active: *const u8,
+    count: usize,
+    out_preview: *mut i16,
+    out_len: usize,
+) -> i32 {
+    guarded(|| {
+        let Some(handle) = (unsafe { handle.as_ref() }) else {
+            return -1;
+        };
+        let expected = handle.len() * LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM;
+        if count != handle.len()
+            || handle.obs_width != LEGEND_FULL_OBS
+            || active.is_null()
+            || out_preview.is_null()
+            || out_len != expected
+        {
+            return -1;
+        }
+        let ok = unsafe {
+            handle.batch.battle_previews_into(
+                Some(slice::from_raw_parts(active, count)),
+                slice::from_raw_parts_mut(out_preview, out_len),
             )
         };
         if ok { 0 } else { -1 }

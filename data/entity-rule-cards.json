@@ -1,0 +1,4428 @@
+{
+  "job": [
+    {
+      "code": 1,
+      "id": "TEMPLAR_JOB",
+      "variant": "Templar",
+      "name": "Templar",
+      "kind": "champion",
+      "text": "Unit: Templar | Category: Champion Hero (player party)\nRole: Knight (targets adjacent tiles after moving) | Base Health: 10\nBasic Move (Blade Dance): Deal 2 damage. +3 damage to displaced targets.\nSignature Zodiac Move (Judgement): Deal 2 damage. Gain 1 Revenge for each target.\nLeader Ability (Inquisition): Champions gain 2 Revenge after displacing 3+ units with any Move.\nStarter Scroll: Intimidate"
+    },
+    {
+      "code": 2,
+      "id": "ACOLYTE_JOB",
+      "variant": "Acolyte",
+      "name": "Acolyte",
+      "kind": "champion",
+      "text": "Unit: Acolyte | Category: Champion Hero (player party)\nRole: Mage (targets distant lines after moving) | Base Health: 8\nBasic Move (Pain Split): Deal 3 damage, or 1 damage to Champions. +1 damage to enemy targets for each Champion targeted.\nSignature Zodiac Move (Open the Gate): Deal 2 damage. Channel The Host with 1 Health for each target.\nLeader Ability (Shibboleth): Champions start battle with Rebirth. All Champions lose Rebirth after a Champion revives.\nStarter Scroll: Penance"
+    },
+    {
+      "code": 3,
+      "id": "GLADIATOR_JOB",
+      "variant": "Gladiator",
+      "name": "Gladiator",
+      "kind": "champion",
+      "text": "Unit: Gladiator | Category: Champion Hero (player party)\nRole: Rogue (targets traveled tiles after moving) | Base Health: 9\nBasic Move (Momentum Slam): Deal X damage. X is the tiles traveled to each target.\nSignature Zodiac Move (Earthshaker): Deal 1 damage for each tile traveled.\nLeader Ability (War Cry): Grant 1 Speed to all Champions when the first Astral dies.\nStarter Scroll: Rush"
+    },
+    {
+      "code": 4,
+      "id": "BASTION_JOB",
+      "variant": "Bastion",
+      "name": "Bastion",
+      "kind": "champion",
+      "text": "Unit: Bastion | Category: Champion Hero (player party)\nRole: Knight (targets adjacent tiles after moving) | Base Health: 10\nBasic Move (Force of Will): Deal 2 damage. +2 damage to the highest Health targets.\nSignature Zodiac Move (Blinding Light): Deal 3 damage to enemy targets and Protect targeted Champions. +1 damage for each Champion targeted.\nLeader Ability (Chivalry): Bastion gives other Champions a random Honor Zodiac Move at battle start.\nStarter Scroll: Guard"
+    },
+    {
+      "code": 5,
+      "id": "BOMBARD_JOB",
+      "variant": "Bombard",
+      "name": "Bombard",
+      "kind": "champion",
+      "text": "Unit: Bombard | Category: Champion Hero (player party)\nRole: Knight (targets adjacent tiles after moving) | Base Health: 10\nBasic Move (Blackpowder Flail): Deal 1 + X damage. X is each target's adjacent unit count.\nSignature Zodiac Move (Cluster Bomb): Bulldoze (move through and destroy obstacles). Spawn Bombs on empty target tiles. This unit can Move again.\nLeader Ability (Arsenal): Spawn a Bomb on a random central tile at turn start.\nStarter Scroll: Detonate"
+    },
+    {
+      "code": 6,
+      "id": "TYRANT_JOB",
+      "variant": "Tyrant",
+      "name": "Tyrant",
+      "kind": "champion",
+      "text": "Unit: Tyrant | Category: Champion Hero (player party)\nRole: Knight (targets adjacent tiles after moving) | Base Health: 10\nBasic Move (Dark Grip): Distribute 6 damage evenly among targets. (Rounded down.)\nSignature Zodiac Move (Siphon): Deal 2 damage. Then steal 2 Health from targeted Astrals.\nLeader Ability (Dominance): Deal 1 piercing damage to Astrals when 2+ Minions are killed at once.\nStarter Scroll: Repulse"
+    },
+    {
+      "code": 7,
+      "id": "DRUID_JOB",
+      "variant": "Druid",
+      "name": "Druid",
+      "kind": "champion",
+      "text": "Unit: Druid | Category: Champion Hero (player party)\nRole: Mage (targets distant lines after moving) | Base Health: 8\nBasic Move (Bloom): Deal 1 + X damage. X is the distance from each target.\nSignature Zodiac Move (Plane Shift): Teleport to any empty tile and deal 4 damage. -1 damage for each adjacent unit.\nLeader Ability (One with Nature): Deal 1 damage to all Astrals when a Move or Scroll deals no damage.\nStarter Scroll: Purify"
+    },
+    {
+      "code": 8,
+      "id": "ORACLE_JOB",
+      "variant": "Oracle",
+      "name": "Oracle",
+      "kind": "champion",
+      "text": "Unit: Oracle | Category: Champion Hero (player party)\nRole: Mage (targets distant lines after moving) | Base Health: 8\nBasic Move (Incantation): Deal 2 damage, or 3 damage in directions with a single target. Double damage if only one direction has a target.\nSignature Zodiac Move (Time Loop): Repeat the most recent Move used this battle.\nLeader Ability (Future Sight): Each battle, Oracle gains a random Zodiac Move from a Zodiac not on the team.\nStarter Scroll: Chill"
+    },
+    {
+      "code": 9,
+      "id": "SORCERER_JOB",
+      "variant": "Sorcerer",
+      "name": "Sorcerer",
+      "kind": "champion",
+      "text": "Unit: Sorcerer | Category: Champion Hero (player party)\nRole: Mage (targets distant lines after moving) | Base Health: 8\nBasic Move (Thunder Wave): Deal 2 damage. +2 damage to the nearest target in each direction.\nSignature Zodiac Move (Heaven's Spear): Deal 1 damage. +5 damage to the highest Health targets.\nLeader Ability (Flow): When a Scroll kills an Astral, gain a Scroll of the same level.\nStarter Scroll: Lightning Bolt"
+    },
+    {
+      "code": 10,
+      "id": "ARCHITECT_JOB",
+      "variant": "Architect",
+      "name": "Architect",
+      "kind": "champion",
+      "text": "Unit: Architect | Category: Champion Hero (player party)\nRole: Rogue (targets traveled tiles after moving) | Base Health: 9\nBasic Move (Apportion): Deal 1 damage. +1 damage to the first and last target for each target moved.\nSignature Zodiac Move (Epiphany): Deal 1 damage for each empty Scroll slot. Gain a Level 1 Scroll for each target this kills.\nLeader Ability (Age of Discovery): At the start of the first battle in each region, gain a Level 5 Scroll aligned to a Champion not on the team.\nStarter Scroll: Aggregate"
+    },
+    {
+      "code": 11,
+      "id": "BUTCHER_JOB",
+      "variant": "Butcher",
+      "name": "Butcher",
+      "kind": "champion",
+      "text": "Unit: Butcher | Category: Champion Hero (player party)\nRole: Rogue (targets traveled tiles after moving) | Base Health: 9\nBasic Move (Carve Up): Alternate between dealing 1 damage and 5 damage.\nSignature Zodiac Move (Destiny Chain): Execute targets with ≤ 3 Health. +1 Health to the threshold for each dead Astral and Champion.\nLeader Ability (Abattoir): Execute all enemies with exactly 1 Health at the end of the turn.\nStarter Scroll: Consume"
+    },
+    {
+      "code": 12,
+      "id": "HUNTER_JOB",
+      "variant": "Hunter",
+      "name": "Hunter",
+      "kind": "champion",
+      "text": "Unit: Hunter | Category: Champion Hero (player party)\nRole: Rogue (targets traveled tiles after moving) | Base Health: 9\nBasic Move (Frozen Ricochet): Deal 1 damage. +3 damage to targets on corners of the path.\nSignature Zodiac Move (Pursuit): Inflict 2 Mark on the first enemy target. This unit can Move again.\nLeader Ability (Longshot): Inflict 1 Mark on the furthest Astral from Hunter at turn start. (Ties broken randomly.)\nStarter Scroll: Aim"
+    },
+    {
+      "code": 13,
+      "id": "TROLL_JOB",
+      "variant": "Troll",
+      "name": "Troll",
+      "kind": "enemy",
+      "text": "Unit: Troll | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 4 | Base Health: 12\nEnd-of-Turn Attack: Deal 1 damage twice to a Champion."
+    },
+    {
+      "code": 14,
+      "id": "SIREN_JOB",
+      "variant": "Siren",
+      "name": "Siren",
+      "kind": "enemy",
+      "text": "Unit: Siren | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: no active attack (passive only) | Base Health: 13\nPassive: Confuse the highest Health Champion at turn start."
+    },
+    {
+      "code": 15,
+      "id": "ZOMBIE_JOB",
+      "variant": "Zombie",
+      "name": "Zombie",
+      "kind": "enemy",
+      "text": "Unit: Zombie | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 5 | Base Health: 4\nEnd-of-Turn Attack: Deal 2 damage to a Champion.\nPassive: Start battle with Rebirth. Deal +3 damage when revived."
+    },
+    {
+      "code": 16,
+      "id": "BASILISK_JOB",
+      "variant": "Basilisk",
+      "name": "Basilisk",
+      "kind": "enemy",
+      "text": "Unit: Basilisk | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 3 | Base Health: 11\nEnd-of-Turn Attack: Deal 1 damage to a Champion.\nPassive: When only one Champion is left to Move, Poison it."
+    },
+    {
+      "code": 17,
+      "id": "UNICORN_JOB",
+      "variant": "Unicorn",
+      "name": "Unicorn",
+      "kind": "enemy",
+      "text": "Unit: Unicorn | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 6 | Base Health: 13\nEnd-of-Turn Attack: Deal 1 damage to a Champion.\nPassive: Gain 1 Revenge for each Minion killed by a Move or Scroll."
+    },
+    {
+      "code": 18,
+      "id": "MANTICORE_JOB",
+      "variant": "Manticore",
+      "name": "Manticore",
+      "kind": "enemy",
+      "text": "Unit: Manticore | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 7 | Base Health: 14\nEnd-of-Turn Attack: Deal 2 damage to a Champion. +1 damage for each unit adjacent to Manticore."
+    },
+    {
+      "code": 19,
+      "id": "DWARF_JOB",
+      "variant": "Dwarf",
+      "name": "Dwarf",
+      "kind": "enemy",
+      "text": "Unit: Dwarf | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 12 | Base Health: 7\nSummary: Protects itself each turn.\nEnd-of-Turn Attack: Deal 2 damage to a Champion.\nPassive: Protect self at turn start if more than 1 Champion lives."
+    },
+    {
+      "code": 20,
+      "id": "ELF_JOB",
+      "variant": "Elf",
+      "name": "Elf",
+      "kind": "enemy",
+      "text": "Unit: Elf | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 13 | Base Health: 11\nSummary: Slowing aura.\nEnd-of-Turn Attack: Deal 2 damage to a Champion.\nPassive: Fatigue Champions who Move to an adjacent tile."
+    },
+    {
+      "code": 21,
+      "id": "COCKATRICE_JOB",
+      "variant": "Cockatrice",
+      "name": "Cockatrice",
+      "kind": "enemy",
+      "text": "Unit: Cockatrice | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 14 | Base Health: 8\nSummary: Curses the first to move.\nEnd-of-Turn Attack: Deal 1 damage to a Champion.\nPassive: Curse the first Champion to Move each turn."
+    },
+    {
+      "code": 22,
+      "id": "GIANT_JOB",
+      "variant": "Giant",
+      "name": "Giant",
+      "kind": "enemy",
+      "text": "Unit: Giant | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 15 | Base Health: 18\nSummary: Huge, but top heavy.\nEnd-of-Turn Attack: Deal 4 damage to a Champion.\nPassive: When displaced, take 2 damage and deal 1 less damage this turn."
+    },
+    {
+      "code": 23,
+      "id": "IMP_JOB",
+      "variant": "Imp",
+      "name": "Imp",
+      "kind": "enemy",
+      "text": "Unit: Imp | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: no active attack (passive only) | Base Health: 14\nSummary: Retaliates against moves.\nPassive: Gain 2 Revenge at turn start."
+    },
+    {
+      "code": 24,
+      "id": "FAIRY_JOB",
+      "variant": "Fairy",
+      "name": "Fairy",
+      "kind": "enemy",
+      "text": "Unit: Fairy | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 24 | Base Health: 11\nSummary: Evasive global attacker and healer.\nEnd-of-Turn Attack: Deal 1 damage to all Champions and restore 1 Health to all Astrals.\nPassive: Move when damaged."
+    },
+    {
+      "code": 25,
+      "id": "GARGOYLE_JOB",
+      "variant": "Gargoyle",
+      "name": "Gargoyle",
+      "kind": "enemy",
+      "text": "Unit: Gargoyle | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 25 | Base Health: 5\nSummary: Sturdy global attacker.\nEnd-of-Turn Attack: Deal 1 damage to all Champions.\nPassive: Halve all damage taken. Rounded down."
+    },
+    {
+      "code": 26,
+      "id": "OOZE_JOB",
+      "variant": "Ooze",
+      "name": "Ooze",
+      "kind": "enemy",
+      "text": "Unit: Ooze | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 26 | Base Health: 8\nSummary: Global health stealer. Splits on death.\nEnd-of-Turn Attack: Steal 1 Health from all Champions.\nPassive: On death, summon Slimes on empty adjacent tiles."
+    },
+    {
+      "code": 27,
+      "id": "ANGEL_JOB",
+      "variant": "Angel",
+      "name": "Angel",
+      "kind": "enemy",
+      "text": "Unit: Angel | Category: Enemy Astral (must kill to win)\nPar Turns: 5 | Turn Order: attack priority 0 | Base Health: 23\nEnd-of-Turn Attack: Deal 2 damage to a Champion and restore 2 Health.\nPassive: Spawn an extra Minion each turn."
+    },
+    {
+      "code": 28,
+      "id": "DEVIL_JOB",
+      "variant": "Devil",
+      "name": "Devil",
+      "kind": "enemy",
+      "text": "Unit: Devil | Category: Enemy Astral (must kill to win)\nPar Turns: 5 | Turn Order: no active attack (passive only) | Base Health: 25\nPassive: When a Champion moves, Confuse or Poison it at random."
+    },
+    {
+      "code": 29,
+      "id": "GOBLIN_JOB",
+      "variant": "Goblin",
+      "name": "Goblin",
+      "kind": "enemy",
+      "text": "Unit: Goblin | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 11 | Base Health: 14\nSummary: No special abilities.\nEnd-of-Turn Attack: Deal 2 damage to a Champion."
+    },
+    {
+      "code": 30,
+      "id": "CERBERUS_JOB",
+      "variant": "Cerberus",
+      "name": "Cerberus",
+      "kind": "enemy",
+      "text": "Unit: Cerberus | Category: Enemy Astral (must kill to win)\nPar Turns: 4 | Turn Order: attack priority 2 | Base Health: 20\nEnd-of-Turn Attack: Deal 2 damage to a Champion. Protect self or Fatigue the target at random.\nPassive: Deal +2 damage after an Astral dies."
+    },
+    {
+      "code": 31,
+      "id": "LICH_JOB",
+      "variant": "Lich",
+      "name": "Lich",
+      "kind": "enemy",
+      "text": "Unit: Lich | Category: Enemy Astral (must kill to win)\nPar Turns: 11 | Turn Order: attack priority 17 | Base Health: 17\nEnd-of-Turn Attack: Deal 1 damage to all Champions.\nPassive: Halve all damage taken. Curse a random Champion at turn start, then spawn 3 Skeletons."
+    },
+    {
+      "code": 32,
+      "id": "OGRE_JOB",
+      "variant": "Ogre",
+      "name": "Ogre",
+      "kind": "enemy",
+      "text": "Unit: Ogre | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 18 | Base Health: 16\nEnd-of-Turn Attack: Deal 1 damage to all Champions, then again to the one with the most Health. Ties broken randomly."
+    },
+    {
+      "code": 33,
+      "id": "BANSHEE_JOB",
+      "variant": "Banshee",
+      "name": "Banshee",
+      "kind": "enemy",
+      "text": "Unit: Banshee | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 19 | Base Health: 15\nEnd-of-Turn Attack: Deal 1 damage to all Champions, then Confuse the nearest. Ties broken randomly."
+    },
+    {
+      "code": 34,
+      "id": "TREANT_JOB",
+      "variant": "Treant",
+      "name": "Treant",
+      "kind": "enemy",
+      "text": "Unit: Treant | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 20 | Base Health: 15\nEnd-of-Turn Attack: Deal 1 damage to all Champions.\nPassive: Grant Rebirth to a random Minion spawned at turn start."
+    },
+    {
+      "code": 35,
+      "id": "BEHEMOTH_JOB",
+      "variant": "Behemoth",
+      "name": "Behemoth",
+      "kind": "enemy",
+      "text": "Unit: Behemoth | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 21 | Base Health: 16\nEnd-of-Turn Attack: Deal 1 damage to all Champions.\nPassive: Poison any Champion who displaces this unit."
+    },
+    {
+      "code": 36,
+      "id": "GOLEM_JOB",
+      "variant": "Golem",
+      "name": "Golem",
+      "kind": "enemy",
+      "text": "Unit: Golem | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 22 | Base Health: 12\nEnd-of-Turn Attack: Deal 1 damage to all Champions.\nPassive: Protect a random Minion spawned at turn start."
+    },
+    {
+      "code": 37,
+      "id": "WURM_JOB",
+      "variant": "Wurm",
+      "name": "Wurm",
+      "kind": "enemy",
+      "text": "Unit: Wurm | Category: Enemy Astral (must kill to win)\nPar Turns: 3 | Turn Order: attack priority 23 | Base Health: 15\nEnd-of-Turn Attack: Deal 1 damage to all Champions.\nPassive: Spawn 2 Obstacles when damaged."
+    },
+    {
+      "code": 38,
+      "id": "SKELETON",
+      "variant": "Skeleton",
+      "name": "Skeleton",
+      "kind": "spawned",
+      "text": "Unit: Skeleton | Category: Spawned Enemy Astral (must kill to win)\nPar Turns: 0 | Turn Order: attack priority 16 | Base Health: 1\nSummary: Regenerating, single-target attackers.\nEnd-of-Turn Attack: Restore all Health, then deal 2 damage to a Champion."
+    },
+    {
+      "code": 39,
+      "id": "SLIME",
+      "variant": "Slime",
+      "name": "Slime",
+      "kind": "spawned",
+      "text": "Unit: Slime | Category: Spawned Enemy Astral (must kill to win)\nPar Turns: 0 | Turn Order: attack priority 254 | Base Health: 2\nSummary: Tiny, single-target attackers.\nEnd-of-Turn Attack: Deal 2 damage to a Champion."
+    },
+    {
+      "code": 40,
+      "id": "FIRE_MINION_JOB",
+      "variant": "FireMinion",
+      "name": "Fire Wisp",
+      "kind": "minion",
+      "text": "Unit: Fire Wisp | Category: Enemy Minion (passive obstacle/aura unit) | Base Health: 2\nPassive: Astrals deal +1 damage as long as one lives. Take 1 damage at turn end."
+    },
+    {
+      "code": 41,
+      "id": "ICE_MINION_JOB",
+      "variant": "IceMinion",
+      "name": "Ice Wisp",
+      "kind": "minion",
+      "text": "Unit: Ice Wisp | Category: Enemy Minion (passive obstacle/aura unit) | Base Health: 2\nPassive (Shatter): Deals 1 damage to its killer when killed by a Move."
+    },
+    {
+      "code": 42,
+      "id": "EARTH_MINION_JOB",
+      "variant": "EarthMinion",
+      "name": "Earth Wisp",
+      "kind": "minion",
+      "text": "Unit: Earth Wisp | Category: Enemy Minion (passive obstacle/aura unit) | Base Health: 2\nPassive: Astrals have +1 Health for each Earth Wisp."
+    },
+    {
+      "code": 43,
+      "id": "DARK_MINION_JOB",
+      "variant": "DarkMinion",
+      "name": "Dark Wisp",
+      "kind": "minion",
+      "text": "Unit: Dark Wisp | Category: Enemy Minion (passive obstacle/aura unit) | Base Health: 2\nPassive: Deals 1 damage to Champions who displace this unit, even if killed."
+    },
+    {
+      "code": 44,
+      "id": "LIGHT_MINION_JOB",
+      "variant": "LightMinion",
+      "name": "Light Wisp",
+      "kind": "minion",
+      "text": "Unit: Light Wisp | Category: Enemy Minion (passive obstacle/aura unit) | Base Health: 2\nPassive: At turn end, restore 1 Health to a random Astral under full Health. Limited to once per Astral."
+    },
+    {
+      "code": 45,
+      "id": "AIR_MINION_JOB",
+      "variant": "AirMinion",
+      "name": "Air Wisp",
+      "kind": "minion",
+      "text": "Unit: Air Wisp | Category: Enemy Minion (passive obstacle/aura unit) | Base Health: 2\nPassive: On death, deal 2 damage to adjacent Champions. Execute self at turn end."
+    },
+    {
+      "code": 46,
+      "id": "THE_SOUL",
+      "variant": "SoulMinion",
+      "name": "The Host",
+      "kind": "minion",
+      "text": "Unit: The Host | Category: Special Minion (player-synergy / explosive neutral) | Base Health: 0\nSummary: Unique Minion. Channeling spawns it or grows its Health. On death, it damages all Astrals equal to its max Health.\nPassive: On death, deals its max Health as damage to all Astrals."
+    },
+    {
+      "code": 47,
+      "id": "BOMB",
+      "variant": "BombMinion",
+      "name": "Bomb",
+      "kind": "minion",
+      "text": "Unit: Bomb | Category: Special Minion (player-synergy / explosive neutral) | Base Health: 2\nSummary: Explosive Minion. On death, it damages adjacent enemies and destroys adjacent Obstacles.\nPassive: On death, destroys adjacent Obstacles and deals 2 damage to adjacent Astrals and Minions."
+    }
+  ],
+  "scroll": [
+    {
+      "code": 1,
+      "id": "SPELL_CHALLENGE_1",
+      "name": "Heroes' Test",
+      "power": 1,
+      "owners": [],
+      "text": "Scroll: Heroes' Test | Power Level: 1 | Single-use special scroll\nChampion Pool: Common (available to any party)\nEffect: Protect a random Astral. Gain 25 EXP."
+    },
+    {
+      "code": 2,
+      "id": "SPELL_CHALLENGE_2",
+      "name": "Dark Bargain",
+      "power": 3,
+      "owners": [],
+      "text": "Scroll: Dark Bargain | Power Level: 3 | Single-use special scroll\nChampion Pool: Common (available to any party)\nEffect: Protect all Astrals. Gain 40 EXP from each."
+    },
+    {
+      "code": 3,
+      "id": "SPELL_SACRIFICE_1",
+      "name": "Sacrifice",
+      "power": 1,
+      "owners": [],
+      "text": "Scroll: Sacrifice | Power Level: 1 | Single-use special scroll\nChampion Pool: Common (available to any party)\nEffect: Deal 2 damage to all Champions. Gain 15 EXP from each."
+    },
+    {
+      "code": 4,
+      "id": "SPELL_COMMUNION",
+      "name": "Communion",
+      "power": 3,
+      "owners": [
+        "Acolyte"
+      ],
+      "text": "Scroll: Communion | Power Level: 3\nChampion Pool: Acolyte\nEffect: Poison the lowest Health Champion. (Ties broken randomly.) They steal 2 Health from their adjacent units."
+    },
+    {
+      "code": 5,
+      "id": "SPELL_EVOKE",
+      "name": "Evoke",
+      "power": 1,
+      "owners": [
+        "Acolyte"
+      ],
+      "text": "Scroll: Evoke | Power Level: 1\nChampion Pool: Acolyte\nEffect: Channel The Host with 2 Health."
+    },
+    {
+      "code": 6,
+      "id": "SPELL_EVOKE_2",
+      "name": "Evoke+",
+      "power": 1,
+      "owners": [
+        "Acolyte"
+      ],
+      "text": "Scroll: Evoke+ | Power Level: 1\nChampion Pool: Acolyte\nEffect: Channel The Host with 3 Health, then deal 1 damage to it."
+    },
+    {
+      "code": 7,
+      "id": "SPELL_PENANCE",
+      "name": "Penance",
+      "power": 1,
+      "owners": [
+        "Acolyte"
+      ],
+      "text": "Scroll: Penance | Power Level: 1\nChampion Pool: Acolyte\nEffect: Deal 1 damage to the lowest Health Champion and 3 damage to the lowest Health Astral. (Ties broken randomly.)"
+    },
+    {
+      "code": 8,
+      "id": "SPELL_PSYCHIC_WHIP",
+      "name": "Psychic Whip",
+      "power": 3,
+      "owners": [
+        "Acolyte"
+      ],
+      "text": "Scroll: Psychic Whip | Power Level: 3\nChampion Pool: Acolyte\nEffect: Deal 3 damage to the most recent Champion to Move this turn. They can Move again."
+    },
+    {
+      "code": 9,
+      "id": "SPELL_RECKONING",
+      "name": "Reckoning",
+      "power": 5,
+      "owners": [
+        "Acolyte"
+      ],
+      "text": "Scroll: Reckoning | Power Level: 5\nChampion Pool: Acolyte\nEffect: Channel The Host with 3 Health. Grant it Rebirth and 1 Mark."
+    },
+    {
+      "code": 10,
+      "id": "SPELL_AGGREGATE",
+      "name": "Aggregate",
+      "power": 1,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Aggregate | Power Level: 1\nChampion Pool: Architect\nEffect: Deal 1 damage to everything. Gain a Level 1 Scroll."
+    },
+    {
+      "code": 11,
+      "id": "SPELL_AGGREGATE_2",
+      "name": "Aggregate+",
+      "power": 1,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Aggregate+ | Power Level: 1\nChampion Pool: Architect\nEffect: Deal 1 damage to everything. Gain a Level 1 Scroll, or a Level 3 Scroll if this kills 2+ targets."
+    },
+    {
+      "code": 12,
+      "id": "SPELL_CUBE",
+      "name": "Cube",
+      "power": 3,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Cube | Power Level: 3\nChampion Pool: Architect\nEffect: Deal 3 damage to all units with odd-numbered Health."
+    },
+    {
+      "code": 13,
+      "id": "SPELL_CUBE_2",
+      "name": "Cube+",
+      "power": 3,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Cube+ | Power Level: 3\nChampion Pool: Architect\nEffect: Deal 3 damage to all enemies with odd-numbered Health."
+    },
+    {
+      "code": 14,
+      "id": "SPELL_EUREKA",
+      "name": "Eureka",
+      "power": 5,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Eureka | Power Level: 5\nChampion Pool: Architect\nEffect: Fill empty Scroll slots with Level 3 Scrolls. If a new Scroll can be used, do so immediately."
+    },
+    {
+      "code": 15,
+      "id": "SPELL_FINAL_DRAFT",
+      "name": "Final Draft",
+      "power": 1,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Final Draft | Power Level: 1\nChampion Pool: Architect\nEffect: Restore 2 Health to Champions. Gain a Level 1 Scroll."
+    },
+    {
+      "code": 16,
+      "id": "SPELL_SECOND_DRAFT",
+      "name": "Second Draft",
+      "power": 1,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Second Draft | Power Level: 1\nChampion Pool: Architect\nEffect: Restore 4 Health to everything. Gain EXP equal to the total Health restored."
+    },
+    {
+      "code": 17,
+      "id": "SPELL_SQUARE",
+      "name": "Square",
+      "power": 3,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Square | Power Level: 3\nChampion Pool: Architect\nEffect: Deal 2 damage to all units with even-numbered Health."
+    },
+    {
+      "code": 18,
+      "id": "SPELL_SQUARE_2",
+      "name": "Square+",
+      "power": 3,
+      "owners": [
+        "Architect"
+      ],
+      "text": "Scroll: Square+ | Power Level: 3\nChampion Pool: Architect\nEffect: Deal 2 damage to all enemies with even-numbered Health. Gain Cube+ Scroll."
+    },
+    {
+      "code": 19,
+      "id": "SPELL_AEGIS",
+      "name": "Aegis",
+      "power": 5,
+      "owners": [
+        "Bastion"
+      ],
+      "text": "Scroll: Aegis | Power Level: 5\nChampion Pool: Bastion\nEffect: Protect all Champions. Cleanse all Debuffs on Champions."
+    },
+    {
+      "code": 20,
+      "id": "SPELL_CALM",
+      "name": "Calm",
+      "power": 1,
+      "owners": [
+        "Bastion"
+      ],
+      "text": "Scroll: Calm | Power Level: 1\nChampion Pool: Bastion\nEffect: Cleanse all Debuffs on Champions. Gain 8 EXP for each one without a Debuff to cleanse."
+    },
+    {
+      "code": 21,
+      "id": "SPELL_GUARD",
+      "name": "Guard",
+      "power": 1,
+      "owners": [
+        "Bastion"
+      ],
+      "text": "Scroll: Guard | Power Level: 1\nChampion Pool: Bastion\nEffect: Protect the lowest Health Champion without Protect. (Ties broken randomly.)"
+    },
+    {
+      "code": 22,
+      "id": "SPELL_GUARD_2",
+      "name": "Guard+",
+      "power": 1,
+      "owners": [
+        "Bastion"
+      ],
+      "text": "Scroll: Guard+ | Power Level: 1\nChampion Pool: Bastion\nEffect: Protect the most recent Champion to Move this turn and their adjacent Champions."
+    },
+    {
+      "code": 23,
+      "id": "SPELL_HEROIZE",
+      "name": "Heroize",
+      "power": 3,
+      "owners": [
+        "Bastion"
+      ],
+      "text": "Scroll: Heroize | Power Level: 3\nChampion Pool: Bastion\nEffect: The most recent Champion to Move this turn can Move again."
+    },
+    {
+      "code": 24,
+      "id": "SPELL_INSPIRE",
+      "name": "Inspire",
+      "power": 3,
+      "owners": [
+        "Bastion"
+      ],
+      "text": "Scroll: Inspire | Power Level: 3\nChampion Pool: Bastion\nEffect: Grant 1 Haste to Champions still able to Move this turn. Protect other Champions."
+    },
+    {
+      "code": 25,
+      "id": "SPELL_DEMOLISH",
+      "name": "Demolish",
+      "power": 3,
+      "owners": [
+        "Bombard"
+      ],
+      "text": "Scroll: Demolish | Power Level: 3\nChampion Pool: Bombard\nEffect: Deal 4 damage to the highest Health Astral, then Execute its adjacent Minions."
+    },
+    {
+      "code": 26,
+      "id": "SPELL_DETONATE",
+      "name": "Detonate",
+      "power": 1,
+      "owners": [
+        "Bombard"
+      ],
+      "text": "Scroll: Detonate | Power Level: 1\nChampion Pool: Bombard\nEffect: If there are 2+ Bombs on the map, Execute all Bombs. Otherwise, spawn a Bomb on a random central tile."
+    },
+    {
+      "code": 27,
+      "id": "SPELL_DETONATE_2",
+      "name": "Detonate+",
+      "power": 1,
+      "owners": [
+        "Bombard"
+      ],
+      "text": "Scroll: Detonate+ | Power Level: 1\nChampion Pool: Bombard\nEffect: If there are 2+ Bombs on the map, Execute all Bombs. Otherwise, spawn 2 Bombs on random central tiles."
+    },
+    {
+      "code": 28,
+      "id": "SPELL_ERUPTION",
+      "name": "Eruption",
+      "power": 5,
+      "owners": [
+        "Bombard"
+      ],
+      "text": "Scroll: Eruption | Power Level: 5\nChampion Pool: Bombard\nEffect: Destroy all Obstacles, then spawn 4 Obstacles and 4 Bombs on random central tiles."
+    },
+    {
+      "code": 29,
+      "id": "SPELL_SALVO",
+      "name": "Salvo",
+      "power": 3,
+      "owners": [
+        "Bombard"
+      ],
+      "text": "Scroll: Salvo | Power Level: 3\nChampion Pool: Bombard\nEffect: Spawn 2 Bombs on random central tiles. Spawn 1 more for each elapsed turn."
+    },
+    {
+      "code": 30,
+      "id": "SPELL_SMOKESCREEN",
+      "name": "Smokescreen",
+      "power": 1,
+      "owners": [
+        "Bombard"
+      ],
+      "text": "Scroll: Smokescreen | Power Level: 1\nChampion Pool: Bombard\nEffect: Restore 1 Health to all Champions and destroy their adjacent Obstacles. Double healing if 3+ Obstacles are destroyed."
+    },
+    {
+      "code": 31,
+      "id": "SPELL_CONSUME",
+      "name": "Consume",
+      "power": 1,
+      "owners": [
+        "Butcher"
+      ],
+      "text": "Scroll: Consume | Power Level: 1\nChampion Pool: Butcher\nEffect: Execute a random Astral with ≤ 3 Health."
+    },
+    {
+      "code": 32,
+      "id": "SPELL_CONSUME_2",
+      "name": "Consume+",
+      "power": 1,
+      "owners": [
+        "Butcher"
+      ],
+      "text": "Scroll: Consume+ | Power Level: 1\nChampion Pool: Butcher\nEffect: Execute all Astrals with ≤ 3 Health. Restore 1 Health to all Champions for each Execute."
+    },
+    {
+      "code": 33,
+      "id": "SPELL_INSANITY",
+      "name": "Insanity",
+      "power": 3,
+      "owners": [
+        "Butcher"
+      ],
+      "text": "Scroll: Insanity | Power Level: 3\nChampion Pool: Butcher\nEffect: Grant 1 Speed to all Champions. Confuse Champions still able to Move."
+    },
+    {
+      "code": 34,
+      "id": "SPELL_SHADOW_WAVE",
+      "name": "Shadow Wave",
+      "power": 1,
+      "owners": [
+        "Butcher"
+      ],
+      "text": "Scroll: Shadow Wave | Power Level: 1\nChampion Pool: Butcher\nEffect: Deal 1 damage to all Minions."
+    },
+    {
+      "code": 35,
+      "id": "SPELL_SOUL_CLEAVE",
+      "name": "Soul Cleave",
+      "power": 5,
+      "owners": [
+        "Butcher"
+      ],
+      "text": "Scroll: Soul Cleave | Power Level: 5\nChampion Pool: Butcher\nEffect: Deal 2 damage to all Champions and 7 piercing damage to the lowest Health Astral. (Ties broken randomly.)"
+    },
+    {
+      "code": 36,
+      "id": "SPELL_TERRIFY",
+      "name": "Terrify",
+      "power": 3,
+      "owners": [
+        "Butcher"
+      ],
+      "text": "Scroll: Terrify | Power Level: 3\nChampion Pool: Butcher\nEffect: Execute all units with ≤ 1 Health. Deal 1 piercing damage to all Astrals for each target this kills."
+    },
+    {
+      "code": 37,
+      "id": "SPELL_EQUINOX",
+      "name": "Equinox",
+      "power": 3,
+      "owners": [
+        "Druid"
+      ],
+      "text": "Scroll: Equinox | Power Level: 3\nChampion Pool: Druid\nEffect: The most recent Champion to Move this turn steals 1 Health from all Astrals. +3 Health stolen if only 1 Astral lives."
+    },
+    {
+      "code": 38,
+      "id": "SPELL_PANACEA",
+      "name": "Panacea",
+      "power": 5,
+      "owners": [
+        "Druid"
+      ],
+      "text": "Scroll: Panacea | Power Level: 5\nChampion Pool: Druid\nEffect: Restore all Health to the lowest Health Champion, then Fatigue them. (Ties broken randomly.)"
+    },
+    {
+      "code": 39,
+      "id": "SPELL_PROLIFERATE",
+      "name": "Proliferate",
+      "power": 3,
+      "owners": [
+        "Druid"
+      ],
+      "text": "Scroll: Proliferate | Power Level: 3\nChampion Pool: Druid\nEffect: Execute 2 Minions at random. Execute 1 more for each elapsed turn."
+    },
+    {
+      "code": 40,
+      "id": "SPELL_PURIFY",
+      "name": "Purify",
+      "power": 1,
+      "owners": [
+        "Druid"
+      ],
+      "text": "Scroll: Purify | Power Level: 1\nChampion Pool: Druid\nEffect: Execute all Minions adjacent to a Champion."
+    },
+    {
+      "code": 41,
+      "id": "SPELL_REGENERATE",
+      "name": "Regenerate",
+      "power": 1,
+      "owners": [
+        "Druid"
+      ],
+      "text": "Scroll: Regenerate | Power Level: 1\nChampion Pool: Druid\nEffect: Restore 1 Health to all Champions. +1 Health restored for each elapsed turn."
+    },
+    {
+      "code": 42,
+      "id": "SPELL_REGENERATE_2",
+      "name": "Regenerate+",
+      "power": 1,
+      "owners": [
+        "Druid"
+      ],
+      "text": "Scroll: Regenerate+ | Power Level: 1\nChampion Pool: Druid\nEffect: Restore 1 Health to all Champions and damage Astrals by the same amount. +1 Health restored for each elapsed turn."
+    },
+    {
+      "code": 43,
+      "id": "SPELL_APPLAUSE",
+      "name": "Applause",
+      "power": 3,
+      "owners": [
+        "Gladiator"
+      ],
+      "text": "Scroll: Applause | Power Level: 3\nChampion Pool: Gladiator\nEffect: Grant 2 Speed to the most recent Champion to Move this turn. They can Move again if they have ≤ 4 Health."
+    },
+    {
+      "code": 44,
+      "id": "SPELL_EARTH_SPIKE",
+      "name": "Earth Spike",
+      "power": 1,
+      "owners": [
+        "Gladiator"
+      ],
+      "text": "Scroll: Earth Spike | Power Level: 1\nChampion Pool: Gladiator\nEffect: Deal 1 damage to all enemies except Bombs. Then spawn 2 Bombs on random central tiles."
+    },
+    {
+      "code": 45,
+      "id": "SPELL_EARTHQUAKE",
+      "name": "Earthquake",
+      "power": 1,
+      "owners": [
+        "Gladiator"
+      ],
+      "text": "Scroll: Earthquake | Power Level: 1\nChampion Pool: Gladiator\nEffect: Deal 1 damage to all enemies."
+    },
+    {
+      "code": 46,
+      "id": "SPELL_FISSURE",
+      "name": "Fissure",
+      "power": 3,
+      "owners": [
+        "Gladiator"
+      ],
+      "text": "Scroll: Fissure | Power Level: 3\nChampion Pool: Gladiator\nEffect: Deal 2 damage to Astrals under full Health. +1 damage to targets at or below half Health."
+    },
+    {
+      "code": 47,
+      "id": "SPELL_RUSH",
+      "name": "Rush",
+      "power": 1,
+      "owners": [
+        "Gladiator"
+      ],
+      "text": "Scroll: Rush | Power Level: 1\nChampion Pool: Gladiator\nEffect: Grant 1 Haste to all Champions."
+    },
+    {
+      "code": 48,
+      "id": "SPELL_WHIRLWIND",
+      "name": "Whirlwind",
+      "power": 5,
+      "owners": [
+        "Gladiator"
+      ],
+      "text": "Scroll: Whirlwind | Power Level: 5\nChampion Pool: Gladiator\nEffect: Grant 1 Speed and 1 Haste to all Champions."
+    },
+    {
+      "code": 49,
+      "id": "SPELL_AIM",
+      "name": "Aim",
+      "power": 1,
+      "owners": [
+        "Hunter"
+      ],
+      "text": "Scroll: Aim | Power Level: 1\nChampion Pool: Hunter\nEffect: Inflict 1 Mark on all Astrals."
+    },
+    {
+      "code": 50,
+      "id": "SPELL_DEADEYE",
+      "name": "Deadeye",
+      "power": 5,
+      "owners": [
+        "Hunter"
+      ],
+      "text": "Scroll: Deadeye | Power Level: 5\nChampion Pool: Hunter\nEffect: Inflict 2 Mark to the highest Health Astral. +1 Mark for each elapsed turn."
+    },
+    {
+      "code": 51,
+      "id": "SPELL_HUNT",
+      "name": "Hunt",
+      "power": 1,
+      "owners": [],
+      "text": "Scroll: Hunt | Power Level: 1\nChampion Pool: Common (available to any party)\nEffect: Inflict 1 Mark on the lowest Health Astral. (Ties broken randomly.) Use all other copies of Hunt."
+    },
+    {
+      "code": 52,
+      "id": "SPELL_SHELTER",
+      "name": "Shelter",
+      "power": 3,
+      "owners": [
+        "Hunter"
+      ],
+      "text": "Scroll: Shelter | Power Level: 3\nChampion Pool: Hunter\nEffect: Restore 2 Health to all Champions. Gain 15 EXP for each Champion with no adjacent enemies."
+    },
+    {
+      "code": 53,
+      "id": "SPELL_SNEAK",
+      "name": "Sneak",
+      "power": 1,
+      "owners": [
+        "Hunter"
+      ],
+      "text": "Scroll: Sneak | Power Level: 1\nChampion Pool: Hunter\nEffect: Grant 1 Speed to the lowest Health Champion. (Ties broken randomly.)"
+    },
+    {
+      "code": 54,
+      "id": "SPELL_TRAP",
+      "name": "Trap",
+      "power": 3,
+      "owners": [
+        "Hunter"
+      ],
+      "text": "Scroll: Trap | Power Level: 3\nChampion Pool: Hunter\nEffect: Deal 4 damage to the lowest Health Astral. (Ties broken randomly.)"
+    },
+    {
+      "code": 55,
+      "id": "SPELL_CHILL",
+      "name": "Chill",
+      "power": 1,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: Chill | Power Level: 1\nChampion Pool: Oracle\nEffect: Deal 2 piercing damage to the lowest Health Astral. (Ties broken randomly.)"
+    },
+    {
+      "code": 56,
+      "id": "SPELL_COUNT_FATES",
+      "name": "Count Fates",
+      "power": 1,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: Count Fates | Power Level: 1\nChampion Pool: Oracle\nEffect: Gain 3 EXP for each unit on the map."
+    },
+    {
+      "code": 57,
+      "id": "SPELL_CRYSTALLIZE",
+      "name": "Crystallize",
+      "power": 5,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: Crystallize | Power Level: 5\nChampion Pool: Oracle\nEffect: Set the Health of all Champions unable to Move to 1. They can Move again."
+    },
+    {
+      "code": 58,
+      "id": "SPELL_FORESIGHT",
+      "name": "Foresight",
+      "power": 3,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: Foresight | Power Level: 3\nChampion Pool: Oracle\nEffect: Fatigue and Confuse the most recent Champion to Move this turn. They can Move again."
+    },
+    {
+      "code": 59,
+      "id": "SPELL_FREEZE",
+      "name": "Freeze",
+      "power": 1,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: Freeze | Power Level: 1\nChampion Pool: Oracle\nEffect: Deal 1 piercing damage to all Astrals for each Champion left to Move. Gain 15 EXP for each target killed."
+    },
+    {
+      "code": 60,
+      "id": "SPELL_REFLECTION",
+      "name": "Reflection",
+      "power": 3,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: Reflection | Power Level: 3\nChampion Pool: Oracle\nEffect: Set the Health of all living Champions to the values at turn start. All Zodiac Moves are available again."
+    },
+    {
+      "code": 61,
+      "id": "SPELL_WHITE_WIND",
+      "name": "White Wind",
+      "power": 1,
+      "owners": [
+        "Oracle"
+      ],
+      "text": "Scroll: White Wind | Power Level: 1\nChampion Pool: Oracle\nEffect: Deal 1 piercing damage to all Astrals. Grant 1 Haste to all Champions."
+    },
+    {
+      "code": 62,
+      "id": "SPELL_BARRAGE",
+      "name": "Barrage",
+      "power": 3,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Barrage | Power Level: 3\nChampion Pool: Sorcerer\nEffect: Deal 1 damage to three random enemies. Repeat. The same target can be struck twice."
+    },
+    {
+      "code": 63,
+      "id": "SPELL_CHAOS_BOLT",
+      "name": "Chaos Bolt",
+      "power": 1,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Chaos Bolt | Power Level: 1\nChampion Pool: Sorcerer\nEffect: Deal 1 damage to three random enemies."
+    },
+    {
+      "code": 64,
+      "id": "SPELL_DOUBLE_SHOCK",
+      "name": "Double Shock",
+      "power": 1,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Double Shock | Power Level: 1\nChampion Pool: Sorcerer\nEffect: Deal 2 damage to two random enemies."
+    },
+    {
+      "code": 65,
+      "id": "SPELL_INCINERATE",
+      "name": "Incinerate",
+      "power": 5,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Incinerate | Power Level: 5\nChampion Pool: Sorcerer\nEffect: Deal 7 damage to a random Astral at or below half Health."
+    },
+    {
+      "code": 66,
+      "id": "SPELL_LIGHTNING_BLAST",
+      "name": "Lightning Blast",
+      "power": 3,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Lightning Blast | Power Level: 3\nChampion Pool: Sorcerer\nEffect: Deal 2 damage to all Astrals. +2 damage to targets with no adjacent units."
+    },
+    {
+      "code": 67,
+      "id": "SPELL_LIGHTNING_BLAST_2",
+      "name": "Lightning Blast+",
+      "power": 3,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Lightning Blast+ | Power Level: 3\nChampion Pool: Sorcerer\nEffect: Deal 2 damage to all Astrals. +2 damage to targets with no adjacent Champions."
+    },
+    {
+      "code": 68,
+      "id": "SPELL_LIGHTNING_BOLT",
+      "name": "Lightning Bolt",
+      "power": 1,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Lightning Bolt | Power Level: 1\nChampion Pool: Sorcerer\nEffect: Deal 3 damage to a random Astral with no adjacent units."
+    },
+    {
+      "code": 69,
+      "id": "SPELL_LIGHTNING_BOLT_2",
+      "name": "Lightning Bolt+",
+      "power": 1,
+      "owners": [
+        "Sorcerer"
+      ],
+      "text": "Scroll: Lightning Bolt+ | Power Level: 1\nChampion Pool: Sorcerer\nEffect: Deal 3 damage to a random Astral with no adjacent Champions."
+    },
+    {
+      "code": 70,
+      "id": "SPELL_ENFLAME",
+      "name": "Enflame",
+      "power": 3,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Enflame | Power Level: 3\nChampion Pool: Templar\nEffect: Grant 2 Revenge to all Champions."
+    },
+    {
+      "code": 71,
+      "id": "SPELL_INFERNO",
+      "name": "Inferno",
+      "power": 5,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Inferno | Power Level: 5\nChampion Pool: Templar\nEffect: Deal 3 damage to a random Astral. Repeat for every Champion with ≤ 4 Health."
+    },
+    {
+      "code": 72,
+      "id": "SPELL_INNER_FIRE",
+      "name": "Inner Fire",
+      "power": 1,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Inner Fire | Power Level: 1\nChampion Pool: Templar\nEffect: Grant 2 Revenge and 1 Speed to the most recent Champion to Move this turn. Use other copies of Inner Fire."
+    },
+    {
+      "code": 73,
+      "id": "SPELL_INTIMIDATE",
+      "name": "Intimidate",
+      "power": 1,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Intimidate | Power Level: 1\nChampion Pool: Templar\nEffect: Grant 3 Revenge to the most recent Champion to Move this turn."
+    },
+    {
+      "code": 74,
+      "id": "SPELL_INTIMIDATE_2",
+      "name": "Intimidate+",
+      "power": 1,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Intimidate+ | Power Level: 1\nChampion Pool: Templar\nEffect: Grant 3 Revenge to the most recent Champion to Move this turn. +2 Revenge if an original Astral is dead."
+    },
+    {
+      "code": 75,
+      "id": "SPELL_LUNGE",
+      "name": "Lunge",
+      "power": 1,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Lunge | Power Level: 1\nChampion Pool: Templar\nEffect: The next Champion to Move has 2 Haste, but gains Fatigue after moving."
+    },
+    {
+      "code": 76,
+      "id": "SPELL_SMITE",
+      "name": "Smite",
+      "power": 3,
+      "owners": [
+        "Templar"
+      ],
+      "text": "Scroll: Smite | Power Level: 3\nChampion Pool: Templar\nEffect: Deal 1 damage to all enemies and restore 1 Health to all Champions. Repeat once if this kills an enemy."
+    },
+    {
+      "code": 77,
+      "id": "SPELL_CALL_TO_ARMS",
+      "name": "Call to Arms",
+      "power": 3,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Call to Arms | Power Level: 3\nChampion Pool: Tyrant\nEffect: One by one, each Champion steals 1 Health from their adjacent enemies. (From least to most health. Ties broken randomly.)"
+    },
+    {
+      "code": 78,
+      "id": "SPELL_DISTORTION",
+      "name": "Distortion",
+      "power": 3,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Distortion | Power Level: 3\nChampion Pool: Tyrant\nEffect: Deal 2 damage to everything. Restore 1 Health to all Champions for each unit this kills."
+    },
+    {
+      "code": 79,
+      "id": "SPELL_ECLIPSE",
+      "name": "Eclipse",
+      "power": 5,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Eclipse | Power Level: 5\nChampion Pool: Tyrant\nEffect: Deal 2 damage to each Astral and their adjacent enemies. This damage stacks."
+    },
+    {
+      "code": 80,
+      "id": "SPELL_MIASMA",
+      "name": "Miasma",
+      "power": 3,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Miasma | Power Level: 3\nChampion Pool: Tyrant\nEffect: Deal 2 damage to everything."
+    },
+    {
+      "code": 81,
+      "id": "SPELL_QUELL",
+      "name": "Quell",
+      "power": 1,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Quell | Power Level: 1\nChampion Pool: Tyrant\nEffect: Execute all Minions adjacent to an Astral."
+    },
+    {
+      "code": 82,
+      "id": "SPELL_RAZE",
+      "name": "Raze",
+      "power": 1,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Raze | Power Level: 1\nChampion Pool: Tyrant\nEffect: Execute all Minions adjacent to an Astral or Champion."
+    },
+    {
+      "code": 83,
+      "id": "SPELL_REPULSE",
+      "name": "Repulse",
+      "power": 1,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Repulse | Power Level: 1\nChampion Pool: Tyrant\nEffect: Deal 2 damage to Astrals adjacent to a Champion."
+    },
+    {
+      "code": 84,
+      "id": "SPELL_REPULSE_2",
+      "name": "Repulse+",
+      "power": 1,
+      "owners": [
+        "Tyrant"
+      ],
+      "text": "Scroll: Repulse+ | Power Level: 1\nChampion Pool: Tyrant\nEffect: Deal 3 damage to units adjacent to a Champion."
+    }
+  ],
+  "summon": [
+    {
+      "code": 1,
+      "id": "SKILL_HEAVENS_SPEAR",
+      "name": "Heaven's Spear",
+      "unit": "SUMMON_FOCUS",
+      "role": 1,
+      "signature_champion": "Sorcerer",
+      "text": "Zodiac Summon Move: Heaven's Spear | Zodiac Spirit: Focus | Role: Mage\nSignature Affinity: Sorcerer's signature Zodiac move\nEffect (once per battle): Deal 1 damage. +5 damage to the highest Health targets."
+    },
+    {
+      "code": 2,
+      "id": "SKILL_INTERCESSION",
+      "name": "Intercession",
+      "unit": "SUMMON_FOCUS",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Intercession | Zodiac Spirit: Focus | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Distribute 8 damage evenly among targets. (Rounded down.)"
+    },
+    {
+      "code": 3,
+      "id": "SKILL_SKY_SPLITTER",
+      "name": "Sky Splitter",
+      "unit": "SUMMON_FOCUS",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Sky Splitter | Zodiac Spirit: Focus | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 5 damage to non-Minion targets."
+    },
+    {
+      "code": 4,
+      "id": "SKILL_SOLAR_BLADE",
+      "name": "Solar Blade",
+      "unit": "SUMMON_FOCUS",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Solar Blade | Zodiac Spirit: Focus | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage for each of the team's Upgrades."
+    },
+    {
+      "code": 5,
+      "id": "SKILL_TEMPEST_COIL",
+      "name": "Tempest Coil",
+      "unit": "SUMMON_FOCUS",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Tempest Coil | Zodiac Spirit: Focus | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage. +4 damage to the final target."
+    },
+    {
+      "code": 6,
+      "id": "SKILL_TWISTER",
+      "name": "Twister",
+      "unit": "SUMMON_FOCUS",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Twister | Zodiac Spirit: Focus | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage. +5 damage to the highest and lowest Health targets."
+    },
+    {
+      "code": 7,
+      "id": "SKILL_BLINK_STRIKE",
+      "name": "Blink Strike",
+      "unit": "SUMMON_GRACE",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Blink Strike | Zodiac Spirit: Grace | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Teleport to any unit, swapping tiles with it, then deal 2 damage. +3 damage if the swapped unit is targeted."
+    },
+    {
+      "code": 8,
+      "id": "SKILL_DOPPELGANGER",
+      "name": "Doppelganger",
+      "unit": "SUMMON_GRACE",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Doppelganger | Zodiac Spirit: Grace | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Teleport to any unit, swapping tiles with it. If the target has the same Health as this unit, Execute it."
+    },
+    {
+      "code": 9,
+      "id": "SKILL_GLIDE",
+      "name": "Glide",
+      "unit": "SUMMON_GRACE",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Glide | Zodiac Spirit: Grace | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Gain 1 Haste. This unit can Move again."
+    },
+    {
+      "code": 10,
+      "id": "SKILL_LIGHTSPEED",
+      "name": "Lightspeed",
+      "unit": "SUMMON_GRACE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Lightspeed | Zodiac Spirit: Grace | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage for each tile traveled, then gain 1 Speed. This can be used each turn."
+    },
+    {
+      "code": 11,
+      "id": "SKILL_PERFECT_FORM",
+      "name": "Perfect Form",
+      "unit": "SUMMON_GRACE",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Perfect Form | Zodiac Spirit: Grace | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Gain 1 Speed. This unit can Move again."
+    },
+    {
+      "code": 12,
+      "id": "SKILL_PHASE_LEAP",
+      "name": "Phase Leap",
+      "unit": "SUMMON_GRACE",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Phase Leap | Zodiac Spirit: Grace | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Teleport to any empty tile. This unit can Move again."
+    },
+    {
+      "code": 13,
+      "id": "SKILL_PLANE_SHIFT",
+      "name": "Plane Shift",
+      "unit": "SUMMON_GRACE",
+      "role": 1,
+      "signature_champion": "Druid",
+      "text": "Zodiac Summon Move: Plane Shift | Zodiac Spirit: Grace | Role: Mage\nSignature Affinity: Druid's signature Zodiac move\nEffect (once per battle): Teleport to any empty tile and deal 4 damage. -1 damage for each adjacent unit."
+    },
+    {
+      "code": 14,
+      "id": "SKILL_REVERSE_POLARITY",
+      "name": "Reverse Polarity",
+      "unit": "SUMMON_GRACE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Reverse Polarity | Zodiac Spirit: Grace | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Teleport to any unit, swapping tiles with it. Deal damage equal to the distance teleported."
+    },
+    {
+      "code": 15,
+      "id": "SKILL_VORTEX_POINT",
+      "name": "Vortex Point",
+      "unit": "SUMMON_GRACE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Vortex Point | Zodiac Spirit: Grace | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Teleport to any empty tile and deal 1 damage. +1 damage for each adjacent unit."
+    },
+    {
+      "code": 16,
+      "id": "SKILL_ABERRANT_GROWTH",
+      "name": "Aberrant Growth",
+      "unit": "SUMMON_GREED",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Aberrant Growth | Zodiac Spirit: Greed | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Restore 5 Health. Damage targets equal to the actual Health restored."
+    },
+    {
+      "code": 17,
+      "id": "SKILL_BLOOD_RITE",
+      "name": "Blood Rite",
+      "unit": "SUMMON_GREED",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Blood Rite | Zodiac Spirit: Greed | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage. Restore 2 Health and repeat if any target dies."
+    },
+    {
+      "code": 18,
+      "id": "SKILL_BLOODLUST",
+      "name": "Bloodlust",
+      "unit": "SUMMON_GREED",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Bloodlust | Zodiac Spirit: Greed | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage. Restore 1 Health per tile traveled and gain 1 Speed."
+    },
+    {
+      "code": 19,
+      "id": "SKILL_EQUALIZE",
+      "name": "Equalize",
+      "unit": "SUMMON_GREED",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Equalize | Zodiac Spirit: Greed | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Steal 4 Health from the first target. If there is more than one target, give to the final target."
+    },
+    {
+      "code": 20,
+      "id": "SKILL_SIPHON",
+      "name": "Siphon",
+      "unit": "SUMMON_GREED",
+      "role": 0,
+      "signature_champion": "Tyrant",
+      "text": "Zodiac Summon Move: Siphon | Zodiac Spirit: Greed | Role: Knight\nSignature Affinity: Tyrant's signature Zodiac move\nEffect (once per battle): Deal 2 damage. Then steal 2 Health from targeted Astrals."
+    },
+    {
+      "code": 21,
+      "id": "SKILL_TOTALITY",
+      "name": "Totality",
+      "unit": "SUMMON_GREED",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Totality | Zodiac Spirit: Greed | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Steal 3 Health from targets with equal or greater Health than this unit. Deal 3 piercing damage to other targets."
+    },
+    {
+      "code": 22,
+      "id": "SKILL_BLINDING_LIGHT",
+      "name": "Blinding Light",
+      "unit": "SUMMON_HONOR",
+      "role": 0,
+      "signature_champion": "Bastion",
+      "text": "Zodiac Summon Move: Blinding Light | Zodiac Spirit: Honor | Role: Knight\nSignature Affinity: Bastion's signature Zodiac move\nEffect (once per battle): Deal 3 damage to enemy targets and Protect targeted Champions. +1 damage for each Champion targeted."
+    },
+    {
+      "code": 23,
+      "id": "SKILL_BORN_AGAIN",
+      "name": "Born Again",
+      "unit": "SUMMON_HONOR",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Born Again | Zodiac Spirit: Honor | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Grant Rebirth to targeted Champions. Then, Execute them, Protect them, and set their Health to 1."
+    },
+    {
+      "code": 24,
+      "id": "SKILL_HOPES_RETURN",
+      "name": "Hope's Return",
+      "unit": "SUMMON_HONOR",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Hope's Return | Zodiac Spirit: Honor | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage to enemy targets, doubled if this unit has ≤ 4 Health. Protect ALL Champions if this kills an Astral."
+    },
+    {
+      "code": 25,
+      "id": "SKILL_MERCY_AND_FURY",
+      "name": "Mercy and Fury",
+      "unit": "SUMMON_HONOR",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Mercy and Fury | Zodiac Spirit: Honor | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage to enemy targets. Protect self and targeted Champions."
+    },
+    {
+      "code": 26,
+      "id": "SKILL_MOMENT_OF_PEACE",
+      "name": "Moment of Peace",
+      "unit": "SUMMON_HONOR",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Moment of Peace | Zodiac Spirit: Honor | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Protect self. This unit can Move again."
+    },
+    {
+      "code": 27,
+      "id": "SKILL_RESCUE",
+      "name": "Rescue",
+      "unit": "SUMMON_HONOR",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Rescue | Zodiac Spirit: Honor | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Protect targeted Champions. This unit can Move again."
+    },
+    {
+      "code": 28,
+      "id": "SKILL_SANCTUARY",
+      "name": "Sanctuary",
+      "unit": "SUMMON_HONOR",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Sanctuary | Zodiac Spirit: Honor | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage to enemy targets. Protect self, then grant targeted Champions a copy of this unit's Buffs."
+    },
+    {
+      "code": 29,
+      "id": "SKILL_VALIANT_DIVE",
+      "name": "Valiant Dive",
+      "unit": "SUMMON_HONOR",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Valiant Dive | Zodiac Spirit: Honor | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Protect the lowest Health targeted Champion. This unit can Move again."
+    },
+    {
+      "code": 30,
+      "id": "SKILL_WONDER_GUARD",
+      "name": "Wonder Guard",
+      "unit": "SUMMON_HONOR",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Wonder Guard | Zodiac Spirit: Honor | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage to enemy targets. Protect self and grant 1 Haste to ALL Champions."
+    },
+    {
+      "code": 31,
+      "id": "SKILL_CAPITALIZE",
+      "name": "Capitalize",
+      "unit": "SUMMON_INVENTION",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Capitalize | Zodiac Spirit: Invention | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Bulldoze (move through and destroy obstacles). Restore 1 Health for each Obstacle destroyed. This unit can Move again."
+    },
+    {
+      "code": 32,
+      "id": "SKILL_CLUSTER_BOMB",
+      "name": "Cluster Bomb",
+      "unit": "SUMMON_INVENTION",
+      "role": 0,
+      "signature_champion": "Bombard",
+      "text": "Zodiac Summon Move: Cluster Bomb | Zodiac Spirit: Invention | Role: Knight\nSignature Affinity: Bombard's signature Zodiac move\nEffect (once per battle): Bulldoze (move through and destroy obstacles). Spawn Bombs on empty target tiles. This unit can Move again."
+    },
+    {
+      "code": 33,
+      "id": "SKILL_GEOMANCY",
+      "name": "Geomancy",
+      "unit": "SUMMON_INVENTION",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Geomancy | Zodiac Spirit: Invention | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Bulldoze (move through and destroy obstacles). Destroy targeted Obstacles. This unit can Move again."
+    },
+    {
+      "code": 34,
+      "id": "SKILL_IRON_BODY",
+      "name": "Iron Body",
+      "unit": "SUMMON_INVENTION",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Iron Body | Zodiac Spirit: Invention | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Bulldoze (move through and destroy obstacles). Protect self and deal 2 damage. Then deal 2 damage to ALL Astrals for each Obstacle destroyed."
+    },
+    {
+      "code": 35,
+      "id": "SKILL_MOTHERLODE",
+      "name": "Motherlode",
+      "unit": "SUMMON_INVENTION",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Motherlode | Zodiac Spirit: Invention | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Bulldoze (move through and destroy obstacles). Execute targeted non-Bomb Minions. Spawn a Bomb to replace killed targets and on empty target tiles."
+    },
+    {
+      "code": 36,
+      "id": "SKILL_TERRAFORM",
+      "name": "Terraform",
+      "unit": "SUMMON_INVENTION",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Terraform | Zodiac Spirit: Invention | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Bulldoze (move through and destroy obstacles). Spawn a Bomb on empty traveled tiles, then Execute ALL Bombs."
+    },
+    {
+      "code": 37,
+      "id": "SKILL_INVITATION_BEYOND",
+      "name": "Invitation Beyond",
+      "unit": "SUMMON_MEMORY",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Invitation Beyond | Zodiac Spirit: Memory | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage. Channel The Host with 1 Health for each empty tile traveled."
+    },
+    {
+      "code": 38,
+      "id": "SKILL_NOTHINGNESS",
+      "name": "Nothingness",
+      "unit": "SUMMON_MEMORY",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Nothingness | Zodiac Spirit: Memory | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Execute The Host wherever it is, then channel The Host with 1 Health for each target tile without a unit. This can be used each turn."
+    },
+    {
+      "code": 39,
+      "id": "SKILL_OPEN_THE_GATE",
+      "name": "Open the Gate",
+      "unit": "SUMMON_MEMORY",
+      "role": 1,
+      "signature_champion": "Acolyte",
+      "text": "Zodiac Summon Move: Open the Gate | Zodiac Spirit: Memory | Role: Mage\nSignature Affinity: Acolyte's signature Zodiac move\nEffect (once per battle): Deal 2 damage. Channel The Host with 1 Health for each target."
+    },
+    {
+      "code": 40,
+      "id": "SKILL_OSMOSIS",
+      "name": "Osmosis",
+      "unit": "SUMMON_MEMORY",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Osmosis | Zodiac Spirit: Memory | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Take 3 piercing damage and channel The Host with 3 Health. This unit can Move again."
+    },
+    {
+      "code": 41,
+      "id": "SKILL_TRANSFIGURE",
+      "name": "Transfigure",
+      "unit": "SUMMON_MEMORY",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Transfigure | Zodiac Spirit: Memory | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 piercing damage. Channel The Host with Health and Mark equal to the number of targets this kills."
+    },
+    {
+      "code": 42,
+      "id": "SKILL_VOID_LINK",
+      "name": "Void Link",
+      "unit": "SUMMON_MEMORY",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Void Link | Zodiac Spirit: Memory | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Channel The Host with Health equal to this unit's missing Health."
+    },
+    {
+      "code": 43,
+      "id": "SKILL_CIRCLE_OF_LIFE",
+      "name": "Circle of Life",
+      "unit": "SUMMON_MIGHT",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Circle of Life | Zodiac Spirit: Might | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage. -1 damage and repeat if any target dies."
+    },
+    {
+      "code": 44,
+      "id": "SKILL_EARTHSHAKER",
+      "name": "Earthshaker",
+      "unit": "SUMMON_MIGHT",
+      "role": 2,
+      "signature_champion": "Gladiator",
+      "text": "Zodiac Summon Move: Earthshaker | Zodiac Spirit: Might | Role: Rogue\nSignature Affinity: Gladiator's signature Zodiac move\nEffect (once per battle): Deal 1 damage for each tile traveled."
+    },
+    {
+      "code": 45,
+      "id": "SKILL_OVERGROWTH",
+      "name": "Overgrowth",
+      "unit": "SUMMON_MIGHT",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Overgrowth | Zodiac Spirit: Might | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage for each target. Double damage if all Astrals are targeted."
+    },
+    {
+      "code": 46,
+      "id": "SKILL_OVERWHELM",
+      "name": "Overwhelm",
+      "unit": "SUMMON_MIGHT",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Overwhelm | Zodiac Spirit: Might | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage. +3 damage if there are 3+ targets and none are Champions."
+    },
+    {
+      "code": 47,
+      "id": "SKILL_STAMPEDE",
+      "name": "Stampede",
+      "unit": "SUMMON_MIGHT",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Stampede | Zodiac Spirit: Might | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage. +2 damage to Astrals for each Minion or Champion targeted."
+    },
+    {
+      "code": 48,
+      "id": "SKILL_VERDANT_BLITZ",
+      "name": "Verdant Blitz",
+      "unit": "SUMMON_MIGHT",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Verdant Blitz | Zodiac Spirit: Might | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage. +1 damage for each unit displaced."
+    },
+    {
+      "code": 49,
+      "id": "SKILL_CULL_THE_WEAK",
+      "name": "Cull the Weak",
+      "unit": "SUMMON_SOLITUDE",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Cull the Weak | Zodiac Spirit: Solitude | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Execute targeted Minions. Gain 5 EXP and restore 1 Health to ALL Champions for each Execute."
+    },
+    {
+      "code": 50,
+      "id": "SKILL_DEATHS_ECHO",
+      "name": "Death's Echo",
+      "unit": "SUMMON_SOLITUDE",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Death's Echo | Zodiac Spirit: Solitude | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Execute targeted Minions. Deal 1 damage to ALL Astrals for each Execute."
+    },
+    {
+      "code": 51,
+      "id": "SKILL_DESTINY_CHAIN",
+      "name": "Destiny Chain",
+      "unit": "SUMMON_SOLITUDE",
+      "role": 2,
+      "signature_champion": "Butcher",
+      "text": "Zodiac Summon Move: Destiny Chain | Zodiac Spirit: Solitude | Role: Rogue\nSignature Affinity: Butcher's signature Zodiac move\nEffect (once per battle): Execute targets with ≤ 3 Health. +1 Health to the threshold for each dead Astral and Champion."
+    },
+    {
+      "code": 52,
+      "id": "SKILL_DOOM",
+      "name": "Doom",
+      "unit": "SUMMON_SOLITUDE",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Doom | Zodiac Spirit: Solitude | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Execute targets with ≤ 1 Health. +1 Health to the threshold for each target."
+    },
+    {
+      "code": 53,
+      "id": "SKILL_GAUNTLET",
+      "name": "Gauntlet",
+      "unit": "SUMMON_SOLITUDE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Gauntlet | Zodiac Spirit: Solitude | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Execute targets if their combined Health is less than this unit's Health. Damage self equal to half of current Health."
+    },
+    {
+      "code": 54,
+      "id": "SKILL_SILENT_CALL",
+      "name": "Silent Call",
+      "unit": "SUMMON_SOLITUDE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Silent Call | Zodiac Spirit: Solitude | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Execute targets with ≤ 5 Health."
+    },
+    {
+      "code": 55,
+      "id": "SKILL_FLASH_OF_TALONS",
+      "name": "Flash of Talons",
+      "unit": "SUMMON_SPITE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Flash of Talons | Zodiac Spirit: Spite | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage, then inflict 1 Mark on enemy targets. Repeat."
+    },
+    {
+      "code": 56,
+      "id": "SKILL_PREDATOR_RUSH",
+      "name": "Predator Rush",
+      "unit": "SUMMON_SPITE",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Predator Rush | Zodiac Spirit: Spite | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Inflict 2 Mark on enemy targets. Then, deal 1 damage."
+    },
+    {
+      "code": 57,
+      "id": "SKILL_PURSUIT",
+      "name": "Pursuit",
+      "unit": "SUMMON_SPITE",
+      "role": 2,
+      "signature_champion": "Hunter",
+      "text": "Zodiac Summon Move: Pursuit | Zodiac Spirit: Spite | Role: Rogue\nSignature Affinity: Hunter's signature Zodiac move\nEffect (once per battle): Inflict 2 Mark on the first enemy target. This unit can Move again."
+    },
+    {
+      "code": 58,
+      "id": "SKILL_RAZOR_WING",
+      "name": "Razor Wing",
+      "unit": "SUMMON_SPITE",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Razor Wing | Zodiac Spirit: Spite | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 3 damage. Inflict 1 Mark on surviving enemy targets for each target this kills."
+    },
+    {
+      "code": 59,
+      "id": "SKILL_SHARPEN",
+      "name": "Sharpen",
+      "unit": "SUMMON_SPITE",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Sharpen | Zodiac Spirit: Spite | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Inflict 2 Mark on enemy targets. Gain 1 Speed."
+    },
+    {
+      "code": 60,
+      "id": "SKILL_STALK",
+      "name": "Stalk",
+      "unit": "SUMMON_SPITE",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Stalk | Zodiac Spirit: Spite | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage, then inflict 1 Mark on enemy targets. +2 Mark on shifted enemy targets."
+    },
+    {
+      "code": 61,
+      "id": "SKILL_DUPLICATE",
+      "name": "Duplicate",
+      "unit": "SUMMON_VISION",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Duplicate | Zodiac Spirit: Vision | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Restore 2 Health to all targets. Gain a copy of the last Scroll used this battle."
+    },
+    {
+      "code": 62,
+      "id": "SKILL_MANA_RIFT",
+      "name": "Mana Rift",
+      "unit": "SUMMON_VISION",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Mana Rift | Zodiac Spirit: Vision | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Damage targets equal to the level of the last Scroll used this battle. If this kills an Astral, gain the Scroll back."
+    },
+    {
+      "code": 63,
+      "id": "SKILL_REINCARNATE",
+      "name": "Reincarnate",
+      "unit": "SUMMON_VISION",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Reincarnate | Zodiac Spirit: Vision | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage and gain a copy of the last Scroll used this battle. If it can be used, do so immediately."
+    },
+    {
+      "code": 64,
+      "id": "SKILL_STUTTER_STEP",
+      "name": "Stutter Step",
+      "unit": "SUMMON_VISION",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Stutter Step | Zodiac Spirit: Vision | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Repeat the most recent Move used this battle. Then, Fatigue self."
+    },
+    {
+      "code": 65,
+      "id": "SKILL_TEMPORAL_SHUNT",
+      "name": "Temporal Shunt",
+      "unit": "SUMMON_VISION",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Temporal Shunt | Zodiac Spirit: Vision | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Repeat the most recent Move used this battle. Then, take 2 damage."
+    },
+    {
+      "code": 66,
+      "id": "SKILL_TIME_LOOP",
+      "name": "Time Loop",
+      "unit": "SUMMON_VISION",
+      "role": 1,
+      "signature_champion": "Oracle",
+      "text": "Zodiac Summon Move: Time Loop | Zodiac Spirit: Vision | Role: Mage\nSignature Affinity: Oracle's signature Zodiac move\nEffect (once per battle): Repeat the most recent Move used this battle."
+    },
+    {
+      "code": 67,
+      "id": "SKILL_BREAKTHROUGH",
+      "name": "Breakthrough",
+      "unit": "SUMMON_WIT",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Breakthrough | Zodiac Spirit: Wit | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal damage equal to the highest level of Scroll in inventory. Gain a Level 3 Scroll if this kills an Astral."
+    },
+    {
+      "code": 68,
+      "id": "SKILL_COMBAT_STUDY",
+      "name": "Combat Study",
+      "unit": "SUMMON_WIT",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Combat Study | Zodiac Spirit: Wit | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage and gain a Level 1 Scroll. Gain a Level 3 Scroll instead if 2+ Astrals are targeted."
+    },
+    {
+      "code": 69,
+      "id": "SKILL_EPIPHANY",
+      "name": "Epiphany",
+      "unit": "SUMMON_WIT",
+      "role": 2,
+      "signature_champion": "Architect",
+      "text": "Zodiac Summon Move: Epiphany | Zodiac Spirit: Wit | Role: Rogue\nSignature Affinity: Architect's signature Zodiac move\nEffect (once per battle): Deal 1 damage for each empty Scroll slot. Gain a Level 1 Scroll for each target this kills."
+    },
+    {
+      "code": 70,
+      "id": "SKILL_ESOTERICA",
+      "name": "Esoterica",
+      "unit": "SUMMON_WIT",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Esoterica | Zodiac Spirit: Wit | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage. Gain a Level 5 Scroll aligned to a Champion not on the team."
+    },
+    {
+      "code": 71,
+      "id": "SKILL_GAMBIT",
+      "name": "Gambit",
+      "unit": "SUMMON_WIT",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Gambit | Zodiac Spirit: Wit | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Gain a Level 1 Scroll, or a Level 5 Scroll if it is turn 3 or later. This unit can Move again."
+    },
+    {
+      "code": 72,
+      "id": "SKILL_SLEIGHT_OF_HAND",
+      "name": "Sleight of Hand",
+      "unit": "SUMMON_WIT",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Sleight of Hand | Zodiac Spirit: Wit | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage and use a Scroll in inventory at random, if possible. Replace it with one of the same level."
+    },
+    {
+      "code": 73,
+      "id": "SKILL_BURNING_DEVOTION",
+      "name": "Burning Devotion",
+      "unit": "SUMMON_WRATH",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Burning Devotion | Zodiac Spirit: Wrath | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Take 3 damage and deal 3 damage. Protect self and gain 3 Revenge."
+    },
+    {
+      "code": 74,
+      "id": "SKILL_CONSECRATE_SELF",
+      "name": "Consecrate Self",
+      "unit": "SUMMON_WRATH",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Consecrate Self | Zodiac Spirit: Wrath | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 1 damage and gain Revenge equal to the total damage dealt. This can be used each turn."
+    },
+    {
+      "code": 75,
+      "id": "SKILL_FLAGELLATION",
+      "name": "Flagellation",
+      "unit": "SUMMON_WRATH",
+      "role": 1,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Flagellation | Zodiac Spirit: Wrath | Role: Mage\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Deal 2 damage and gain 2 Revenge. Repeat for each elapsed turn."
+    },
+    {
+      "code": 76,
+      "id": "SKILL_JUDGEMENT",
+      "name": "Judgement",
+      "unit": "SUMMON_WRATH",
+      "role": 0,
+      "signature_champion": "Templar",
+      "text": "Zodiac Summon Move: Judgement | Zodiac Spirit: Wrath | Role: Knight\nSignature Affinity: Templar's signature Zodiac move\nEffect (once per battle): Deal 2 damage. Gain 1 Revenge for each target."
+    },
+    {
+      "code": 77,
+      "id": "SKILL_MARTYRDOM",
+      "name": "Martyrdom",
+      "unit": "SUMMON_WRATH",
+      "role": 0,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Martyrdom | Zodiac Spirit: Wrath | Role: Knight\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Gain Rebirth. Gain Revenge equal to missing Health."
+    },
+    {
+      "code": 78,
+      "id": "SKILL_SACRED_FLAME",
+      "name": "Sacred Flame",
+      "unit": "SUMMON_WRATH",
+      "role": 2,
+      "signature_champion": null,
+      "text": "Zodiac Summon Move: Sacred Flame | Zodiac Spirit: Wrath | Role: Rogue\nSignature Affinity: Draftable role Zodiac move\nEffect (once per battle): Gain Revenge equal to the number of empty tiles traveled. This unit can Move again."
+    }
+  ],
+  "upgrade": [
+    {
+      "code": 1,
+      "id": "ABACUS",
+      "name": "Abacus",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Abacus | Champion Upgrade for Architect\nEffect: Architect gains 1 Haste when a Scroll is gained during battle."
+    },
+    {
+      "code": 2,
+      "id": "ABATTOIR",
+      "name": "Abattoir",
+      "kind": "leader",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Abattoir | Leader Passive for Butcher\nEffect: Execute all enemies with exactly 1 Health at the end of the turn."
+    },
+    {
+      "code": 3,
+      "id": "ABOMINATION",
+      "name": "Abomination",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Abomination | Champion Upgrade for Butcher\nEffect: Butcher loses 2 Health permanently. The big hit of Carve Up deals +2 damage."
+    },
+    {
+      "code": 4,
+      "id": "ABSORB_ELEMENTS",
+      "name": "Absorb Elements",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Absorb Elements | Pair Synergy Upgrade (Sorcerer + Butcher) | Min Level: 3\nEffect: Gain Barrage Scroll when an Astral dies to an Execute."
+    },
+    {
+      "code": 5,
+      "id": "ACROBATICS",
+      "name": "Acrobatics",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Acrobatics | Pair Synergy Upgrade (Gladiator + Tyrant)\nEffect: Gladiator steals 1 Health from Astrals she displaces."
+    },
+    {
+      "code": 6,
+      "id": "ADRENALINE",
+      "name": "Adrenaline",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Adrenaline | Champion Upgrade for Gladiator\nEffect: Gladiator can Move again if she has ≤ 4 Health after using a Move. (Only triggered by her first move each turn.)"
+    },
+    {
+      "code": 7,
+      "id": "AGAINST_THE_ODDS",
+      "name": "Against the Odds",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Against the Odds | Champion Upgrade for Gladiator\nEffect: Gladiator gains 1 Haste for each Astral with more Health than her at turn start."
+    },
+    {
+      "code": 8,
+      "id": "AGE_OF_DISCOVERY",
+      "name": "Age of Discovery",
+      "kind": "leader",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Age of Discovery | Leader Passive for Architect\nEffect: At the start of the first battle in each region, gain a Level 5 Scroll aligned to a Champion not on the team."
+    },
+    {
+      "code": 9,
+      "id": "ANCIENT_CONDUIT",
+      "name": "Ancient Conduit",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Ancient Conduit | Pair Synergy Upgrade (Tyrant + Oracle)\nEffect: When Tyrant is damaged by a Zodiac Move, he deals that much damage to all Astrals."
+    },
+    {
+      "code": 10,
+      "id": "APOTROPAIC_WARD",
+      "name": "Apotropaic Ward",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Apotropaic Ward | Pair Synergy Upgrade (Architect + Acolyte) | Min Level: 3\nEffect: Gain Square Scroll when The Host dies with 4+ max Health."
+    },
+    {
+      "code": 11,
+      "id": "ARSENAL",
+      "name": "Arsenal",
+      "kind": "leader",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Arsenal | Leader Passive for Bombard\nEffect: Spawn a Bomb on a random central tile at turn start."
+    },
+    {
+      "code": 12,
+      "id": "ASH_KEY",
+      "name": "Ash Key",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Ash Key | Champion Upgrade for Acolyte | Min Level: 5\nEffect: Execute The Host at turn end."
+    },
+    {
+      "code": 13,
+      "id": "ASTRONOMY",
+      "name": "Astronomy",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Astronomy | Pair Synergy Upgrade (Oracle + Architect)\nEffect: When a Champion uses a Zodiac Move, they replace it with another random Zodiac Move."
+    },
+    {
+      "code": 14,
+      "id": "ATMOS",
+      "name": "Atmos",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Atmos | Champion Upgrade for Sorcerer | Min Level: 5\nEffect: Deal 1 damage to 3 random enemies when using a Scroll."
+    },
+    {
+      "code": 15,
+      "id": "AURORA",
+      "name": "Aurora",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Aurora | Champion Upgrade for Oracle\nEffect: Gain Chill Scroll when a Zodiac Move kills an Astral."
+    },
+    {
+      "code": 16,
+      "id": "AVALANCHE",
+      "name": "Avalanche",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Avalanche | Pair Synergy Upgrade (Oracle + Bombard)\nEffect: Spawn an Obstacle and Bomb on random central tiles when a Zodiac Move is used."
+    },
+    {
+      "code": 17,
+      "id": "AXE_BOOMERANG",
+      "name": "Axe Boomerang",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Axe Boomerang | Champion Upgrade for Gladiator\nEffect: Gladiator deals 1 damage to enemies displaced by the Moves of other Champions."
+    },
+    {
+      "code": 18,
+      "id": "BAIT",
+      "name": "Bait",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Bait | Pair Synergy Upgrade (Hunter + Bastion)\nEffect: When a Champion gains Protect, inflict 1 Mark on their adjacent Astrals."
+    },
+    {
+      "code": 19,
+      "id": "BARRIER_BURST",
+      "name": "Barrier Burst",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Barrier Burst | Champion Upgrade for Bastion\nEffect: Deal 2 damage to Astrals who break Protect on Champions."
+    },
+    {
+      "code": 20,
+      "id": "BATON_PASS",
+      "name": "Baton Pass",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Baton Pass | Champion Upgrade for Gladiator\nEffect: Grant 1 Haste to other Champions after each Gladiator Move."
+    },
+    {
+      "code": 21,
+      "id": "BATTLEFIELD_MEMORIAL",
+      "name": "Battlefield Memorial",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Battlefield Memorial | Pair Synergy Upgrade (Bastion + Acolyte)\nEffect: Protect all Champions and gain a Level 3 Scroll when a Champion dies."
+    },
+    {
+      "code": 22,
+      "id": "BATTLE_BOOTS",
+      "name": "Battle Boots",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Battle Boots | Champion Upgrade for Gladiator\nEffect: Gain and immediately use Rush Scroll at the start of turn 1, or any turn without a Scroll in inventory."
+    },
+    {
+      "code": 23,
+      "id": "BERSERKER_ROOT",
+      "name": "Berserker Root",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Berserker Root | Pair Synergy Upgrade (Gladiator + Druid)\nEffect: Restore 1 Health to all Champions with ≤ 4 Health at turn start. Gain a Level 3 Scroll when this heals Gladiator."
+    },
+    {
+      "code": 24,
+      "id": "BIFOCALS",
+      "name": "Bifocals",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Bifocals | Champion Upgrade for Architect | Min Level: 5\nEffect: Upgrade Square Scroll and Cube Scroll to only target enemies. Using Square Scroll grants a copy of Cube Scroll.\nPool/Skill Modifiers: Adds and immediately grants: Square+, Cube+; Removes from scroll pool: Square, Cube"
+    },
+    {
+      "code": 25,
+      "id": "BLACK_MAGIC",
+      "name": "Black Magic",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Black Magic | Champion Upgrade for Tyrant | Min Level: 5\nEffect: Replace Miasma Scroll with Distortion Scroll. Gain Distortion Scroll when winning a battle with no Scrolls in inventory.\nPool/Skill Modifiers: Adds and immediately grants: Distortion; Removes from scroll pool: Miasma"
+    },
+    {
+      "code": 26,
+      "id": "BLACK_ROSE",
+      "name": "Black Rose",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Black Rose | Pair Synergy Upgrade (Druid + Tyrant)\nEffect: Druid steals 1 Health from her furthest Astral when another Champion restores Health. (Ties broken randomly. Excludes over-healing.)"
+    },
+    {
+      "code": 27,
+      "id": "BLASPHEMY",
+      "name": "Blasphemy",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Blasphemy | Pair Synergy Upgrade (Tyrant + Acolyte)\nEffect: Tyrant restores Health equal to the max Health of The Host when it dies."
+    },
+    {
+      "code": 28,
+      "id": "BLIZZARD",
+      "name": "Blizzard",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Blizzard | Pair Synergy Upgrade (Sorcerer + Hunter)\nEffect: When a Scroll kills an Astral, inflict 1 Mark to all Astrals. Then damage each Astral equal to its Mark."
+    },
+    {
+      "code": 29,
+      "id": "BLOODHOUND",
+      "name": "Bloodhound",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Bloodhound | Champion Upgrade for Hunter | Min Level: 5\nEffect: Hunter can Move again when an Astral takes 8+ damage from any source. (Excludes overkill damage.)"
+    },
+    {
+      "code": 30,
+      "id": "BOUNTY",
+      "name": "Bounty",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Bounty | Pair Synergy Upgrade (Hunter + Templar)\nEffect: When a Champion kills an Astral, they gain Speed equal to its Mark."
+    },
+    {
+      "code": 31,
+      "id": "BRAIN_SCREWS",
+      "name": "Brain Screws",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Brain Screws | Champion Upgrade for Butcher | Min Level: 5\nEffect: Butcher takes 3 piercing damage when she kills no targets with a Move. She can then Move again."
+    },
+    {
+      "code": 32,
+      "id": "BRAND",
+      "name": "Brand",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Brand | Champion Upgrade for Templar | Min Level: 5\nEffect: All Champions lose 1 Health permanently. Grant 2 Revenge to all Champions at battle start."
+    },
+    {
+      "code": 33,
+      "id": "BREAK",
+      "name": "Break",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Break | Champion Upgrade for Hunter\nEffect: When an Astral is dealt exactly 1 damage by a Move or Scroll, inflict it with 2 Mark."
+    },
+    {
+      "code": 34,
+      "id": "BUTTERFLY_WING",
+      "name": "Butterfly Wing",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Butterfly Wing | Pair Synergy Upgrade (Druid + Architect)\nEffect: If the first Move of a Champion deals no damage, they can Move again."
+    },
+    {
+      "code": 35,
+      "id": "CALISTHENICS",
+      "name": "Calisthenics",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Calisthenics | Champion Upgrade for Gladiator | Min Level: 5\nEffect: Upgrade Momentum Slam to deal 1 + X damage and grant Gladiator 1 Speed for each Astral it kills.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 36,
+      "id": "CAMOUFLAGE",
+      "name": "Camouflage",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Camouflage | Pair Synergy Upgrade (Hunter + Bombard)\nEffect: All of Hunter's Moves have Bulldoze. When a Move destroys an Obstacle, inflict 1 Mark on Astrals targeted by that Move."
+    },
+    {
+      "code": 37,
+      "id": "CANONIZE",
+      "name": "Canonize",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Canonize | Pair Synergy Upgrade (Acolyte + Gladiator)\nEffect: Execute any Champion with Rebirth that kills an Astral."
+    },
+    {
+      "code": 38,
+      "id": "CARRION_FEEDER",
+      "name": "Carrion Feeder",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 4,
+      "text": "Upgrade: Carrion Feeder | Champion Upgrade for Butcher | Max Level: 4\nEffect: Upgrade Consume Scroll to Execute all Astrals with ≤ 3 Health and heal Champions for each.\nPool/Skill Modifiers: Adds and immediately grants: Consume+; Removes from scroll pool: Consume"
+    },
+    {
+      "code": 39,
+      "id": "CELESTIAL_BEACON",
+      "name": "Celestial Beacon",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Celestial Beacon | Champion Upgrade for Oracle\nEffect: If a single original Astral is alive at turn start, spawn a Goblin with 10 Health. Then Execute the original Astral. (Excludes bosses.)"
+    },
+    {
+      "code": 40,
+      "id": "CENSOR",
+      "name": "Censor",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Censor | Pair Synergy Upgrade (Templar + Architect)\nEffect: Templar gains 1 Revenge when a non-Templar Scroll is used."
+    },
+    {
+      "code": 41,
+      "id": "CHAIN_LIGHTNING",
+      "name": "Chain Lightning",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Chain Lightning | Champion Upgrade for Sorcerer\nEffect: When a Move displaces Sorcerer, he deals 2 damage to enemies displaced by the Move."
+    },
+    {
+      "code": 42,
+      "id": "CHANT",
+      "name": "Chant",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Chant | Champion Upgrade for Acolyte\nEffect: Upgrade Evoke Scroll to channel 3 Health to The Host, then deal 1 damage to it.\nPool/Skill Modifiers: Adds and immediately grants: Evoke+; Removes from scroll pool: Evoke"
+    },
+    {
+      "code": 43,
+      "id": "CHIVALRY",
+      "name": "Chivalry",
+      "kind": "leader",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Chivalry | Leader Passive for Bastion\nEffect: Bastion gives other Champions a random Honor Zodiac Move at battle start."
+    },
+    {
+      "code": 44,
+      "id": "CLAUSTROPHOBIA",
+      "name": "Claustrophobia",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Claustrophobia | Pair Synergy Upgrade (Butcher + Bastion)\nEffect: Butcher breaks Protect on herself at turn end, gaining 1 Speed and dealing 1 piercing damage to all enemies."
+    },
+    {
+      "code": 45,
+      "id": "COLD_SNAP",
+      "name": "Cold Snap",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Cold Snap | Champion Upgrade for Oracle\nEffect: Merge Chill Scroll and Count Fates Scroll into Freeze Scroll, which has new effects.\nPool/Skill Modifiers: Adds and immediately grants: Freeze; Removes from scroll pool: Chill, Count Fates"
+    },
+    {
+      "code": 46,
+      "id": "CONFLUENCE",
+      "name": "Confluence",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Confluence | Champion Upgrade for Oracle | Min Level: 5\nEffect: When a Champion uses a Zodiac Move that Oracle does not have, she gains a copy of it."
+    },
+    {
+      "code": 47,
+      "id": "CONGREGATION",
+      "name": "Congregation",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Congregation | Champion Upgrade for Acolyte\nEffect: Gain Evoke Scroll at the end of turn 1 if Acolyte is adjacent to 2+ units."
+    },
+    {
+      "code": 48,
+      "id": "CONQUERORS_HELM",
+      "name": "Conqueror's Helm",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Conqueror's Helm | Champion Upgrade for Tyrant\nEffect: Tyrant steals 1 Health from his adjacent units at turn end."
+    },
+    {
+      "code": 49,
+      "id": "CONQUEST",
+      "name": "Conquest",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Conquest | Champion Upgrade for Templar\nEffect: Templar gains 1 Speed at turn end for each of her adjacent Astrals."
+    },
+    {
+      "code": 50,
+      "id": "CONSTITUTION",
+      "name": "Constitution",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Constitution | Pair Synergy Upgrade (Gladiator + Oracle)\nEffect: Block all but 1 damage dealt to Champions by Debuffs. Gladiator cleanses Fatigue inflicted upon her."
+    },
+    {
+      "code": 51,
+      "id": "CONSULTATION",
+      "name": "Consultation",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Consultation | Pair Synergy Upgrade (Oracle + Tyrant) | Min Level: 3\nEffect: Gain Foresight Scroll when 2+ Astrals are killed at once."
+    },
+    {
+      "code": 52,
+      "id": "CORNUCOPIA",
+      "name": "Cornucopia",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Cornucopia | Pair Synergy Upgrade (Druid + Bastion)\nEffect: When Druid gains a Buff, she copies it to another Champion at random."
+    },
+    {
+      "code": 53,
+      "id": "CORTEGE",
+      "name": "Cortege",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Cortege | Pair Synergy Upgrade (Acolyte + Hunter)\nEffect: Acolyte can Move again when The Host is killed with 3+ Overkill."
+    },
+    {
+      "code": 54,
+      "id": "COUNTER",
+      "name": "Counter",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Counter | Pair Synergy Upgrade (Gladiator + Templar)\nEffect: Gladiator gains Revenge equal to her missing Health at turn start."
+    },
+    {
+      "code": 55,
+      "id": "COUNTERSPELL",
+      "name": "Counterspell",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Counterspell | Pair Synergy Upgrade (Sorcerer + Tyrant)\nEffect: Block all Scroll damage dealt to Champions."
+    },
+    {
+      "code": 56,
+      "id": "COVER",
+      "name": "Cover",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Cover | Champion Upgrade for Bastion\nEffect: Upgrade Guard Scroll to target the most recent Champion to Move and their adjacent Champions.\nPool/Skill Modifiers: Adds and immediately grants: Guard+; Removes from scroll pool: Guard"
+    },
+    {
+      "code": 57,
+      "id": "CRUMPLE",
+      "name": "Crumple",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Crumple | Pair Synergy Upgrade (Bastion + Hunter)\nEffect: Mark is twice as effective for Bastion's Moves."
+    },
+    {
+      "code": 58,
+      "id": "DANCE_OF_DEATH",
+      "name": "Dance of Death",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dance of Death | Pair Synergy Upgrade (Templar + Druid)\nEffect: Templar can move again when she kills 3+ targets with any Move."
+    },
+    {
+      "code": 59,
+      "id": "DARK_AURA",
+      "name": "Dark Aura",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dark Aura | Champion Upgrade for Tyrant\nEffect: Upgrade Repulse Scroll to deal +1 damage and target all units, instead of only Astrals.\nPool/Skill Modifiers: Adds and immediately grants: Repulse+; Removes from scroll pool: Repulse"
+    },
+    {
+      "code": 60,
+      "id": "DAWN_MIRROR",
+      "name": "Dawn Mirror",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Dawn Mirror | Champion Upgrade for Bastion | Min Level: 5\nEffect: Deal 3 damage to all Astrals when a Champion adjacent to Bastion loses Protect."
+    },
+    {
+      "code": 61,
+      "id": "DEMAGOGUE",
+      "name": "Demagogue",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Demagogue | Champion Upgrade for Acolyte\nEffect: Channel The Host with 1 Health when a Move deals friendly fire damage. (Triggers once per move.)"
+    },
+    {
+      "code": 62,
+      "id": "DEUS_EX_MACHINA",
+      "name": "Deus Ex Machina",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Deus Ex Machina | Champion Upgrade for Templar | Min Level: 5\nEffect: Gain Inferno Scroll at turn start if all Champions have ≤ 4 Health."
+    },
+    {
+      "code": 63,
+      "id": "DIPLOMACY",
+      "name": "Diplomacy",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Diplomacy | Pair Synergy Upgrade (Architect + Bastion)\nEffect: If all Champions have Protect at turn end, gain a Level 3 Scroll aligned to a Champion not on the team."
+    },
+    {
+      "code": 64,
+      "id": "DISPEL",
+      "name": "Dispel",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dispel | Pair Synergy Upgrade (Bastion + Butcher)\nEffect: When a Champion gains Protect, Execute their adjacent Minions."
+    },
+    {
+      "code": 65,
+      "id": "DISRUPTOR",
+      "name": "Disruptor",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Disruptor | Pair Synergy Upgrade (Butcher + Sorcerer)\nEffect: Execute a random Minion when using a Scroll."
+    },
+    {
+      "code": 66,
+      "id": "DODGE",
+      "name": "Dodge",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dodge | Pair Synergy Upgrade (Gladiator + Bastion)\nEffect: Protect all Champions with Haste when an Astral dies."
+    },
+    {
+      "code": 67,
+      "id": "DOMINANCE",
+      "name": "Dominance",
+      "kind": "leader",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dominance | Leader Passive for Tyrant\nEffect: Deal 1 piercing damage to Astrals when 2+ Minions are killed at once."
+    },
+    {
+      "code": 68,
+      "id": "DOUBLECAST",
+      "name": "Doublecast",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Doublecast | Champion Upgrade for Sorcerer\nEffect: When a Level 1 Scroll kills an Astral, use the Scroll again if it has a valid target."
+    },
+    {
+      "code": 69,
+      "id": "DRAFTING_KIT",
+      "name": "Drafting Kit",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Drafting Kit | Champion Upgrade for Architect\nEffect: Gain Aggregate Scroll at the start of turn 2 if all Astrals are still alive."
+    },
+    {
+      "code": 70,
+      "id": "DREAMCATCHER",
+      "name": "Dreamcatcher",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dreamcatcher | Champion Upgrade for Oracle\nEffect: Zodiac Moves are no longer limited to one use per battle. (Excludes moves that allow moving again.)"
+    },
+    {
+      "code": 71,
+      "id": "DRYAD",
+      "name": "Dryad",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dryad | Pair Synergy Upgrade (Druid + Butcher)\nEffect: Druid loses 1 Speed permanently. Bloom deals +2 damage."
+    },
+    {
+      "code": 72,
+      "id": "DYNAMITE",
+      "name": "Dynamite",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Dynamite | Champion Upgrade for Bombard\nEffect: Upgrade Detonate Scroll to spawn an additional Bomb.\nPool/Skill Modifiers: Adds and immediately grants: Detonate+; Removes from scroll pool: Detonate"
+    },
+    {
+      "code": 73,
+      "id": "EIDETIC_MEMORY",
+      "name": "Eidetic Memory",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Eidetic Memory | Champion Upgrade for Architect\nEffect: Upgrade Aggregate Scroll to generate a Level 3 Scroll instead of a Level 1 Scroll when it kills 2+ targets.\nPool/Skill Modifiers: Adds and immediately grants: Aggregate+; Removes from scroll pool: Aggregate"
+    },
+    {
+      "code": 74,
+      "id": "ENLIGHTENMENT",
+      "name": "Enlightenment",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Enlightenment | Champion Upgrade for Architect | Min Level: 5\nEffect: Upgrade Apportion to deal +2 damage to the first and last target for each of Architect's unique Buffs, instead of +1 damage per target.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 75,
+      "id": "EN_GARDE",
+      "name": "En Garde",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: En Garde | Champion Upgrade for Templar\nEffect: Gain Intimidate Scroll when Templar ends a Move adjacent to 2+ Astrals without killing one."
+    },
+    {
+      "code": 76,
+      "id": "ESPERS_MARK",
+      "name": "Esper's Mark",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Esper's Mark | Champion Upgrade for Sorcerer\nEffect: Gain Lightning Bolt Scroll when Sorcerer kills an Astral."
+    },
+    {
+      "code": 77,
+      "id": "EXORCISE",
+      "name": "Exorcise",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Exorcise | Pair Synergy Upgrade (Butcher + Acolyte)\nEffect: When Butcher is damaged by a Move or Scroll, channel The Host with Health equal to the damage taken."
+    },
+    {
+      "code": 78,
+      "id": "FASTING",
+      "name": "Fasting",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Fasting | Champion Upgrade for Acolyte\nEffect: Acolyte takes 1 piercing damage at turn start and channels The Host with 1 Health."
+    },
+    {
+      "code": 79,
+      "id": "FERTILIZER",
+      "name": "Fertilizer",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Fertilizer | Champion Upgrade for Druid\nEffect: Gain Regenerate Scroll when an Astral dies adjacent to Druid or a surviving Astral."
+    },
+    {
+      "code": 80,
+      "id": "FIRECRACKERS",
+      "name": "Firecrackers",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Firecrackers | Champion Upgrade for Bombard\nEffect: When a Minion is killed by a Bomb, spawn a Bomb in its place. (Not triggered by Bomb deaths.)"
+    },
+    {
+      "code": 81,
+      "id": "FIRESTARTER",
+      "name": "Firestarter",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Firestarter | Pair Synergy Upgrade (Bombard + Architect) | Min Level: 3\nEffect: Spawn a Bomb on a random central tile when a Level 3 Scroll is used."
+    },
+    {
+      "code": 82,
+      "id": "FIST_WRAPS",
+      "name": "Fist Wraps",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Fist Wraps | Champion Upgrade for Gladiator\nEffect: All of Gladiator's Moves have Bulldoze. She gains 1 Speed when she destroys at least 1 Obstacle with a Move."
+    },
+    {
+      "code": 83,
+      "id": "FLAMETONGUE",
+      "name": "Flametongue",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Flametongue | Champion Upgrade for Templar | Min Level: 5\nEffect: Upgrade Blade Dance to deal 3 base damage and +1 damage to displaced targets for each tile traveled.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 84,
+      "id": "FLICKER",
+      "name": "Flicker",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Flicker | Champion Upgrade for Sorcerer\nEffect: Sorcerer blocks all damage from the Moves of other Champions."
+    },
+    {
+      "code": 85,
+      "id": "FLOAT",
+      "name": "Float",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Float | Pair Synergy Upgrade (Sorcerer + Gladiator)\nEffect: Gain a Level 1 Scroll after Sorcerer travels 3+ tiles with a Move."
+    },
+    {
+      "code": 86,
+      "id": "FLOW",
+      "name": "Flow",
+      "kind": "leader",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Flow | Leader Passive for Sorcerer\nEffect: When a Scroll kills an Astral, gain a Scroll of the same level."
+    },
+    {
+      "code": 87,
+      "id": "FOLK_HERO",
+      "name": "Folk Hero",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Folk Hero | Champion Upgrade for Gladiator | Min Level: 5\nEffect: +1 Haste and +1 Speed granted by Scrolls and Moves."
+    },
+    {
+      "code": 88,
+      "id": "FORGOTTEN_CIPHER",
+      "name": "Forgotten Cipher",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Forgotten Cipher | Pair Synergy Upgrade (Sorcerer + Architect)\nEffect: Level 3 Scrolls deal +1 damage."
+    },
+    {
+      "code": 89,
+      "id": "FORMATION",
+      "name": "Formation",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 4,
+      "text": "Upgrade: Formation | Champion Upgrade for Bastion | Max Level: 4\nEffect: Gain a Level 1 Scroll at turn end if a Champion is adjacent to Bastion, or a Level 3 Scroll if 2 Champions are adjacent."
+    },
+    {
+      "code": 90,
+      "id": "FRENZY",
+      "name": "Frenzy",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Frenzy | Pair Synergy Upgrade (Templar + Gladiator)\nEffect: Gain Lunge Scroll when Templar kills an Astral."
+    },
+    {
+      "code": 91,
+      "id": "FUTURE_SIGHT",
+      "name": "Future Sight",
+      "kind": "leader",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Future Sight | Leader Passive for Oracle\nEffect: Each battle, Oracle gains a random Zodiac Move from a Zodiac not on the team."
+    },
+    {
+      "code": 92,
+      "id": "GALE",
+      "name": "Gale",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Gale | Pair Synergy Upgrade (Oracle + Gladiator)\nEffect: Merge Chill Scroll and Rush Scroll into White Wind Scroll, which combines their effects.\nPool/Skill Modifiers: Adds and immediately grants: White Wind; Removes from scroll pool: Chill, Rush"
+    },
+    {
+      "code": 93,
+      "id": "GLEAM",
+      "name": "Gleam",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Gleam | Pair Synergy Upgrade (Templar + Oracle)\nEffect: Templar gains 1 Haste and 1 Revenge when inflicted with a Debuff."
+    },
+    {
+      "code": 94,
+      "id": "GLOOM",
+      "name": "Gloom",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Gloom | Champion Upgrade for Butcher | Min Level: 5\nEffect: +1 Health to all Execute thresholds."
+    },
+    {
+      "code": 95,
+      "id": "GREEN_THUMB",
+      "name": "Green Thumb",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Green Thumb | Champion Upgrade for Druid\nEffect: Gain a Level 3 Scroll when 5+ total Health is restored to Champions at once. (Excludes over-healing.)"
+    },
+    {
+      "code": 96,
+      "id": "GRUDGE",
+      "name": "Grudge",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Grudge | Champion Upgrade for Hunter\nEffect: Inflict 1 Mark to Astrals who damage or Debuff Hunter from an adjacent tile."
+    },
+    {
+      "code": 97,
+      "id": "HEAVYWEIGHT",
+      "name": "Heavyweight",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Heavyweight | Champion Upgrade for Bombard\nEffect: Bombard gains 2 Health permanently. All of his Moves have Bulldoze. Spawn 3 Obstacles on random edge tiles at battle start."
+    },
+    {
+      "code": 98,
+      "id": "HELPING_HAND",
+      "name": "Helping Hand",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Helping Hand | Champion Upgrade for Bastion\nEffect: Gain Guard Scroll if no Champion has Protect at turn end."
+    },
+    {
+      "code": 99,
+      "id": "HUNGER",
+      "name": "Hunger",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Hunger | Champion Upgrade for Butcher\nEffect: Gain Consume Scroll when Butcher kills an Astral."
+    },
+    {
+      "code": 100,
+      "id": "ICE_WITCH",
+      "name": "Ice Witch",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Ice Witch | Pair Synergy Upgrade (Oracle + Bastion)\nEffect: Set the Health of the first Champion to Move adjacent to Oracle each turn to 1. They can then Move again."
+    },
+    {
+      "code": 101,
+      "id": "ICICLES",
+      "name": "Icicles",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Icicles | Pair Synergy Upgrade (Oracle + Templar)\nEffect: If a Champion has 4+ Revenge after using a Move, Fatigue them and remove 4 Revenge. They can then Move again."
+    },
+    {
+      "code": 102,
+      "id": "ICONOCLAST",
+      "name": "Iconoclast",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Iconoclast | Champion Upgrade for Templar\nEffect: Upgrade Intimidate Scroll to grant +2 Revenge if an original Astral is dead.\nPool/Skill Modifiers: Adds and immediately grants: Intimidate+; Removes from scroll pool: Intimidate"
+    },
+    {
+      "code": 103,
+      "id": "IMMOLATE",
+      "name": "Immolate",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Immolate | Pair Synergy Upgrade (Acolyte + Templar)\nEffect: Execute Champions who kill The Host with any Move."
+    },
+    {
+      "code": 104,
+      "id": "IMPACT_CRATER",
+      "name": "Impact Crater",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Impact Crater | Pair Synergy Upgrade (Bombard + Sorcerer)\nEffect: When a Scroll kills an Astral, spawn a Bomb on its tile and adjacent tiles."
+    },
+    {
+      "code": 105,
+      "id": "IMPALE",
+      "name": "Impale",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Impale | Pair Synergy Upgrade (Oracle + Butcher)\nEffect: Execute enemies left with ≤ 2 Health after being damaged by a Zodiac Move."
+    },
+    {
+      "code": 106,
+      "id": "INDIGNATION",
+      "name": "Indignation",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Indignation | Champion Upgrade for Templar\nEffect: Champions gain 1 Revenge for each Minion they kill."
+    },
+    {
+      "code": 107,
+      "id": "INQUISITION",
+      "name": "Inquisition",
+      "kind": "leader",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Inquisition | Leader Passive for Templar\nEffect: Champions gain 2 Revenge after displacing 3+ units with any Move."
+    },
+    {
+      "code": 108,
+      "id": "JADE_TOMAHAWK",
+      "name": "Jade Tomahawk",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Jade Tomahawk | Champion Upgrade for Gladiator | Min Level: 5\nEffect: Gladiator can Move again after the first Astral dies."
+    },
+    {
+      "code": 109,
+      "id": "KINETICS",
+      "name": "Kinetics",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Kinetics | Champion Upgrade for Architect\nEffect: When a Scroll is gained during battle, deal its level as damage to the enemy nearest Architect. (Ties broken randomly.)"
+    },
+    {
+      "code": 110,
+      "id": "LANDMINES",
+      "name": "Landmines",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Landmines | Champion Upgrade for Bombard\nEffect: After each Bombard Move, he spawns a Bomb on his departed tile, if empty."
+    },
+    {
+      "code": 111,
+      "id": "LAST_RITES",
+      "name": "Last Rites",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Last Rites | Champion Upgrade for Acolyte\nEffect: Deal 4 damage to all Astrals when a Champion dies."
+    },
+    {
+      "code": 112,
+      "id": "LEY_LINE",
+      "name": "Ley Line",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Ley Line | Champion Upgrade for Sorcerer\nEffect: Sorcerer teleports to the center tile at turn start. If blocked, he swaps with the blocking unit or destroys an Obstacle."
+    },
+    {
+      "code": 113,
+      "id": "LIBRARY_OBELISK",
+      "name": "Library Obelisk",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Library Obelisk | Champion Upgrade for Sorcerer\nEffect: Sorcerer damages his nearest Astral equal to the level of the first Scroll used each turn. (Ties broken randomly.)"
+    },
+    {
+      "code": 114,
+      "id": "LONGSHOT",
+      "name": "Longshot",
+      "kind": "leader",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Longshot | Leader Passive for Hunter\nEffect: Inflict 1 Mark on the furthest Astral from Hunter at turn start. (Ties broken randomly.)"
+    },
+    {
+      "code": 115,
+      "id": "MASK_OF_RAGE",
+      "name": "Mask of Rage",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Mask of Rage | Champion Upgrade for Butcher\nEffect: Gain a Level 1 Scroll when an Astral dies with 3+ Overkill."
+    },
+    {
+      "code": 116,
+      "id": "MAUSOLEUM_TORCH",
+      "name": "Mausoleum Torch",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Mausoleum Torch | Champion Upgrade for Acolyte\nEffect: Grant Rebirth to the lowest Health Champion at turn start if all Champions are alive and none have Rebirth. (Ties broken randomly.)"
+    },
+    {
+      "code": 117,
+      "id": "MEDITATION",
+      "name": "Meditation",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Meditation | Pair Synergy Upgrade (Bastion + Druid)\nEffect: Restore 2 Health to the final Champion left to Move each turn."
+    },
+    {
+      "code": 118,
+      "id": "MEDKIT",
+      "name": "Medkit",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Medkit | Pair Synergy Upgrade (Architect + Druid)\nEffect: Replace Second Draft Scroll with Final Draft Scroll, which only heals Champions and gains a Level 1 Scroll.\nPool/Skill Modifiers: Adds and immediately grants: Final Draft; Removes from scroll pool: Second Draft"
+    },
+    {
+      "code": 119,
+      "id": "MITHRIL_MAIL",
+      "name": "Mithril Mail",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Mithril Mail | Pair Synergy Upgrade (Bastion + Gladiator)\nEffect: Bastion gains Protect and 1 Haste at turn start if all Astrals are still alive."
+    },
+    {
+      "code": 120,
+      "id": "MUNITIONS_CACHE",
+      "name": "Munitions Cache",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Munitions Cache | Champion Upgrade for Bombard\nEffect: Bombs deal +1 damage. At the start of turn 2, spawn 2 Bombs on random central tiles."
+    },
+    {
+      "code": 121,
+      "id": "NATURES_REBUKE",
+      "name": "Nature's Rebuke",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Nature's Rebuke | Champion Upgrade for Druid\nEffect: Upgrade Regenerate Scroll to damage Astrals equal to its Champion healing.\nPool/Skill Modifiers: Adds and immediately grants: Regenerate+; Removes from scroll pool: Regenerate"
+    },
+    {
+      "code": 122,
+      "id": "NECRONOMICON",
+      "name": "Necronomicon",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Necronomicon | Pair Synergy Upgrade (Acolyte + Architect) | Min Level: 3\nEffect: Channel The Host with 2 Health if it is not alive when a Level 3 or Level 5 Scroll is used."
+    },
+    {
+      "code": 123,
+      "id": "NIGHT_WATCH",
+      "name": "Night Watch",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Night Watch | Pair Synergy Upgrade (Bastion + Oracle)\nEffect: Each battle, Bastion gains a random Zodiac Move from each Zodiac of other Champions."
+    },
+    {
+      "code": 124,
+      "id": "NIMBUS",
+      "name": "Nimbus",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Nimbus | Champion Upgrade for Sorcerer | Min Level: 5\nEffect: Upgrade Thunder Wave to deal +2 damage to the nearest targets for each Scroll used this turn, instead of a flat +2 damage.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 125,
+      "id": "NOCTURNAL",
+      "name": "Nocturnal",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Nocturnal | Pair Synergy Upgrade (Butcher + Templar) | Min Level: 3\nEffect: Gain Terrify Scroll at turn start if at least one Champion has 4+ Revenge."
+    },
+    {
+      "code": 126,
+      "id": "NOMAD",
+      "name": "Nomad",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Nomad | Pair Synergy Upgrade (Hunter + Oracle)\nEffect: Deal 2 damage to all Astrals with Mark after any Zodiac Move is used."
+    },
+    {
+      "code": 127,
+      "id": "NOXSTEEL_PLATE",
+      "name": "Noxsteel Plate",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Noxsteel Plate | Pair Synergy Upgrade (Tyrant + Gladiator)\nEffect: Tyrant steals 1 Health from his adjacent units when he gains Haste."
+    },
+    {
+      "code": 128,
+      "id": "OASIS_CRYSTAL",
+      "name": "Oasis Crystal",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Oasis Crystal | Champion Upgrade for Bastion\nEffect: Protect the first Champion to Move adjacent to Bastion each turn."
+    },
+    {
+      "code": 129,
+      "id": "OATHBOUND",
+      "name": "Oathbound",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Oathbound | Champion Upgrade for Acolyte | Min Level: 5\nEffect: When The Host spawns, channel it with 2 Health. When it dies, Acolyte takes 1 piercing damage."
+    },
+    {
+      "code": 130,
+      "id": "OBSIDIAN",
+      "name": "Obsidian",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Obsidian | Pair Synergy Upgrade (Hunter + Tyrant)\nEffect: +1 Overkill for all Minion deaths, regardless of how they die. +3 Overkill for all Astral deaths."
+    },
+    {
+      "code": 131,
+      "id": "OFFERING",
+      "name": "Offering",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Offering | Pair Synergy Upgrade (Acolyte + Butcher)\nEffect: Channel The Host with 1 Health for every unit killed by an Execute."
+    },
+    {
+      "code": 132,
+      "id": "ONE_TWO_PUNCH",
+      "name": "One Two Punch",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: One Two Punch | Pair Synergy Upgrade (Gladiator + Bombard)\nEffect: Merge Earthquake Scroll and Detonate Scroll into Earth Spike Scroll, which combines their effects.\nPool/Skill Modifiers: Adds and immediately grants: Earth Spike; Removes from scroll pool: Earthquake, Detonate"
+    },
+    {
+      "code": 133,
+      "id": "ONE_WITH_NATURE",
+      "name": "One with Nature",
+      "kind": "leader",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: One with Nature | Leader Passive for Druid\nEffect: Deal 1 damage to all Astrals when a Move or Scroll deals no damage."
+    },
+    {
+      "code": 134,
+      "id": "ONYX",
+      "name": "Onyx",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Onyx | Champion Upgrade for Butcher | Min Level: 5\nEffect: When Butcher kills a Minion, she deals its Overkill as damage to the highest Health Astrals."
+    },
+    {
+      "code": 135,
+      "id": "OPTIMIZE",
+      "name": "Optimize",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Optimize | Champion Upgrade for Bombard | Min Level: 5\nEffect: Upgrade Blackpowder Flail to count adjacent Obstacles in addition to units for its X damage amount.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 136,
+      "id": "OVERWATCH",
+      "name": "Overwatch",
+      "kind": "pair",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Overwatch | Pair Synergy Upgrade (Oracle + Hunter)\nEffect: Copy Mark from killed Astrals to surviving Astrals."
+    },
+    {
+      "code": 137,
+      "id": "PACK_TACTICS",
+      "name": "Pack Tactics",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Pack Tactics | Champion Upgrade for Hunter\nEffect: When an Astral takes 5+ damage from any source, grant 1 Haste to all Champions. (Excludes overkill damage.)"
+    },
+    {
+      "code": 138,
+      "id": "PATHOS",
+      "name": "Pathos",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Pathos | Champion Upgrade for Acolyte\nEffect: Deal 2 damage to a random Astral when a Move deals friendly fire damage. (Triggers once per move.)"
+    },
+    {
+      "code": 139,
+      "id": "PEARLESCENT_ARMOR",
+      "name": "Pearlescent Armor",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Pearlescent Armor | Champion Upgrade for Templar\nEffect: Restore 1 Health to Champions with Revenge at turn start. +1 Health restored to those with 4+ Revenge."
+    },
+    {
+      "code": 140,
+      "id": "PERFECT_BLACK",
+      "name": "Perfect Black",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Perfect Black | Champion Upgrade for Tyrant\nEffect: All Scrolls deal Piercing Damage."
+    },
+    {
+      "code": 141,
+      "id": "PEST_CONTROL",
+      "name": "Pest Control",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Pest Control | Pair Synergy Upgrade (Druid + Gladiator)\nEffect: When a Champion kills an Astral, they restore 3 Health."
+    },
+    {
+      "code": 142,
+      "id": "PILLAGE",
+      "name": "Pillage",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Pillage | Champion Upgrade for Tyrant\nEffect: When an Astral dies, Tyrant steals 1 Health from its adjacent enemies and destroys its adjacent Obstacles."
+    },
+    {
+      "code": 143,
+      "id": "POLLINATION",
+      "name": "Pollination",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Pollination | Champion Upgrade for Druid | Min Level: 5\nEffect: Upgrade Bloom to restore 1 Health to Champions instead of damaging them.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 144,
+      "id": "POLYMATH",
+      "name": "Polymath",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Polymath | Champion Upgrade for Architect\nEffect: When a single other Champion gains a Buff, Architect gains a copy of it."
+    },
+    {
+      "code": 145,
+      "id": "PORCUPINE_QUILL",
+      "name": "Porcupine Quill",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Porcupine Quill | Pair Synergy Upgrade (Druid + Templar)\nEffect: Druid gains 1 Revenge when a Champion restores Health. (Excludes over-healing.)"
+    },
+    {
+      "code": 146,
+      "id": "POWER_SURGE",
+      "name": "Power Surge",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Power Surge | Champion Upgrade for Sorcerer | Min Level: 5\nEffect: Sorcerer can Move again after using a Move with 6+ targets. -1 target required each turn."
+    },
+    {
+      "code": 147,
+      "id": "PROPHECY",
+      "name": "Prophecy",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Prophecy | Champion Upgrade for Oracle | Min Level: 5\nEffect: Upgrade Incantation to deal 3 damage in directions with more than one target, instead of directions with a single target.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 148,
+      "id": "PUPPET",
+      "name": "Puppet",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Puppet | Pair Synergy Upgrade (Butcher + Oracle)\nEffect: Confuse Butcher when a Zodiac Move kills an Astral. She can then Move again."
+    },
+    {
+      "code": 149,
+      "id": "PYROKINESIS",
+      "name": "Pyrokinesis",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Pyrokinesis | Pair Synergy Upgrade (Acolyte + Bombard)\nEffect: Grant Rebirth to Bombs when they spawn."
+    },
+    {
+      "code": 150,
+      "id": "QUAKE_BOOTS",
+      "name": "Quake Boots",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Quake Boots | Champion Upgrade for Bombard\nEffect: Execute Minions displaced by Bombard. After each Bombard Move, destroy his adjacent Obstacles."
+    },
+    {
+      "code": 151,
+      "id": "QUIETUS",
+      "name": "Quietus",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Quietus | Champion Upgrade for Tyrant | Min Level: 5\nEffect: Tyrant steals 1 Health from all Astrals when 2+ Minions are killed at once."
+    },
+    {
+      "code": 152,
+      "id": "RABBIT_FOOT",
+      "name": "Rabbit Foot",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Rabbit Foot | Champion Upgrade for Druid\nEffect: Druid gains 1 Speed permanently."
+    },
+    {
+      "code": 153,
+      "id": "REALM_MAP",
+      "name": "Realm Map",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Realm Map | Pair Synergy Upgrade (Architect + Tyrant)\nEffect: Protect Architect when 2+ Minions are killed at once, or grant 1 Haste instead if she already has Protect."
+    },
+    {
+      "code": 154,
+      "id": "RECALL",
+      "name": "Recall",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Recall | Champion Upgrade for Oracle\nEffect: Gain a copy of the first Level 1 Scroll used each battle, then Fatigue Oracle."
+    },
+    {
+      "code": 155,
+      "id": "RECYCLE",
+      "name": "Recycle",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Recycle | Pair Synergy Upgrade (Bombard + Butcher)\nEffect: Spawn a Bomb in place of Minions killed by an Execute."
+    },
+    {
+      "code": 156,
+      "id": "REFORESTATION",
+      "name": "Reforestation",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Reforestation | Pair Synergy Upgrade (Druid + Bombard)\nEffect: All of Druid's Moves have Bulldoze. For each Obstacle destroyed, deal 1 damage to all Astrals and spawn an Obstacle on a random edge tile."
+    },
+    {
+      "code": 157,
+      "id": "RELENTLESS",
+      "name": "Relentless",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Relentless | Pair Synergy Upgrade (Gladiator + Acolyte)\nEffect: Gladiator loses 3 Health permanently. She gains Rebirth at turn start if she is not the only Champion alive."
+    },
+    {
+      "code": 158,
+      "id": "REVERB",
+      "name": "Reverb",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Reverb | Champion Upgrade for Bombard | Min Level: 5\nEffect: Bombard deals 3 damage to his adjacent enemies after being damaged by an Astral."
+    },
+    {
+      "code": 159,
+      "id": "REVISION",
+      "name": "Revision",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Revision | Champion Upgrade for Architect\nEffect: Use the lowest level Scroll that can be used at the start of turn 1. Replace it with a higher level Scroll."
+    },
+    {
+      "code": 160,
+      "id": "ROOT_OF_THE_FIRST",
+      "name": "Root of the First",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Root of the First | Champion Upgrade for Druid | Min Level: 5\nEffect: Starting turn 3, the first Champion to Move each turn can Move again."
+    },
+    {
+      "code": 161,
+      "id": "RUBY_VINTAGE",
+      "name": "Ruby Vintage",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Ruby Vintage | Pair Synergy Upgrade (Templar + Hunter)\nEffect: Merge Intimidate Scroll and Sneak Scroll into Inner Fire Scroll. Gain Inner Fire Scroll when a Champion travels 5+ tiles with any Move. (Teleports excluded.)\nPool/Skill Modifiers: Adds to scroll pool: Inner Fire; Removes from scroll pool: Intimidate, Sneak"
+    },
+    {
+      "code": 162,
+      "id": "RUNE_OF_RESONANCE",
+      "name": "Rune of Resonance",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Rune of Resonance | Pair Synergy Upgrade (Bastion + Sorcerer)\nEffect: Bastion deals 2 damage to his adjacent enemies when an Astral is damaged by a Scroll."
+    },
+    {
+      "code": 163,
+      "id": "RUNIC_HAMMER",
+      "name": "Runic Hammer",
+      "kind": "pair",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Runic Hammer | Pair Synergy Upgrade (Bastion + Architect)\nEffect: Bastion deals 2 damage to his adjacent enemies when a Scroll is gained during battle."
+    },
+    {
+      "code": 164,
+      "id": "SABOTAGE",
+      "name": "Sabotage",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Sabotage | Pair Synergy Upgrade (Bombard + Oracle)\nEffect: Execute a random Minion spawned at the start of each turn."
+    },
+    {
+      "code": 165,
+      "id": "SADISM",
+      "name": "Sadism",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Sadism | Pair Synergy Upgrade (Templar + Butcher)\nEffect: Templar gains 1 Speed for each enemy killed with an Execute."
+    },
+    {
+      "code": 166,
+      "id": "SAINTHOOD",
+      "name": "Sainthood",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Sainthood | Pair Synergy Upgrade (Templar + Acolyte)\nEffect: Templar gains Rebirth and sets her own Health to 2 when the first Astral dies."
+    },
+    {
+      "code": 167,
+      "id": "SALTED_EARTH",
+      "name": "Salted Earth",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Salted Earth | Pair Synergy Upgrade (Tyrant + Druid)\nEffect: Merge Purify Scroll and Quell Scroll into Raze Scroll, which combines their effects.\nPool/Skill Modifiers: Adds and immediately grants: Raze; Removes from scroll pool: Quell, Purify"
+    },
+    {
+      "code": 168,
+      "id": "SANDSTORM",
+      "name": "Sandstorm",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Sandstorm | Pair Synergy Upgrade (Sorcerer + Bombard)\nEffect: Deal 1 damage to a random Astral and Minion when an Obstacle is destroyed."
+    },
+    {
+      "code": 169,
+      "id": "SCARECROW",
+      "name": "Scarecrow",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Scarecrow | Pair Synergy Upgrade (Butcher + Druid)\nEffect: Butcher starts battle with Rebirth."
+    },
+    {
+      "code": 170,
+      "id": "SCAVENGE",
+      "name": "Scavenge",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Scavenge | Champion Upgrade for Hunter\nEffect: Gain Trap Scroll when an Astral dies with 3+ Overkill."
+    },
+    {
+      "code": 171,
+      "id": "SCHISM",
+      "name": "Schism",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Schism | Pair Synergy Upgrade (Sorcerer + Templar)\nEffect: Replace Double Shock Scroll with Chaos Bolt Scroll. Gain and immediately use Chaos Bolt Scroll when a Champion displaces 3+ units.\nPool/Skill Modifiers: Adds to scroll pool: Chaos Bolt; Removes from scroll pool: Double Shock"
+    },
+    {
+      "code": 172,
+      "id": "SCRAPPY",
+      "name": "Scrappy",
+      "kind": "solo",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Scrappy | Champion Upgrade for Gladiator\nEffect: Gain a Level 1 Scroll when Gladiator kills an Astral, or a Level 3 Scroll if she has ≤ 4 Health."
+    },
+    {
+      "code": 173,
+      "id": "SCRIMSHAW",
+      "name": "Scrimshaw",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Scrimshaw | Champion Upgrade for Hunter | Min Level: 5\nEffect: Mark increases Scroll damage in addition to damage from Moves."
+    },
+    {
+      "code": 174,
+      "id": "SELF_DESTRUCT",
+      "name": "Self-Destruct",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Self-Destruct | Pair Synergy Upgrade (Bombard + Acolyte)\nEffect: Bombard deals 12 damage to the Astral that kills him."
+    },
+    {
+      "code": 175,
+      "id": "SERVITUDE",
+      "name": "Servitude",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 3,
+      "text": "Upgrade: Servitude | Pair Synergy Upgrade (Acolyte + Tyrant) | Max Level: 3\nEffect: Gain 10 EXP at turn end if Acolyte has the least Health among Champions. If Level 5 or above, gain Penance Scroll instead."
+    },
+    {
+      "code": 176,
+      "id": "SHADOWCLOAK",
+      "name": "Shadowcloak",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Shadowcloak | Champion Upgrade for Tyrant\nEffect: Gain Repulse Scroll when Tyrant is adjacent to an Astral at turn end."
+    },
+    {
+      "code": 177,
+      "id": "SHATTER",
+      "name": "Shatter",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Shatter | Champion Upgrade for Hunter\nEffect: Deal Astral Overkill as damage to the highest Health Astrals."
+    },
+    {
+      "code": 178,
+      "id": "SHIBBOLETH",
+      "name": "Shibboleth",
+      "kind": "leader",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Shibboleth | Leader Passive for Acolyte\nEffect: Champions start battle with Rebirth. All Champions lose Rebirth after a Champion revives."
+    },
+    {
+      "code": 179,
+      "id": "SHIELDMASTER",
+      "name": "Shieldmaster",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Shieldmaster | Champion Upgrade for Bastion | Min Level: 5\nEffect: Upgrade Force of Will to deal +2 damage while any Champion has Protect.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 180,
+      "id": "SHIELD_TOSS",
+      "name": "Shield Toss",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Shield Toss | Champion Upgrade for Bastion | Min Level: 5\nEffect: Protect Champions who break Protect on other Champions. Bastion starts battle with Protect."
+    },
+    {
+      "code": 181,
+      "id": "SHOCKWAVE",
+      "name": "Shockwave",
+      "kind": "pair",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Shockwave | Pair Synergy Upgrade (Gladiator + Sorcerer)\nEffect: Gain Earthquake Scroll when Gladiator kills an Astral."
+    },
+    {
+      "code": 182,
+      "id": "SHORT_FUSE",
+      "name": "Short Fuse",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Short Fuse | Champion Upgrade for Bombard | Min Level: 5\nEffect: Bombs deal +1 damage. Execute Bombs that spawn adjacent to an Astral."
+    },
+    {
+      "code": 183,
+      "id": "SIEGE_WAGON",
+      "name": "Siege Wagon",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "ARCHITECT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Siege Wagon | Pair Synergy Upgrade (Tyrant + Architect)\nEffect: Tyrant deals 3 damage to a random Astral with less Health than him at turn end."
+    },
+    {
+      "code": 184,
+      "id": "SILVER_COMPASS",
+      "name": "Silver Compass",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Silver Compass | Champion Upgrade for Architect\nEffect: When another Champion is first to Move in a turn, Architect swaps tiles with them and gains 1 Haste."
+    },
+    {
+      "code": 185,
+      "id": "SILVER_TONGUE",
+      "name": "Silver Tongue",
+      "kind": "pair",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Silver Tongue | Pair Synergy Upgrade (Acolyte + Bastion)\nEffect: Protect Champions damaged by another Champion."
+    },
+    {
+      "code": 186,
+      "id": "SINGING_BOWL",
+      "name": "Singing Bowl",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Singing Bowl | Champion Upgrade for Oracle\nEffect: Deal 1 piercing damage to the lowest Health Astrals after a Zodiac Move is used. Double damage if only 1 Astral lives."
+    },
+    {
+      "code": 187,
+      "id": "SKEPTICISM",
+      "name": "Skepticism",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "TEMPLAR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Skepticism | Pair Synergy Upgrade (Architect + Templar)\nEffect: Architect gains 1 Revenge when a Scroll is gained in battle."
+    },
+    {
+      "code": 188,
+      "id": "SNARE",
+      "name": "Snare",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Snare | Pair Synergy Upgrade (Hunter + Druid)\nEffect: Inflict 2 Mark on the highest Health Astrals when a Move or Scroll deals no damage and inflicts no Mark."
+    },
+    {
+      "code": 189,
+      "id": "SNIPER",
+      "name": "Sniper",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 3,
+      "level_max": 0,
+      "text": "Upgrade: Sniper | Champion Upgrade for Hunter | Min Level: 3\nEffect: Replace Aim Scroll with Hunt Scroll, which can only be acquired through this Upgrade. Gain Hunt Scroll at battle start and whenever an Astral dies.\nPool/Skill Modifiers: Removes from scroll pool: Aim"
+    },
+    {
+      "code": 190,
+      "id": "SOUL_ORB",
+      "name": "Soul Orb",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Soul Orb | Champion Upgrade for Tyrant\nEffect: Gain Miasma Scroll when 2+ Astrals are killed at once."
+    },
+    {
+      "code": 191,
+      "id": "SPARROW_SONG",
+      "name": "Sparrow Song",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Sparrow Song | Champion Upgrade for Druid\nEffect: Druid restores 1 Health to all Champions for each Champion she displaces."
+    },
+    {
+      "code": 192,
+      "id": "SPEAKER_OF_THE_FLAME",
+      "name": "Speaker of the Flame",
+      "kind": "solo",
+      "owner": "ACOLYTE_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Speaker of the Flame | Champion Upgrade for Acolyte | Min Level: 5\nEffect: Upgrade Pain Split to also target Acolyte.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 193,
+      "id": "SPELLBLADE",
+      "name": "Spellblade",
+      "kind": "pair",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Spellblade | Pair Synergy Upgrade (Templar + Sorcerer)\nEffect: All Champions gain 3 Revenge when a Scroll kills an Astral."
+    },
+    {
+      "code": 194,
+      "id": "SPHERECRAFT",
+      "name": "Spherecraft",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "ORACLE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Spherecraft | Pair Synergy Upgrade (Architect + Oracle)\nEffect: Architect gains 1 Speed for each Astral killed by a Zodiac Move."
+    },
+    {
+      "code": 195,
+      "id": "SPRING_FORTH",
+      "name": "Spring Forth",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Spring Forth | Champion Upgrade for Druid | Min Level: 5\nEffect: Druid can Move again when 5+ total Health is restored to Champions at once. (Excludes over-healing.)"
+    },
+    {
+      "code": 196,
+      "id": "STATIC_DISCHARGE",
+      "name": "Static Discharge",
+      "kind": "pair",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": "BASTION_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Static Discharge | Pair Synergy Upgrade (Sorcerer + Bastion)\nEffect: Deal 1 damage to a random Astral and Minion when a Champion loses Protect."
+    },
+    {
+      "code": 197,
+      "id": "STATIC_SHIELD",
+      "name": "Static Shield",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Static Shield | Champion Upgrade for Bastion\nEffect: When a Champion gains Protect, deal 2 damage to their adjacent Astrals."
+    },
+    {
+      "code": 198,
+      "id": "STORM_CALL",
+      "name": "Storm Call",
+      "kind": "solo",
+      "owner": "SORCERER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Storm Call | Champion Upgrade for Sorcerer\nEffect: Upgrade Lightning Bolt Scroll and Lightning Blast Scroll to check for adjacent Champions, instead of adjacent units.\nPool/Skill Modifiers: Adds and immediately grants: Lightning Bolt+, Lightning Blast+; Removes from scroll pool: Lightning Bolt, Lightning Blast"
+    },
+    {
+      "code": 199,
+      "id": "STYGIAN_SHACKLE",
+      "name": "Stygian Shackle",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Stygian Shackle | Champion Upgrade for Butcher\nEffect: Butcher loses 1 Speed permanently. The big hit of Carve Up deals +3 damage."
+    },
+    {
+      "code": 200,
+      "id": "SUPERSTITION",
+      "name": "Superstition",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "ACOLYTE_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Superstition | Pair Synergy Upgrade (Hunter + Acolyte)\nEffect: Inflict 1 Mark on all Astrals when The Host spawns."
+    },
+    {
+      "code": 201,
+      "id": "TAX",
+      "name": "Tax",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Tax | Pair Synergy Upgrade (Tyrant + Sorcerer)\nEffect: Tyrant steals 1 Health from Astrals damaged by a Scroll."
+    },
+    {
+      "code": 202,
+      "id": "THAW",
+      "name": "Thaw",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Thaw | Champion Upgrade for Oracle\nEffect: When Champions lose Fatigue, they gain 1 Speed. Fatigue a random Champion at battle start."
+    },
+    {
+      "code": 203,
+      "id": "THROWING_DAGGERS",
+      "name": "Throwing Daggers",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Throwing Daggers | Champion Upgrade for Hunter\nEffect: When an Astral takes 5+ damage from any source, deal 1 damage to it. (Excludes overkill damage.)"
+    },
+    {
+      "code": 204,
+      "id": "TIMELESS_TOTEM",
+      "name": "Timeless Totem",
+      "kind": "solo",
+      "owner": "ORACLE_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Timeless Totem | Champion Upgrade for Oracle | Min Level: 5\nEffect: Spawn an extra wave of Minions at the start of turn 3 and gain Crystallize Scroll."
+    },
+    {
+      "code": 205,
+      "id": "TINKER_TOOLS",
+      "name": "Tinker Tools",
+      "kind": "solo",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Tinker Tools | Champion Upgrade for Bombard\nEffect: Gain Detonate Scroll the first time an Obstacle is destroyed each turn."
+    },
+    {
+      "code": 206,
+      "id": "TITANIC_STRENGTH",
+      "name": "Titanic Strength",
+      "kind": "solo",
+      "owner": "BASTION_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Titanic Strength | Champion Upgrade for Bastion\nEffect: Bastion gains 4 Health permanently."
+    },
+    {
+      "code": 207,
+      "id": "TOAD_SKIN",
+      "name": "Toad Skin",
+      "kind": "pair",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Toad Skin | Pair Synergy Upgrade (Druid + Hunter)\nEffect: Druid inflicts 1 Mark on Astrals she displaces."
+    },
+    {
+      "code": 208,
+      "id": "TOTAL_WAR",
+      "name": "Total War",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Total War | Champion Upgrade for Tyrant\nEffect: +1 Health stolen when Champions steal Health."
+    },
+    {
+      "code": 209,
+      "id": "TOXIC",
+      "name": "Toxic",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Toxic | Champion Upgrade for Butcher\nEffect: Execute enemies with ≤ 2 Health displaced by Butcher."
+    },
+    {
+      "code": 210,
+      "id": "TRACER",
+      "name": "Tracer",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Tracer | Pair Synergy Upgrade (Bombard + Hunter)\nEffect: Inflict 1 Mark on Astrals damaged by Bombs."
+    },
+    {
+      "code": 211,
+      "id": "TRAVELERS_LOG",
+      "name": "Traveler's Log",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Traveler's Log | Pair Synergy Upgrade (Architect + Bombard)\nEffect: When the first Astral dies, fill empty Scroll slots with Level 1 Scrolls aligned to Champions not on the team."
+    },
+    {
+      "code": 212,
+      "id": "UNLEASH",
+      "name": "Unleash",
+      "kind": "solo",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Unleash | Champion Upgrade for Butcher\nEffect: Butcher gains 2 Haste when she is the final Champion left to Move."
+    },
+    {
+      "code": 213,
+      "id": "USURPER",
+      "name": "Usurper",
+      "kind": "solo",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Usurper | Champion Upgrade for Tyrant | Min Level: 5\nEffect: Upgrade Dark Grip to deal Piercing Damage and +2 damage to targets with more Health than him.\nPool/Skill Modifiers: Replaces champion's primary move."
+    },
+    {
+      "code": 214,
+      "id": "VAMPIRISM",
+      "name": "Vampirism",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "TYRANT_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Vampirism | Pair Synergy Upgrade (Butcher + Tyrant)\nEffect: When a Champion kills an Astral, heal them equal to the Overkill amount."
+    },
+    {
+      "code": 215,
+      "id": "VENGEANCE",
+      "name": "Vengeance",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Vengeance | Champion Upgrade for Templar\nEffect: Champions gain 3 Revenge after taking 3+ damage from any source."
+    },
+    {
+      "code": 216,
+      "id": "VIPER_BITE",
+      "name": "Viper Bite",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Viper Bite | Champion Upgrade for Druid\nEffect: Deal 1 damage to the highest Health Astrals when a Champion restores Health. (Excludes over-healing.)"
+    },
+    {
+      "code": 217,
+      "id": "VOLATILE",
+      "name": "Volatile",
+      "kind": "pair",
+      "owner": "BUTCHER_JOB",
+      "pair_champion_job": "BOMBARD_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Volatile | Pair Synergy Upgrade (Butcher + Bombard)\nEffect: Gain and immediately use Shadow Wave Scroll if a Bomb is alive at turn start."
+    },
+    {
+      "code": 218,
+      "id": "VOLCANICS",
+      "name": "Volcanics",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "DRUID_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Volcanics | Pair Synergy Upgrade (Bombard + Druid)\nEffect: Destroy all Obstacles adjacent to a Champion at turn end. Gain Salvo Scroll when this destroys 2+ Obstacles."
+    },
+    {
+      "code": 219,
+      "id": "VOLLEY",
+      "name": "Volley",
+      "kind": "pair",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Volley | Pair Synergy Upgrade (Hunter + Sorcerer)\nEffect: Deal 2 damage to Astrals not adjacent to a Champion at turn end. Repeat if only 1 Astral lives."
+    },
+    {
+      "code": 220,
+      "id": "WARCRY",
+      "name": "War Cry",
+      "kind": "leader",
+      "owner": "GLADIATOR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: War Cry | Leader Passive for Gladiator\nEffect: Grant 1 Speed to all Champions when the first Astral dies."
+    },
+    {
+      "code": 221,
+      "id": "WARHORN",
+      "name": "Warhorn",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "BUTCHER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Warhorn | Pair Synergy Upgrade (Tyrant + Butcher)\nEffect: If the very first action in battle is a Scroll, deal 1 damage to all Champions. Gain a copy of the Scroll used."
+    },
+    {
+      "code": 222,
+      "id": "WARLORD_BANNER",
+      "name": "Warlord Banner",
+      "kind": "pair",
+      "owner": "TYRANT_JOB",
+      "pair_champion_job": "HUNTER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Warlord Banner | Pair Synergy Upgrade (Tyrant + Hunter)\nEffect: Gain Quell Scroll when an Astral dies with 3+ Overkill. If Quell Scroll can be used, do so immediately."
+    },
+    {
+      "code": 223,
+      "id": "WEATHERVANE",
+      "name": "Weathervane",
+      "kind": "pair",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": "SORCERER_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Weathervane | Pair Synergy Upgrade (Architect + Sorcerer)\nEffect: Once per turn, gain a Level 1 Scroll when the last Scroll in inventory is used."
+    },
+    {
+      "code": 224,
+      "id": "WINDUP_GEARBOX",
+      "name": "Windup Gearbox",
+      "kind": "solo",
+      "owner": "ARCHITECT_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Windup Gearbox | Champion Upgrade for Architect | Min Level: 5\nEffect: Deal 1 damage to all Astrals when a Scroll is gained during battle. +1 damage for each elapsed turn."
+    },
+    {
+      "code": 225,
+      "id": "WINDWOLF",
+      "name": "Windwolf",
+      "kind": "solo",
+      "owner": "HUNTER_JOB",
+      "pair_champion_job": null,
+      "level_min": 5,
+      "level_max": 0,
+      "text": "Upgrade: Windwolf | Champion Upgrade for Hunter | Min Level: 5\nEffect: Hunter gains Haste equal to Astral Overkill."
+    },
+    {
+      "code": 226,
+      "id": "WITHER",
+      "name": "Wither",
+      "kind": "solo",
+      "owner": "DRUID_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Wither | Champion Upgrade for Druid\nEffect: Druid deals 2 damage to enemies she displaces."
+    },
+    {
+      "code": 227,
+      "id": "WRECKING_BALL",
+      "name": "Wrecking Ball",
+      "kind": "pair",
+      "owner": "BOMBARD_JOB",
+      "pair_champion_job": "GLADIATOR_JOB",
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Wrecking Ball | Pair Synergy Upgrade (Bombard + Gladiator)\nEffect: Bombard loses 1 Speed after traveling 5+ tiles with a Move. He can then Move again."
+    },
+    {
+      "code": 228,
+      "id": "ZEAL",
+      "name": "Zeal",
+      "kind": "solo",
+      "owner": "TEMPLAR_JOB",
+      "pair_champion_job": null,
+      "level_min": 0,
+      "level_max": 0,
+      "text": "Upgrade: Zeal | Champion Upgrade for Templar\nEffect: Deal 1 non-lethal damage to the final Champion left to Move each turn, granting 2 Haste."
+    }
+  ]
+}

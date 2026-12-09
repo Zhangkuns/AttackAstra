@@ -21,6 +21,8 @@ pub const LEGEND_CAST_SUMMON: u16 = LEGEND_CAST_SCROLL + SCROLL_SLOTS as u16;
 pub(super) const SUMMON_SLOTS_PER_CHAMPION: usize = 4;
 pub(super) const SUMMON_SLOTS: usize = 3 * SUMMON_SLOTS_PER_CHAMPION;
 pub const LEGEND_FULL_ACTIONS: usize = LEGEND_CAST_SUMMON as usize + SUMMON_SLOTS * TILE_COUNT;
+pub const LEGEND_PREVIEW_DIM: usize = 10;
+const PREVIEW_RNG_SEED: u64 = 0x5052_4556_4945_5731;
 const ENCOUNTER_COUNT: usize = 12;
 
 /// Search profile and tactical-fallback threshold shared by the live-batch
@@ -567,6 +569,220 @@ impl LegendCampaign {
             }
         }
     }
+
+    /// Compute 1-step deterministic public-information action previews for all legal
+    /// battle actions into `out` (`[LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM]`).
+    /// Never reads or mutates `self`'s real campaign/battle/party RNG states.
+    pub fn write_battle_previews(&self, out: &mut [i16]) {
+        debug_assert_eq!(out.len(), LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM);
+        out.fill(0);
+        if self.phase != LegendPhase::Battle {
+            return;
+        }
+        let b = self.battle();
+        let before_units = b.units();
+        let before_len = before_units.len();
+        let board = b.board();
+
+        let mut before_hero_hp: i32 = 0;
+        let mut before_hero_prot: i16 = 0;
+        let mut unspent_heroes: i16 = 0;
+        for u in &before_units[..3] {
+            let hp = u.health();
+            before_hero_hp += i32::from(hp);
+            if hp != 0 {
+                if u.has_protect() || u.has_rebirth() {
+                    before_hero_prot += 1;
+                }
+                if !u.used() {
+                    unspent_heroes += 1;
+                }
+            }
+        }
+
+        for action in self.legal_actions() {
+            let row_off = usize::from(action) * LEGEND_PREVIEW_DIM;
+            let dst = &mut out[row_off..row_off + LEGEND_PREVIEW_DIM];
+            if action == 0 {
+                dst[9] = unspent_heroes;
+                continue;
+            }
+
+            let mut sim_b = b.clone();
+            sim_b.resample_tactical_rng(PREVIEW_RNG_SEED);
+            let mut sim_p: Option<LegendParty> = None;
+
+            let (actor, resource_cost_x2): (Option<usize>, i16) = if action >= LEGEND_CAST_SUMMON {
+                let Some(party) = &self.party else { continue };
+                let mut p = party.clone();
+                p.resample_rng(PREVIEW_RNG_SEED ^ 0x9e37_79b9_7f4a_7c15);
+                if p.cast_battle_summon(&mut sim_b, action).is_err() {
+                    continue;
+                }
+                sim_p = Some(p);
+                let off = usize::from(action - LEGEND_CAST_SUMMON);
+                (Some(off / (SUMMON_SLOTS_PER_CHAMPION * TILE_COUNT)), 1)
+            } else if let Some(slot) = action.checked_sub(LEGEND_CAST_SCROLL) {
+                let Some(party) = &self.party else { continue };
+                let mut p = party.clone();
+                p.resample_rng(PREVIEW_RNG_SEED ^ 0x9e37_79b9_7f4a_7c15);
+                let slot = usize::from(slot);
+                if !p
+                    .scroll_ids()
+                    .get(slot)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|idx| sim_b.can_cast_scroll_idx(idx))
+                {
+                    continue;
+                }
+                p.cast_battle_scroll(&mut sim_b, slot);
+                sim_p = Some(p);
+                (None, 2)
+            } else {
+                if sim_b.step(action).is_err() {
+                    continue;
+                }
+                let a = usize::from(action - 1) / TILE_COUNT;
+                (Some(a), 0)
+            };
+
+            if !sim_b.scroll_cast_requests.is_empty()
+                || !sim_b.upgrade_scroll_levels.is_empty()
+                || !sim_b.upgrade_scrolls.is_empty()
+            {
+                if sim_p.is_none()
+                    && let Some(party) = &self.party
+                {
+                    let mut p = party.clone();
+                    p.resample_rng(PREVIEW_RNG_SEED ^ 0x9e37_79b9_7f4a_7c15);
+                    sim_p = Some(p);
+                }
+                drain_preview_upgrade_scrolls(&mut sim_b, sim_p.as_mut());
+            }
+
+            let after_units = sim_b.units();
+            let mut astral_damage: i32 = 0;
+            let mut astral_kills: i16 = 0;
+            let mut minion_damage: i32 = 0;
+            let mut minion_kills: i16 = 0;
+            for (before_u, after_u) in before_units[3..before_len]
+                .iter()
+                .zip(&after_units[3..before_len])
+            {
+                let bhp = before_u.health();
+                if bhp == 0 {
+                    continue;
+                }
+                let ahp = after_u.health();
+                let lost = i32::from(bhp.saturating_sub(ahp));
+                let killed = i16::from(ahp == 0);
+                if before_u.job.is_astral() {
+                    astral_damage += lost;
+                    astral_kills += killed;
+                } else if before_u.job.is_minion() {
+                    minion_damage += lost;
+                    minion_kills += killed;
+                }
+            }
+
+            let mut after_hero_hp: i32 = 0;
+            let mut after_hero_prot: i16 = 0;
+            for u in &after_units[..3] {
+                let hp = u.health();
+                after_hero_hp += i32::from(hp);
+                if hp != 0 && (u.has_protect() || u.has_rebirth()) {
+                    after_hero_prot += 1;
+                }
+            }
+
+            let dist_to_astral: i16 = if let Some(a) = actor
+                && after_units[a].health() != 0
+            {
+                let hero_tile = usize::from(after_units[a].tile());
+                let mut min_d = u8::MAX;
+                for u in &after_units[3..] {
+                    if u.health() != 0 && u.job.is_astral() {
+                        let d = board.distance[hero_tile][usize::from(u.tile())];
+                        if d < min_d {
+                            min_d = d;
+                        }
+                    }
+                }
+                if min_d == u8::MAX { 0 } else { i16::from(min_d) }
+            } else {
+                0
+            };
+
+            dst[0] = astral_damage.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+            dst[1] = astral_kills;
+            dst[2] = minion_damage.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+            dst[3] = minion_kills;
+            dst[4] = (after_hero_hp - before_hero_hp).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+            dst[5] = after_hero_prot - before_hero_prot;
+            dst[6] = dist_to_astral;
+            dst[7] = i16::from(sim_b.outcome() == Outcome::Victory);
+            dst[8] = resource_cost_x2;
+            dst[9] = 0;
+        }
+    }
+}
+
+#[cold]
+fn drain_preview_upgrade_scrolls(b: &mut LegendBattle, mut party: Option<&mut LegendParty>) {
+    for _ in 0..8 {
+        let (casts, reqs, queued) = (
+            b.take_scroll_cast_requests(),
+            b.take_random_scroll_requests(),
+            b.take_upgrade_scrolls(),
+        );
+        if casts.is_empty() && reqs.is_empty() && queued.is_empty() {
+            return;
+        }
+        let (mut gained, mut cast_gained) = (Vec::new(), Vec::new());
+        if let Some(p) = party.as_deref_mut() {
+            for slot in casts {
+                let Some(id) = p.take_scroll_slot(slot) else {
+                    continue;
+                };
+                let lv = match super::camp::scroll_power_static(id).max(1) {
+                    1 => 3,
+                    3 => 5,
+                    o => o,
+                };
+                b.cast_scroll(id);
+                if let Some(rep) = p.draw_scroll_for_upgrade(usize::from(lv))
+                    && p.add_battle_scroll(rep)
+                {
+                    cast_gained.push(rep);
+                }
+            }
+            for lv in reqs {
+                if !p.scrolls().contains(&None) {
+                    break;
+                }
+                if let Some(id) = p.draw_scroll_for_upgrade(usize::from(lv))
+                    && p.add_battle_scroll(id)
+                {
+                    gained.push(id);
+                }
+            }
+            for id in queued {
+                if p.add_battle_scroll(id) {
+                    gained.push(id);
+                }
+            }
+        }
+        if gained.is_empty() && cast_gained.is_empty() {
+            return;
+        }
+        for id in gained.into_iter().chain(cast_gained) {
+            b.on_scroll_gained(id);
+        }
+        if let Some(p) = party.as_deref() {
+            b.sync_scroll_inventory(p);
+        }
+    }
 }
 
 struct LegendActionIter {
@@ -1014,6 +1230,42 @@ impl LegendBatch {
         }
         Ok(())
     }
+    pub(crate) fn battle_previews_into(&self, active: Option<&[u8]>, out: &mut [i16]) -> bool {
+        let row_len = LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM;
+        if out.len() != self.envs.len() * row_len {
+            return false;
+        }
+        if let Some(mask) = active
+            && mask.len() != self.envs.len()
+        {
+            return false;
+        }
+        let run = |(idx, (e, row)): (usize, (&LegendCampaign, &mut [i16]))| {
+            if active.is_some_and(|m| m[idx] == 0) {
+                row.fill(0);
+            } else {
+                e.write_battle_previews(row);
+            }
+        };
+        if let Some(pool) = &self.pool {
+            pool.install(|| {
+                self.envs
+                    .par_iter()
+                    .zip(out.par_chunks_exact_mut(row_len))
+                    .enumerate()
+                    .with_min_len(1)
+                    .for_each(run);
+            });
+        } else {
+            self.envs
+                .iter()
+                .zip(out.chunks_exact_mut(row_len))
+                .enumerate()
+                .for_each(run);
+        }
+        true
+    }
+
     pub(crate) fn observe_into(&self, obs: &mut [i16], mask: &mut [u8], ow: usize, ac: usize) {
         let run = |((e, r), l): ((&LegendCampaign, &mut [i16]), &mut [u8])| {
             e.write_obs_and_mask(r, l, ow)
@@ -1159,5 +1411,161 @@ mod offline_batch_tests {
         campaign.write_full_observation(&mut expected_obs);
         assert_eq!(obs, expected_obs);
         assert_eq!(obs[0], i16::from(LegendPhase::Draft as u8));
+    }
+
+    #[test]
+    fn battle_previews_never_mutate_state_or_rng() {
+        let seed = 4242;
+        let mut c_plain = direct(seed);
+        let mut c_preview = direct(seed);
+        let mut buf = vec![0i16; LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM];
+
+        // Draft phase: previews are all zeros and do not alter state.
+        c_preview.write_battle_previews(&mut buf);
+        assert!(buf.iter().all(|&v| v == 0));
+
+        // Pick leader -> enter battle.
+        let leader_action = c_plain.legal_actions().next().unwrap();
+        c_plain.step(leader_action).unwrap();
+        c_preview.step(leader_action).unwrap();
+        assert_eq!(c_plain.phase(), LegendPhase::Battle);
+
+        // Step 20 actions, calling battle_previews repeatedly on c_preview before each step.
+        for step in 0..20 {
+            if c_plain.phase() != LegendPhase::Battle {
+                break;
+            }
+            c_preview.write_battle_previews(&mut buf);
+            let mut buf2 = vec![0i16; LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM];
+            c_preview.write_battle_previews(&mut buf2);
+            assert_eq!(buf, buf2, "previews must be deterministic across repeated calls");
+
+            let legal: Vec<u16> = c_plain.legal_actions().collect();
+            let action = legal[step % legal.len()];
+            c_plain.step(action).unwrap();
+            c_preview.step(action).unwrap();
+
+            let mut obs_plain = [0i16; LEGEND_FULL_OBS];
+            let mut obs_preview = [0i16; LEGEND_FULL_OBS];
+            c_plain.write_full_observation(&mut obs_plain);
+            c_preview.write_full_observation(&mut obs_preview);
+            assert_eq!(obs_plain, obs_preview, "trajectory diverged at step {step}");
+            assert_eq!(c_plain.phase(), c_preview.phase());
+        }
+    }
+
+    #[test]
+    fn battle_previews_exact_unspent_lethal_and_costs() {
+        // Test unspent_heroes, resource_cost_x2 (scroll=2, summon=1, basic=0), and lethal battle_won.
+        let mut found_scroll = false;
+        let mut found_summon = false;
+        let mut found_lethal = false;
+        let mut buf = vec![0i16; LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM];
+
+        for seed in 100u64..140u64 {
+            let mut c = direct(seed);
+            let leader = c.legal_actions().next().unwrap();
+            c.step(leader).unwrap();
+            assert_eq!(c.phase(), LegendPhase::Battle);
+
+            c.write_battle_previews(&mut buf);
+            // At start of turn 1, all 3 heroes are alive and unused.
+            assert_eq!(buf[9], 3, "action 0 unspent_heroes must be 3 at battle start");
+
+            for a in c.legal_actions() {
+                let row = &buf[usize::from(a) * LEGEND_PREVIEW_DIM
+                    ..(usize::from(a) + 1) * LEGEND_PREVIEW_DIM];
+                if a == 0 {
+                    assert_eq!(row[8], 0);
+                    assert_eq!(row[9], 3);
+                } else if a < ACTION_COUNT as u16 {
+                    assert_eq!(row[8], 0);
+                    assert_eq!(row[9], 0);
+                } else if (LEGEND_CAST_SCROLL..LEGEND_CAST_SUMMON).contains(&a) {
+                    assert_eq!(row[8], 2);
+                    assert_eq!(row[9], 0);
+                    found_scroll = true;
+                } else if a >= LEGEND_CAST_SUMMON {
+                    assert_eq!(row[8], 1);
+                    assert_eq!(row[9], 0);
+                    found_summon = true;
+                }
+            }
+
+            // Force a 1-HP single surviving Astral to verify lethal preview (battle_won == 1, astral_kills >= 1).
+            if !found_lethal {
+                let mut c_lethal = c.clone();
+                {
+                    let (_, b) = c_lethal.opening_fixture_parts();
+                    let mut kept_one = false;
+                    for u in b.units_mut().iter_mut().skip(3) {
+                        if u.health() != 0 && u.job.is_astral() {
+                            if !kept_one {
+                                u.health = 1;
+                                u.protect = false;
+                                u.rebirth = false;
+                                kept_one = true;
+                            } else {
+                                u.health = 0;
+                            }
+                        }
+                    }
+                }
+                c_lethal.write_battle_previews(&mut buf);
+                for a in c_lethal.legal_actions() {
+                    if a == 0 {
+                        continue;
+                    }
+                    let row = &buf[usize::from(a) * LEGEND_PREVIEW_DIM
+                        ..(usize::from(a) + 1) * LEGEND_PREVIEW_DIM];
+                    if row[7] == 1 {
+                        assert!(row[1] >= 1, "battle_won action must record astral_kills >= 1");
+                        assert!(row[0] >= 1, "battle_won action must record astral_damage >= 1");
+                        assert_eq!(row[6], 0, "dist_to_astral must be 0 when all Astrals dead");
+                        found_lethal = true;
+                        break;
+                    }
+                }
+            }
+
+            if found_scroll && found_summon && found_lethal {
+                break;
+            }
+        }
+        assert!(found_scroll, "expected to encounter a legal scroll action");
+        assert!(found_summon, "expected to encounter a legal summon action");
+        assert!(found_lethal, "expected to encounter a lethal winning action");
+    }
+
+    #[test]
+    fn batch_battle_previews_matches_single_campaign_and_mask() {
+        let seeds = [501u64, 502, 503, 504];
+        let mut batch = LegendBatch::full_unlock_random(&seeds, 2).unwrap();
+        // Advance slots 0 and 2 into Battle; keep slots 1 and 3 in Draft.
+        let mut step_out = vec![None; 4];
+        let a0 = batch.environments()[0].legal_actions().next().unwrap();
+        let a2 = batch.environments()[2].legal_actions().next().unwrap();
+        batch
+            .step(&[Some(a0), None, Some(a2), None], &mut step_out)
+            .unwrap();
+
+        let row_len = LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM;
+        let mut all_out = vec![-1i16; 4 * row_len];
+        assert!(batch.battle_previews_into(None, &mut all_out));
+
+        for (i, env) in batch.environments().iter().enumerate() {
+            let mut expected = vec![0i16; row_len];
+            env.write_battle_previews(&mut expected);
+            assert_eq!(&all_out[i * row_len..(i + 1) * row_len], &expected[..]);
+        }
+        // Draft slots 1 and 3 are all zeros.
+        assert!(all_out[row_len..2 * row_len].iter().all(|&v| v == 0));
+        assert!(all_out[3 * row_len..4 * row_len].iter().all(|&v| v == 0));
+
+        // Active mask skips slot 2 and zeroes it.
+        let mut masked_out = vec![-1i16; 4 * row_len];
+        assert!(batch.battle_previews_into(Some(&[1, 1, 0, 1]), &mut masked_out));
+        assert_eq!(&masked_out[0..row_len], &all_out[0..row_len]);
+        assert!(masked_out[2 * row_len..3 * row_len].iter().all(|&v| v == 0));
     }
 }

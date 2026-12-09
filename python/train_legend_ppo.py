@@ -17,12 +17,21 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from astrals import Batch, Status
+from astrals import Batch, LEGEND_PREVIEW_DIM, Status
 from eval_legend_model import (BATTLE, CAMP, DRAFT, VICTORY, cleared, evaluate_campaigns,
                                MAX_BATTLE_ACTIONS, MAX_DECISIONS)
-from fast_entity_v2 import FastPPORunner, fast_gpu_enabled
-from offline_data import load_dataset
-from train_offline import checkpoint_model, load_checkpoint, metrics_path, save_checkpoint, selection_key
+from fast_entity_v2 import FastPPORunner, fast_gpu_enabled, unwrap_entity_v2
+from offline_data import ABI, CONTRACT, load_dataset
+from train_offline import (
+    CHECKPOINT_FORMAT,
+    checkpoint_model,
+    feature_schema,
+    load_checkpoint,
+    make_policy,
+    metrics_path,
+    save_checkpoint,
+    selection_key,
+)
 
 MICRO_LAMBDA = MACRO_LAMBDA = 0.95
 CLIP = 0.2
@@ -255,9 +264,59 @@ class PPOPolicy(nn.Module):
             return torch.where(is_battle, battle_val, outside_val).squeeze(-1)
         return self.critic(hidden).squeeze(-1)
 
-    def forward(self, obs, legal):
-        output = self.policy(obs, legal)
+    def forward(self, obs, legal, preview_dense=None):
+        output = self.policy(obs, legal, preview_dense=preview_dense) if preview_dense is not None else self.policy(obs, legal)
         return output.logits.masked_fill(~legal, -torch.inf), self.critic_value(obs, output.hidden)
+
+
+def _model_preview_dim(model) -> int:
+    bb = unwrap_entity_v2(model)
+    return int(getattr(bb.config, "preview_dim", 0)) if bb is not None else 0
+
+
+def last_checkpoint_path(out: Path) -> Path:
+    """Return ``<out>.last.pt`` matching ``metrics_path`` naming conventions."""
+    out = Path(out)
+    return out.with_name(out.name + ".last.pt")
+
+
+def _snapshot_ppo_payload(
+    base_payload: dict,
+    model: PPOPolicy,
+    optimizer: torch.optim.Optimizer,
+    training: dict,
+    iteration: int,
+    record: dict,
+    history: list[dict],
+) -> dict:
+    snap = dict(base_payload)
+    snap["model"] = {
+        "module": base_payload["model"]["module"],
+        "config": copy.deepcopy(base_payload["model"]["config"]),
+        "state_dict": {k: v.detach().cpu().clone() for k, v in model.policy.state_dict().items()},
+    }
+    snap.update(
+        training=training,
+        objective="ppo",
+        best_epoch=iteration,
+        metrics=record,
+        history=list(history),
+        created_unix=int(time.time()),
+        ppo_optimizer=export_optimizer_state(optimizer),
+    )
+    if model.dual_critic:
+        snap.pop("ppo_critic", None)
+        snap.update(
+            ppo_dual_critic=True,
+            ppo_battle_critic={k: v.detach().cpu().clone() for k, v in model.battle_critic.state_dict().items()},
+            ppo_outside_critic={k: v.detach().cpu().clone() for k, v in model.outside_critic.state_dict().items()},
+        )
+    else:
+        snap.pop("ppo_dual_critic", None)
+        snap.pop("ppo_battle_critic", None)
+        snap.pop("ppo_outside_critic", None)
+        snap["ppo_critic"] = {k: v.detach().cpu().clone() for k, v in model.critic.state_dict().items()}
+    return snap
 
 
 @dataclass(frozen=True)
@@ -466,6 +525,7 @@ def replay_starts(env, starts, obs, legal):
 class Segment:
     observations: list = field(default_factory=list)
     masks: list = field(default_factory=list)
+    previews: list = field(default_factory=list)
     actions: list = field(default_factory=list)
     log_probs: list = field(default_factory=list)
     values: list = field(default_factory=list)
@@ -475,9 +535,11 @@ class Segment:
     successor_mask: np.ndarray | None = None
     bootstrap: float | None = None
 
-    def append(self, obs, legal, action, log_prob, value):
+    def append(self, obs, legal, action, log_prob, value, preview=None):
         self.observations.append(obs.copy())
         self.masks.append(legal.copy())
+        if preview is not None:
+            self.previews.append(preview.copy())
         self.actions.append(int(action))
         self.log_probs.append(float(log_prob))
         self.values.append(float(value))
@@ -523,6 +585,9 @@ def collect(model, seeds, args, *, starts=None, snapshots=None):
     xp_reward_scale = float(getattr(args, "xp_reward_scale", 0.0))
     xp_reward_cap = float(getattr(args, "xp_reward_cap", 100.0))
     use_xp_reward = starts is None and xp_reward_scale > 0.0
+    use_preview = _model_preview_dim(model) > 0
+    preview_seconds = 0.0
+    preview_calls = 0
     xp_reward_sum = 0.0
     with Batch(np.asarray(seeds, dtype=np.uint64), workers=args.workers, scenario="legend-full-random") as env:
         obs, legal = env.observe()
@@ -543,13 +608,25 @@ def collect(model, seeds, args, *, starts=None, snapshots=None):
             before_xp = obs[:, 4].astype(np.int32, copy=True) if use_xp_reward else None
             if not np.isin(phase[active], LIVE_PHASES).all() or not legal[active].any(axis=1).all():
                 raise RuntimeError("active rollout slot has no decision")
-            logits, values = model(*inputs(obs[active], legal[active], args.device))
+            prev = None
+            if use_preview:
+                t_prev = time.monotonic()
+                prev = env.battle_previews(active_mask=active)
+                preview_seconds += time.monotonic() - t_prev
+                preview_calls += 1
+                prev_t = torch.as_tensor(prev[active], dtype=torch.int16, device=args.device)
+                logits, values = model(*inputs(obs[active], legal[active], args.device), preview_dense=prev_t)
+            else:
+                logits, values = model(*inputs(obs[active], legal[active], args.device))
             dist = torch.distributions.Categorical(logits=logits)
             action = dist.sample()
             actions = np.full(count, -1, np.int32)
             actions[slots] = action.cpu().numpy()
             for slot, lp, value in zip(slots, dist.log_prob(action).cpu().numpy(), values.cpu().numpy()):
-                live[slot].append(obs[slot], legal[slot], actions[slot], lp, value)
+                live[slot].append(
+                    obs[slot], legal[slot], actions[slot], lp, value,
+                    preview=None if prev is None else prev[slot],
+                )
             steps[active] += 1
             battle_steps[~battle] = 0
             battle_steps[active & battle] += 1
@@ -632,6 +709,8 @@ def collect(model, seeds, args, *, starts=None, snapshots=None):
         snapshot_episodes=n_snap,
         intermediate_segments=sum(s.boundary == "segment" for s in segments),
         xp_reward_sum=float(xp_reward_sum),
+        preview_seconds=float(preview_seconds),
+        preview_calls=int(preview_calls),
     )
     return segments, dict(stats)
 
@@ -648,6 +727,8 @@ def normalize(advantages, outside):
 def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, total_updates: int = 0):
     obs = np.concatenate([s.observations for s in segments])
     legal = np.concatenate([s.masks for s in segments])
+    use_preview = _model_preview_dim(model) > 0 and all(len(s.previews) == len(s.actions) for s in segments)
+    previews = np.concatenate([s.previews for s in segments]) if use_preview else None
     actions = np.concatenate([s.actions for s in segments])
     old_lp = np.concatenate([s.log_probs for s in segments]).astype(np.float32)
     advantages, returns = map(np.concatenate, zip(*(s.targets() for s in segments)))
@@ -659,6 +740,11 @@ def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, to
     data = (*inputs(obs[valid], legal[valid], args.device),
             *(torch.as_tensor(a, device=args.device) for a in
               (actions[valid], old_lp[valid], advantages, returns[valid])))
+    prev_data = (
+        torch.as_tensor(previews[valid], dtype=torch.int16, device=args.device)
+        if previews is not None
+        else None
+    )
     # Keep dropout disabled for both behavior sampling and likelihood evaluation.
     model.eval()
     updates = 0
@@ -670,7 +756,11 @@ def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, to
         for start in range(0, len(outside), args.minibatch):
             idx = torch.as_tensor(permutation[start:start + args.minibatch], device=args.device)
             o, mask, action, behavior_lp, advantage, target = (a[idx] for a in data)
-            logits, value = model(o, mask)
+            logits, value = (
+                model(o, mask, preview_dense=prev_data[idx])
+                if prev_data is not None
+                else model(o, mask)
+            )
             dist = torch.distributions.Categorical(logits=logits)
             log_ratio = dist.log_prob(action) - behavior_lp
             ratio = log_ratio.exp()
@@ -767,6 +857,9 @@ def collect_fast(runner: FastPPORunner, env: Batch, seeds, args, *, starts=None,
     xp_reward_scale = float(getattr(args, "xp_reward_scale", 0.0))
     xp_reward_cap = float(getattr(args, "xp_reward_cap", 100.0))
     use_xp_reward = starts is None and xp_reward_scale > 0.0
+    use_preview = int(getattr(runner, "preview_dim", 0)) > 0
+    preview_seconds = 0.0
+    preview_calls = 0
     xp_reward_sum = 0.0
 
     max_t = args.max_decisions + 1
@@ -803,9 +896,18 @@ def collect_fast(runner: FastPPORunner, env: Batch, seeds, args, *, starts=None,
 
         active_slots = np.flatnonzero(active)
         n_act = len(active_slots)
-        actions_all, lps_all, vals_all, s_obs_gpu, s_legal_gpu, compacted = runner.sample_all(
-            obs, legal, active, active_slots
-        )
+        if use_preview:
+            t_prev = time.monotonic()
+            prev_np = env.battle_previews(active_mask=active)
+            preview_seconds += time.monotonic() - t_prev
+            preview_calls += 1
+            actions_all, lps_all, vals_all, s_obs_gpu, s_legal_gpu, compacted = runner.sample_all(
+                obs, legal, active, active_slots, preview_np=prev_np
+            )
+        else:
+            actions_all, lps_all, vals_all, s_obs_gpu, s_legal_gpu, compacted = runner.sample_all(
+                obs, legal, active, active_slots
+            )
 
         # Fill cut-segment bootstraps from the exact value of their next-step successor obs.
         if pending_cut:
@@ -817,10 +919,16 @@ def collect_fast(runner: FastPPORunner, env: Batch, seeds, args, *, starts=None,
         if compacted or n_act == count:
             buf_obs[cursor : cursor + n_act].copy_(s_obs_gpu)
             buf_legal[cursor : cursor + n_act].copy_(s_legal_gpu)
+            if use_preview and runner._rollout_buf_prev is not None and runner._last_preview_gpu is not None:
+                runner._rollout_buf_prev[cursor : cursor + n_act].copy_(runner._last_preview_gpu)
         else:
             act_t = torch.as_tensor(active_slots, dtype=torch.int64, device=runner.device)
             buf_obs[cursor : cursor + n_act].copy_(s_obs_gpu.index_select(0, act_t))
             buf_legal[cursor : cursor + n_act].copy_(s_legal_gpu.index_select(0, act_t))
+            if use_preview and runner._rollout_buf_prev is not None and runner._last_preview_gpu is not None:
+                runner._rollout_buf_prev[cursor : cursor + n_act].copy_(
+                    runner._last_preview_gpu.index_select(0, act_t)
+                )
 
         hist_row_id[step_t, active_slots] = np.arange(cursor, cursor + n_act, dtype=np.int32)
         cursor += n_act
@@ -947,6 +1055,8 @@ def collect_fast(runner: FastPPORunner, env: Batch, seeds, args, *, starts=None,
         snapshot_episodes=n_snap,
         intermediate_segments=sum(s.boundary == "segment" for s in segments),
         xp_reward_sum=float(xp_reward_sum),
+        preview_seconds=float(preview_seconds),
+        preview_calls=int(preview_calls),
     )
     return segments, dict(stats), buf_obs, buf_legal
 
@@ -968,6 +1078,8 @@ def update_fast(runner: FastPPORunner, segments, buf_obs, buf_legal, args, rng):
     v_ids = torch.as_tensor(row_ids[valid], dtype=torch.int64, device=runner.device)
     runner._slab_obs[:n_valid].copy_(buf_obs.index_select(0, v_ids))
     runner._slab_legal[:n_valid].copy_(buf_legal.index_select(0, v_ids))
+    if getattr(runner, "preview_dim", 0) > 0 and runner._slab_prev is not None and runner._rollout_buf_prev is not None:
+        runner._slab_prev[:n_valid].copy_(runner._rollout_buf_prev.index_select(0, v_ids))
     runner._slab_act[:n_valid].copy_(torch.as_tensor(actions[valid], dtype=torch.int64, device=runner.device))
     runner._slab_lp[:n_valid].copy_(torch.as_tensor(old_lp[valid], dtype=torch.float32, device=runner.device))
     runner._slab_adv[:n_valid].copy_(torch.as_tensor(advantages, dtype=torch.float32, device=runner.device))
@@ -989,7 +1101,22 @@ def update_fast(runner: FastPPORunner, segments, buf_obs, buf_legal, args, rng):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--init", type=Path, required=True)
+    parser.add_argument("--init", type=Path, default=None,
+                        help="BC or PPO checkpoint to initialize/resume from (required unless --init-fresh is set)")
+    parser.add_argument("--init-fresh", action="store_true",
+                        help="initialize a fresh EntityV2 policy without --init using architecture flags")
+    parser.add_argument("--d-model", type=int, default=128)
+    parser.add_argument("--layers", type=int, default=4)
+    parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--ffn-width", type=int, default=384)
+    parser.add_argument("--use-entity-priors", action="store_true",
+                        help="enable static entity attribute priors in fresh EntityV2 model")
+    parser.add_argument("--text-prior-path", type=str, default=None,
+                        help="optional .npz/.pt offline text prior path for --init-fresh --use-entity-priors")
+    parser.add_argument("--use-preview", action="store_true",
+                        help="enable 10-dim deterministic 1-step battle action previews in fresh EntityV2 model")
+    parser.add_argument("--save-last", action="store_true",
+                        help="also save <out>.last.pt after every eval and on training completion")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--preregistration", type=Path, default=REGISTRY)
     parser.add_argument("--battle-data", action="append", help="Training-only shard path or glob for single-battle PPO")
@@ -1058,11 +1185,24 @@ def main():
             or not (0.0 <= args.snapshot_frac < 1.0)
             or (args.max_sampled_steps is not None and args.max_sampled_steps < 1)):
         parser.error("invalid rollout, optimizer or evaluation settings")
+    if args.init_fresh and args.init is not None:
+        parser.error("--init-fresh cannot be combined with --init")
+    if not args.init_fresh and args.init is None:
+        parser.error("--init is required unless --init-fresh is set")
+    if args.init_fresh and (
+        min(args.d_model, args.layers, args.heads, args.ffn_width) < 1
+        or args.d_model % args.heads != 0
+    ):
+        parser.error("invalid --d-model / --layers / --heads / --ffn-width settings")
+    if args.text_prior_path is not None and not args.init_fresh:
+        parser.error("--text-prior-path requires --init-fresh")
+    if args.text_prior_path is not None and not args.use_entity_priors:
+        parser.error("--text-prior-path requires --use-entity-priors")
     if args.snapshot_frac > 0.0 and not args.snapshot_npz:
         parser.error("--snapshot-frac > 0 requires --snapshot-npz")
     if args.snapshot_npz and args.battle_data:
         parser.error("--snapshot-npz cannot be combined with --battle-data")
-    if args.out.resolve() == args.init.resolve():
+    if args.init is not None and args.out.resolve() == args.init.resolve():
         parser.error("--out must differ from --init")
     splits = json.loads(args.preregistration.read_text())["splits"]
     if args.dev_split not in splits or not args.dev_split.startswith("dev"):
@@ -1108,20 +1248,48 @@ def main():
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
-    payload = load_checkpoint(args.init)
-    if payload.get("objective") not in ("bc", "ppo"):
-        parser.error("--init requires a BC or PPO checkpoint")
-    is_ppo_ckpt = payload.get("objective") == "ppo"
-    same_horizon = is_ppo_ckpt and (bool(args.battle_data) == bool(payload.get("training", {}).get("single_battle", False)))
-    ckpt_dual_critic = bool(payload.get("ppo_dual_critic", False))
-    if same_horizon:
-        critic_state = payload.get("ppo_critic")
-        battle_critic_state = payload.get("ppo_battle_critic")
-        outside_critic_state = payload.get("ppo_outside_critic")
-    else:
+    if args.init_fresh:
+        fresh_kwargs = dict(
+            d_model=args.d_model,
+            layers=args.layers,
+            heads=args.heads,
+            ffn_width=args.ffn_width,
+            use_entity_priors=bool(args.use_entity_priors),
+            preview_dim=LEGEND_PREVIEW_DIM if args.use_preview else 0,
+            text_prior_path=args.text_prior_path,
+        )
+        policy_adapter = make_policy("entity_v2", fresh_kwargs)
+        payload = {
+            "format": CHECKPOINT_FORMAT,
+            "contract": CONTRACT,
+            "abi": ABI,
+            "feature_schema": feature_schema(),
+            "model": {
+                "module": policy_adapter.module_name,
+                "config": policy_adapter.spec(),
+                "state_dict": {},
+            },
+            "objective": "ppo",
+        }
+        same_horizon = False
+        ckpt_dual_critic = bool(args.dual_critic)
         critic_state = battle_critic_state = outside_critic_state = None
+    else:
+        payload = load_checkpoint(args.init)
+        if payload.get("objective") not in ("bc", "ppo"):
+            parser.error("--init requires a BC or PPO checkpoint")
+        is_ppo_ckpt = payload.get("objective") == "ppo"
+        same_horizon = is_ppo_ckpt and (bool(args.battle_data) == bool(payload.get("training", {}).get("single_battle", False)))
+        ckpt_dual_critic = bool(payload.get("ppo_dual_critic", False))
+        if same_horizon:
+            critic_state = payload.get("ppo_critic")
+            battle_critic_state = payload.get("ppo_battle_critic")
+            outside_critic_state = payload.get("ppo_outside_critic")
+        else:
+            critic_state = battle_critic_state = outside_critic_state = None
+        policy_adapter = checkpoint_model(payload)
     model = PPOPolicy(
-        checkpoint_model(payload),
+        policy_adapter,
         critic_state,
         dual_critic=args.dual_critic,
         battle_critic_state=battle_critic_state,
@@ -1154,7 +1322,15 @@ def main():
     else:
         fast_runner = None
         persistent_env = None
-    training = dict(single_battle=starts is not None, init_checkpoint=str(args.init),
+    bb_cfg = unwrap_entity_v2(model).config if unwrap_entity_v2(model) is not None else None
+    training = dict(single_battle=starts is not None,
+                    init_checkpoint=None if args.init is None else str(args.init),
+                    init_fresh=bool(args.init_fresh),
+                    preview_dim=_model_preview_dim(model),
+                    use_entity_priors=bool(getattr(bb_cfg, "use_entity_priors", False))
+                    if bb_cfg is not None else False,
+                    text_prior_path=getattr(bb_cfg, "text_prior_path", None)
+                    if bb_cfg is not None else None,
                     reference="AlphaDefect-Public@51b6ccba61d181740a040be0d76874a8f72ad544", gamma=1.0, micro_lambda=MICRO_LAMBDA,
                     macro_lambda=MACRO_LAMBDA, clip=CLIP, epochs=EPOCHS, kl_limit=KL_LIMIT,
                     entropy_battle=BATTLE_ENTROPY, entropy_outside=OUTSIDE_ENTROPY,
@@ -1183,14 +1359,19 @@ def main():
         }
     history = []
     best = None
+    last_saved_iter = None
+    last_iter_seen = 0
+    last_record = None
     total_steps = 0
     total_optimizer_updates = 0
     metrics = metrics_path(args.out)
     metrics.parent.mkdir(parents=True, exist_ok=True)
+    last_out = last_checkpoint_path(args.out) if args.save_last else None
     payload.pop("critic", None)
     try:
         with metrics.open("w", encoding="utf-8") as sink:
             for iteration in range(args.iterations + 1):
+                last_iter_seen = iteration
                 started = time.monotonic()
                 record = {"iteration": iteration}
                 exhausted = bool(args.max_sampled_steps is not None
@@ -1252,33 +1433,34 @@ def main():
                     record["dev"] = dev_summary
                 record["seconds"] = time.monotonic() - started
                 history.append(record)
+                last_record = record
                 if "dev" in record:
                     key = selection_key(record["dev"], 0.0)
+                    snap_payload = None
                     if best is None or key > best:
                         best = key
-                        payload["model"]["state_dict"] = model.policy.state_dict()
-                        payload.update(training=training, objective="ppo", best_epoch=iteration, metrics=record,
-                                       history=history, created_unix=int(time.time()),
-                                       ppo_optimizer=export_optimizer_state(optimizer))
-                        if model.dual_critic:
-                            payload.pop("ppo_critic", None)
-                            payload.update(
-                                ppo_dual_critic=True,
-                                ppo_battle_critic=model.battle_critic.state_dict(),
-                                ppo_outside_critic=model.outside_critic.state_dict(),
+                        snap_payload = _snapshot_ppo_payload(
+                            payload, model, optimizer, training, iteration, record, history
+                        )
+                        save_checkpoint(args.out, snap_payload)
+                    if last_out is not None:
+                        if snap_payload is None:
+                            snap_payload = _snapshot_ppo_payload(
+                                payload, model, optimizer, training, iteration, record, history
                             )
-                        else:
-                            payload.pop("ppo_dual_critic", None)
-                            payload.pop("ppo_battle_critic", None)
-                            payload.pop("ppo_outside_critic", None)
-                            payload["ppo_critic"] = model.critic.state_dict()
-                        save_checkpoint(args.out, payload)
+                        save_checkpoint(last_out, snap_payload)
+                        last_saved_iter = iteration
                 line = json.dumps(record)
                 sink.write(line + "\n")
                 sink.flush()
                 print(line, flush=True)
                 if exhausted:
                     break
+            if last_out is not None and last_record is not None and last_saved_iter != last_iter_seen:
+                snap_payload = _snapshot_ppo_payload(
+                    payload, model, optimizer, training, last_iter_seen, last_record, history
+                )
+                save_checkpoint(last_out, snap_payload)
     finally:
         if persistent_env is not None:
             persistent_env.close()

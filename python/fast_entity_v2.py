@@ -99,6 +99,7 @@ class FastEvalRunner:
         if self.backbone is None:
             raise TypeError("FastEvalRunner requires an EntityV2 model")
         self.max_batch = int(max_batch)
+        self.preview_dim = int(getattr(self.backbone.config, "preview_dim", 0))
         self.amp_dtype = _amp_dtype()
         self._graphs: dict[int, dict[str, Any]] = {}
         self._stream = torch.cuda.Stream(device=self.device)
@@ -108,44 +109,86 @@ class FastEvalRunner:
         self._h_legal[:, 0] = True
         self._h_obs_np = self._h_obs.numpy()
         self._h_legal_np = self._h_legal.numpy()
+        if self.preview_dim > 0:
+            self._h_prev = torch.zeros(
+                (self.max_batch, ACTION_COUNT, self.preview_dim), dtype=torch.int16, pin_memory=True
+            )
+            self._h_prev_np = self._h_prev.numpy()
+        else:
+            self._h_prev = None
+            self._h_prev_np = None
 
     def _build_graph(self, bs: int) -> dict[str, Any]:
         cap_b, cap_c = _pack_capacities(bs, battle_per_row=72, camp_per_row=12)
         s_obs = torch.zeros((bs, OBS_FIELDS), dtype=torch.int16, device=self.device)
         s_legal = torch.zeros((bs, ACTION_COUNT), dtype=torch.bool, device=self.device)
         s_legal[:, 0] = True
+        s_prev = (
+            torch.zeros((bs, ACTION_COUNT, self.preview_dim), dtype=torch.int16, device=self.device)
+            if self.preview_dim > 0
+            else None
+        )
         bb = self.backbone
         amp_dtype = self.amp_dtype
         use_amp = amp_dtype != torch.float32
 
-        @torch.compile(mode="default")
-        def infer_fn(obs: torch.Tensor, legal: torch.Tensor) -> torch.Tensor:
-            if use_amp:
-                with torch.amp.autocast("cuda", dtype=amp_dtype):
+        if s_prev is not None:
+            @torch.compile(mode="default")
+            def infer_fn(obs: torch.Tensor, legal: torch.Tensor, prev: torch.Tensor) -> torch.Tensor:
+                if use_amp:
+                    with torch.amp.autocast("cuda", dtype=amp_dtype):
+                        scores, _, _, _, _, counters, _ = bb.forward_packed(
+                            obs,
+                            legal,
+                            cap_b=cap_b,
+                            cap_c=cap_c,
+                            packed_bits=False,
+                            canonical_board=True,
+                            preview_dense=prev,
+                        )
+                else:
+                    scores, _, _, _, _, counters, _ = bb.forward_packed(
+                        obs,
+                        legal,
+                        cap_b=cap_b,
+                        cap_c=cap_c,
+                        packed_bits=False,
+                        canonical_board=True,
+                        preview_dense=prev,
+                    )
+                actions = scores.argmax(dim=1).to(torch.int32)
+                overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
+                nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
+                return torch.cat((actions, overflow, nonfinite), dim=0)
+        else:
+            @torch.compile(mode="default")
+            def infer_fn(obs: torch.Tensor, legal: torch.Tensor) -> torch.Tensor:
+                if use_amp:
+                    with torch.amp.autocast("cuda", dtype=amp_dtype):
+                        scores, _, _, _, _, counters, _ = bb.forward_packed(
+                            obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
+                        )
+                else:
                     scores, _, _, _, _, counters, _ = bb.forward_packed(
                         obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
                     )
-            else:
-                scores, _, _, _, _, counters, _ = bb.forward_packed(
-                    obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
-                )
-            actions = scores.argmax(dim=1).to(torch.int32)
-            overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
-            nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
-            return torch.cat((actions, overflow, nonfinite), dim=0)
+                actions = scores.argmax(dim=1).to(torch.int32)
+                overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
+                nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
+                return torch.cat((actions, overflow, nonfinite), dim=0)
 
         bb.eval()
         with torch.inference_mode():
             self._stream.wait_stream(torch.cuda.current_stream(self.device))
             with torch.cuda.stream(self._stream):
                 for _ in range(3):
-                    _ = infer_fn(s_obs, s_legal)
+                    _ = infer_fn(s_obs, s_legal, s_prev) if s_prev is not None else infer_fn(s_obs, s_legal)
             torch.cuda.current_stream(self.device).wait_stream(self._stream)
             torch.cuda.synchronize(self.device)
 
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph, stream=self._stream):
-                s_out = infer_fn(s_obs, s_legal)
+                s_out = infer_fn(s_obs, s_legal, s_prev) if s_prev is not None else infer_fn(s_obs, s_legal)
             torch.cuda.synchronize(self.device)
 
         h_out = torch.empty((bs + 2,), dtype=torch.int32, pin_memory=True)
@@ -155,19 +198,29 @@ class FastEvalRunner:
             cap_c=cap_c,
             s_obs=s_obs,
             s_legal=s_legal,
+            s_prev=s_prev,
             s_out=s_out,
             h_out=h_out,
             h_out_np=h_out.numpy(),
             graph=graph,
         )
 
-    def greedy_actions(self, obs_np: np.ndarray, legal_np: np.ndarray) -> np.ndarray:
+    def greedy_actions(
+        self,
+        obs_np: np.ndarray,
+        legal_np: np.ndarray,
+        preview_np: np.ndarray | None = None,
+    ) -> np.ndarray:
         """Return int32 greedy legal actions for ``obs_np [N, 448]`` and ``legal_np [N, 592]``."""
         n = obs_np.shape[0]
         if n > self.max_batch:
             # Chunk if a caller ever passes a larger batch than configured.
             parts = [
-                self.greedy_actions(obs_np[i : i + self.max_batch], legal_np[i : i + self.max_batch])
+                self.greedy_actions(
+                    obs_np[i : i + self.max_batch],
+                    legal_np[i : i + self.max_batch],
+                    None if preview_np is None else preview_np[i : i + self.max_batch],
+                )
                 for i in range(0, n, self.max_batch)
             ]
             return np.concatenate(parts, axis=0)
@@ -184,9 +237,18 @@ class FastEvalRunner:
             self._h_obs_np[n:bs] = obs_np[0]
             self._h_legal_np[n:bs] = False
             self._h_legal_np[n:bs, 0] = True
+        if self.preview_dim > 0:
+            if preview_np is not None:
+                self._h_prev_np[:n] = preview_np
+            else:
+                self._h_prev_np[:n] = 0
+            if n < bs:
+                self._h_prev_np[n:bs] = 0
 
         entry["s_obs"].copy_(self._h_obs[:bs], non_blocking=True)
         entry["s_legal"].copy_(self._h_legal[:bs], non_blocking=True)
+        if entry["s_prev"] is not None:
+            entry["s_prev"].copy_(self._h_prev[:bs], non_blocking=True)
         entry["graph"].replay()
         entry["h_out"].copy_(entry["s_out"], non_blocking=False)
         out = entry["h_out_np"]
@@ -198,15 +260,16 @@ class FastEvalRunner:
             with torch.inference_mode():
                 obs_t = entry["s_obs"][:n]
                 legal_t = entry["s_legal"][:n]
+                prev_t = None if entry["s_prev"] is None else entry["s_prev"][:n]
                 use_amp = self.amp_dtype != torch.float32
                 if use_amp:
                     with torch.amp.autocast("cuda", dtype=self.amp_dtype):
                         scores = self.backbone.forward_compact(
-                            obs_t, legal_t, sparse=False, canonical_board=True
+                            obs_t, legal_t, sparse=False, canonical_board=True, preview_dense=prev_t
                         )[0]
                 else:
                     scores = self.backbone.forward_compact(
-                        obs_t, legal_t, sparse=False, canonical_board=True
+                        obs_t, legal_t, sparse=False, canonical_board=True, preview_dense=prev_t
                     )[0]
                 if not torch.isfinite(scores[legal_t]).all():
                     raise RuntimeError("nonfinite policy score for a legal action")
@@ -568,6 +631,7 @@ class FastPPORunner:
         self.total_updates = 0
         self.current_lr = self.base_lr
         self.rollout_slots = int(rollout_slots)
+        self.preview_dim = int(getattr(self.backbone.config, "preview_dim", 0))
         self.minibatch = int(minibatch)
         self.clip = float(clip)
         self.battle_entropy = float(battle_entropy)
@@ -582,6 +646,15 @@ class FastPPORunner:
         self._h_legal[:, 0] = True
         self._h_obs_np = self._h_obs.numpy()
         self._h_legal_np = self._h_legal.numpy()
+        if self.preview_dim > 0:
+            self._h_prev = torch.zeros(
+                (self.rollout_slots, ACTION_COUNT, self.preview_dim), dtype=torch.int16, pin_memory=True
+            )
+            self._h_prev_np = self._h_prev.numpy()
+        else:
+            self._h_prev = None
+            self._h_prev_np = None
+        self._last_preview_gpu: torch.Tensor | None = None
 
         self._rollout_graph: dict[str, Any] | None = None
         self._mid_slots = 256 if self.rollout_slots >= 1024 else 0
@@ -590,9 +663,11 @@ class FastPPORunner:
         self._tail_graph: dict[str, Any] | None = None
         self._ppo_fwd_cache: dict[tuple[int, int], Any] = {}
         # Pre-allocate persistent GPU rollout slabs (grown dynamically if needed).
+        self._rollout_buf_prev: torch.Tensor | None = None
         self._slab_cap = 0
         self._slab_obs: torch.Tensor | None = None
         self._slab_legal: torch.Tensor | None = None
+        self._slab_prev: torch.Tensor | None = None
         self._slab_act: torch.Tensor | None = None
         self._slab_lp: torch.Tensor | None = None
         self._slab_adv: torch.Tensor | None = None
@@ -628,6 +703,11 @@ class FastPPORunner:
         s_obs = torch.zeros((bs, OBS_FIELDS), dtype=torch.int16, device=self.device)
         s_legal = torch.zeros((bs, ACTION_COUNT), dtype=torch.bool, device=self.device)
         s_legal[:, 0] = True
+        s_prev = (
+            torch.zeros((bs, ACTION_COUNT, self.preview_dim), dtype=torch.int16, device=self.device)
+            if self.preview_dim > 0
+            else None
+        )
         bb = self.backbone
         dual_critic = self.dual_critic
         critic = self.critic
@@ -636,45 +716,89 @@ class FastPPORunner:
         amp_dtype = self.amp_dtype
         use_amp = amp_dtype != torch.float32
 
-        @torch.compile(mode="default")
-        def sample_fn(obs: torch.Tensor, legal: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-            if use_amp:
-                with torch.amp.autocast("cuda", dtype=amp_dtype):
+        if s_prev is not None:
+            @torch.compile(mode="default")
+            def sample_fn(
+                obs: torch.Tensor, legal: torch.Tensor, prev: torch.Tensor
+            ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                if use_amp:
+                    with torch.amp.autocast("cuda", dtype=amp_dtype):
+                        logits, _, _, _, hidden, counters, _ = bb.forward_packed(
+                            obs,
+                            legal,
+                            cap_b=cap_b,
+                            cap_c=cap_c,
+                            packed_bits=False,
+                            canonical_board=True,
+                            preview_dense=prev,
+                        )
+                else:
+                    logits, _, _, _, hidden, counters, _ = bb.forward_packed(
+                        obs,
+                        legal,
+                        cap_b=cap_b,
+                        cap_c=cap_c,
+                        packed_bits=False,
+                        canonical_board=True,
+                        preview_dense=prev,
+                    )
+                h = hidden.float()
+                if dual_critic:
+                    b_val = battle_critic(h)
+                    o_val = outside_critic(h)
+                    values = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+                else:
+                    values = critic(h).squeeze(-1)
+                has_finite = torch.isfinite(logits).any(dim=-1, keepdim=True)
+                safe_logits = torch.where(has_finite, logits, torch.zeros_like(logits))
+                log_probs = F.log_softmax(safe_logits, dim=-1)
+                probs = log_probs.exp()
+                actions = torch.multinomial(probs, 1).squeeze(1)
+                lp = log_probs.gather(1, actions.unsqueeze(1)).squeeze(1)
+                overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
+                return actions.to(torch.int32), lp.float(), values.float(), overflow
+        else:
+            @torch.compile(mode="default")
+            def sample_fn(obs: torch.Tensor, legal: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                if use_amp:
+                    with torch.amp.autocast("cuda", dtype=amp_dtype):
+                        logits, _, _, _, hidden, counters, _ = bb.forward_packed(
+                            obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
+                        )
+                else:
                     logits, _, _, _, hidden, counters, _ = bb.forward_packed(
                         obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
                     )
-            else:
-                logits, _, _, _, hidden, counters, _ = bb.forward_packed(
-                    obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
-                )
-            h = hidden.float()
-            if dual_critic:
-                b_val = battle_critic(h)
-                o_val = outside_critic(h)
-                values = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
-            else:
-                values = critic(h).squeeze(-1)
-            has_finite = torch.isfinite(logits).any(dim=-1, keepdim=True)
-            safe_logits = torch.where(has_finite, logits, torch.zeros_like(logits))
-            log_probs = F.log_softmax(safe_logits, dim=-1)
-            probs = log_probs.exp()
-            actions = torch.multinomial(probs, 1).squeeze(1)
-            lp = log_probs.gather(1, actions.unsqueeze(1)).squeeze(1)
-            overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
-            return actions.to(torch.int32), lp.float(), values.float(), overflow
+                h = hidden.float()
+                if dual_critic:
+                    b_val = battle_critic(h)
+                    o_val = outside_critic(h)
+                    values = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+                else:
+                    values = critic(h).squeeze(-1)
+                has_finite = torch.isfinite(logits).any(dim=-1, keepdim=True)
+                safe_logits = torch.where(has_finite, logits, torch.zeros_like(logits))
+                log_probs = F.log_softmax(safe_logits, dim=-1)
+                probs = log_probs.exp()
+                actions = torch.multinomial(probs, 1).squeeze(1)
+                lp = log_probs.gather(1, actions.unsqueeze(1)).squeeze(1)
+                overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
+                return actions.to(torch.int32), lp.float(), values.float(), overflow
 
         self.ppo_policy.eval()
         with torch.no_grad():
             self._stream.wait_stream(torch.cuda.current_stream(self.device))
             with torch.cuda.stream(self._stream):
                 for _ in range(3):
-                    _ = sample_fn(s_obs, s_legal)
+                    _ = sample_fn(s_obs, s_legal, s_prev) if s_prev is not None else sample_fn(s_obs, s_legal)
             torch.cuda.current_stream(self.device).wait_stream(self._stream)
             torch.cuda.synchronize(self.device)
 
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph, stream=self._stream):
-                s_act, s_lp, s_val, s_ovf = sample_fn(s_obs, s_legal)
+                s_act, s_lp, s_val, s_ovf = (
+                    sample_fn(s_obs, s_legal, s_prev) if s_prev is not None else sample_fn(s_obs, s_legal)
+                )
             torch.cuda.synchronize(self.device)
 
         h_act = torch.empty((bs,), dtype=torch.int32, pin_memory=True)
@@ -686,6 +810,7 @@ class FastPPORunner:
             cap_c=cap_c,
             s_obs=s_obs,
             s_legal=s_legal,
+            s_prev=s_prev,
             s_act=s_act,
             s_lp=s_lp,
             s_val=s_val,
@@ -698,14 +823,19 @@ class FastPPORunner:
         )
 
     def sample_all(
-        self, obs_np: np.ndarray, legal_np: np.ndarray, active_np: np.ndarray,
+        self,
+        obs_np: np.ndarray,
+        legal_np: np.ndarray,
+        active_np: np.ndarray,
         active_slots: np.ndarray | None = None,
+        preview_np: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, torch.Tensor, torch.Tensor, bool]:
         """Run rollout sampling in one CUDA Graph replay (with a fast small-batch tail bucket).
 
         Returns ``(actions_np, lp_np, values_np, obs_gpu, legal_gpu, compacted)``.
         When ``compacted`` is True, ``obs_gpu``/``legal_gpu`` are ``[n_act, ...]`` matching
         ``active_slots``; otherwise they are ``[rollout_slots, ...]``.
+        When ``self.preview_dim > 0``, ``self._last_preview_gpu`` holds the matching GPU preview view.
         """
         if active_slots is None:
             active_slots = np.flatnonzero(active_np)
@@ -715,12 +845,16 @@ class FastPPORunner:
         if self._tail_slots and n_act <= self._tail_slots:
             if self._tail_graph is None:
                 self._tail_graph = self._build_rollout_graph(self._tail_slots)
-            return self._run_compacted_bucket(self._tail_graph, self._tail_slots, obs_np, legal_np, active_slots)
+            return self._run_compacted_bucket(
+                self._tail_graph, self._tail_slots, obs_np, legal_np, active_slots, preview_np=preview_np
+            )
 
         if self._mid_slots and n_act <= self._mid_slots:
             if self._mid_graph is None:
                 self._mid_graph = self._build_rollout_graph(self._mid_slots)
-            return self._run_compacted_bucket(self._mid_graph, self._mid_slots, obs_np, legal_np, active_slots)
+            return self._run_compacted_bucket(
+                self._mid_graph, self._mid_slots, obs_np, legal_np, active_slots, preview_np=preview_np
+            )
 
         if self._rollout_graph is None:
             self._rollout_graph = self._build_rollout_graph(self.rollout_slots)
@@ -732,17 +866,25 @@ class FastPPORunner:
             inactive = ~active_np
             self._h_legal_np[inactive] = False
             self._h_legal_np[inactive, 0] = True
+        if self.preview_dim > 0:
+            if preview_np is not None:
+                self._h_prev_np[:] = preview_np
+            else:
+                self._h_prev_np[:] = 0
 
         g["s_obs"].copy_(self._h_obs, non_blocking=True)
         g["s_legal"].copy_(self._h_legal, non_blocking=True)
+        if g["s_prev"] is not None:
+            g["s_prev"].copy_(self._h_prev, non_blocking=True)
         g["graph"].replay()
         g["h_act"].copy_(g["s_act"], non_blocking=True)
         g["h_lp"].copy_(g["s_lp"], non_blocking=True)
         g["h_val"].copy_(g["s_val"], non_blocking=True)
         g["h_ovf"].copy_(g["s_ovf"], non_blocking=False)
 
+        self._last_preview_gpu = g["s_prev"]
         if int(g["h_ovf"][0].item()):
-            act_a, lp_a, val_a = self._sample_dense_fallback(g["s_obs"], g["s_legal"])
+            act_a, lp_a, val_a = self._sample_dense_fallback(g["s_obs"], g["s_legal"], g["s_prev"])
             return act_a, lp_a, val_a, g["s_obs"], g["s_legal"], False
 
         return (
@@ -761,6 +903,7 @@ class FastPPORunner:
         obs_np: np.ndarray,
         legal_np: np.ndarray,
         active_slots: np.ndarray,
+        preview_np: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, torch.Tensor, torch.Tensor, bool]:
         n_act = len(active_slots)
         self._h_obs_np[:n_act] = obs_np[active_slots]
@@ -769,15 +912,27 @@ class FastPPORunner:
             self._h_obs_np[n_act:bs] = self._h_obs_np[0]
             self._h_legal_np[n_act:bs] = False
             self._h_legal_np[n_act:bs, 0] = True
+        if self.preview_dim > 0:
+            if preview_np is not None:
+                self._h_prev_np[:n_act] = preview_np[active_slots]
+            else:
+                self._h_prev_np[:n_act] = 0
+            if n_act < bs:
+                self._h_prev_np[n_act:bs] = 0
         g["s_obs"].copy_(self._h_obs[:bs], non_blocking=True)
         g["s_legal"].copy_(self._h_legal[:bs], non_blocking=True)
+        if g["s_prev"] is not None:
+            g["s_prev"].copy_(self._h_prev[:bs], non_blocking=True)
         g["graph"].replay()
         g["h_act"].copy_(g["s_act"], non_blocking=True)
         g["h_lp"].copy_(g["s_lp"], non_blocking=True)
         g["h_val"].copy_(g["s_val"], non_blocking=True)
         g["h_ovf"].copy_(g["s_ovf"], non_blocking=False)
+        self._last_preview_gpu = None if g["s_prev"] is None else g["s_prev"][:n_act]
         if int(g["h_ovf"][0].item()):
-            act_s, lp_s, val_s = self._sample_dense_fallback(g["s_obs"][:n_act], g["s_legal"][:n_act])
+            act_s, lp_s, val_s = self._sample_dense_fallback(
+                g["s_obs"][:n_act], g["s_legal"][:n_act], self._last_preview_gpu
+            )
         else:
             act_s = g["h_act"].numpy()[:n_act]
             lp_s = g["h_lp"].numpy()[:n_act]
@@ -791,18 +946,21 @@ class FastPPORunner:
         return actions_out, lps_out, vals_out, g["s_obs"][:n_act], g["s_legal"][:n_act], True
 
     def _sample_dense_fallback(
-        self, obs_t: torch.Tensor, legal_t: torch.Tensor
+        self,
+        obs_t: torch.Tensor,
+        legal_t: torch.Tensor,
+        prev_t: torch.Tensor | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         with torch.no_grad():
             use_amp = self.amp_dtype != torch.float32
             if use_amp:
                 with torch.amp.autocast("cuda", dtype=self.amp_dtype):
                     logits, _, _, _, hidden = self.backbone.forward_compact(
-                        obs_t, legal_t, sparse=False, canonical_board=True
+                        obs_t, legal_t, sparse=False, canonical_board=True, preview_dense=prev_t
                     )
             else:
                 logits, _, _, _, hidden = self.backbone.forward_compact(
-                    obs_t, legal_t, sparse=False, canonical_board=True
+                    obs_t, legal_t, sparse=False, canonical_board=True, preview_dense=prev_t
                 )
             values = self._eval_critic(obs_t, hidden)
             log_probs = F.log_softmax(logits, dim=-1)
@@ -852,6 +1010,14 @@ class FastPPORunner:
             new_legal[:cur].copy_(buf_legal)
         self._rollout_buf_obs = new_obs
         self._rollout_buf_legal = new_legal
+        if self.preview_dim > 0:
+            buf_prev = self._rollout_buf_prev
+            new_prev = torch.empty(
+                (new_cap, ACTION_COUNT, self.preview_dim), dtype=torch.int16, device=self.device
+            )
+            if buf_prev is not None and cur > 0:
+                new_prev[:cur].copy_(buf_prev)
+            self._rollout_buf_prev = new_prev
         return new_obs, new_legal
 
     def ensure_slabs(self, total_rows: int) -> None:
@@ -863,6 +1029,10 @@ class FastPPORunner:
         self._slab_cap = new_cap
         self._slab_obs = torch.empty((new_cap, OBS_FIELDS), dtype=torch.int16, device=self.device)
         self._slab_legal = torch.empty((new_cap, ACTION_COUNT), dtype=torch.bool, device=self.device)
+        if self.preview_dim > 0:
+            self._slab_prev = torch.empty(
+                (new_cap, ACTION_COUNT, self.preview_dim), dtype=torch.int16, device=self.device
+            )
         self._slab_act = torch.empty((new_cap,), dtype=torch.int64, device=self.device)
         self._slab_lp = torch.empty((new_cap,), dtype=torch.float32, device=self.device)
         self._slab_adv = torch.empty((new_cap,), dtype=torch.float32, device=self.device)
@@ -889,22 +1059,92 @@ class FastPPORunner:
         o_ent = self.outside_entropy
         amp_dtype = self.amp_dtype
         use_amp = amp_dtype != torch.float32
+        use_prev = self.preview_dim > 0
 
         fwd_key = (cap_b, cap_c)
         fwd_fn = self._ppo_fwd_cache.get(fwd_key)
         if fwd_fn is None:
-            @torch.compile(mode="default")
-            def _ppo_step_loss(
-                obs: torch.Tensor,
-                legal: torch.Tensor,
-                action: torch.Tensor,
-                behavior_lp: torch.Tensor,
-                advantage: torch.Tensor,
-                target: torch.Tensor,
-                weight: torch.Tensor,
-            ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-                if use_amp:
-                    with torch.amp.autocast("cuda", dtype=amp_dtype):
+            if use_prev:
+                @torch.compile(mode="default")
+                def _ppo_step_loss(
+                    obs: torch.Tensor,
+                    legal: torch.Tensor,
+                    prev: torch.Tensor,
+                    action: torch.Tensor,
+                    behavior_lp: torch.Tensor,
+                    advantage: torch.Tensor,
+                    target: torch.Tensor,
+                    weight: torch.Tensor,
+                ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                    if use_amp:
+                        with torch.amp.autocast("cuda", dtype=amp_dtype):
+                            logits, _, _, _, hidden, _, _ = bb.forward_packed(
+                                obs,
+                                legal,
+                                cap_b=cap_b,
+                                cap_c=cap_c,
+                                packed_bits=False,
+                                canonical_board=True,
+                                preview_dense=prev,
+                            )
+                    else:
+                        logits, _, _, _, hidden, _, _ = bb.forward_packed(
+                            obs,
+                            legal,
+                            cap_b=cap_b,
+                            cap_c=cap_c,
+                            packed_bits=False,
+                            canonical_board=True,
+                            preview_dense=prev,
+                        )
+                    h = hidden.float()
+                    if dual_critic:
+                        b_val = battle_critic(h)
+                        o_val = outside_critic(h)
+                        value = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+                    else:
+                        value = critic(h).squeeze(-1)
+                    log_probs = F.log_softmax(logits, dim=-1)
+                    probs = log_probs.exp()
+                    safe_lp = torch.where(probs > 0, log_probs, torch.zeros_like(log_probs))
+                    entropy = -(probs * safe_lp).sum(dim=-1)
+                    new_lp = log_probs.gather(1, action.unsqueeze(1)).squeeze(1)
+                    log_ratio = new_lp - behavior_lp
+                    ratio = log_ratio.exp()
+                    surr1 = ratio * advantage
+                    surr2 = ratio.clamp(1.0 - clip, 1.0 + clip) * advantage
+                    w_sum = weight.sum().clamp(min=1.0)
+                    policy_loss = -(torch.minimum(surr1, surr2) * weight).sum() / w_sum
+                    value_loss = (((value - target) ** 2) * weight).sum() / w_sum
+                    ent_w = torch.where(obs[:, 0] == PHASE_BATTLE, b_ent, o_ent)
+                    ent_term = (ent_w * entropy * weight).sum() / w_sum
+                    loss = policy_loss + 0.5 * value_loss - ent_term
+                    with torch.no_grad():
+                        ent_mean = (entropy * weight).sum() / w_sum
+                        kl = ((torch.expm1(log_ratio) - log_ratio) * weight).sum() / w_sum
+                    return loss, policy_loss.detach(), value_loss.detach(), ent_mean, kl
+            else:
+                @torch.compile(mode="default")
+                def _ppo_step_loss(
+                    obs: torch.Tensor,
+                    legal: torch.Tensor,
+                    action: torch.Tensor,
+                    behavior_lp: torch.Tensor,
+                    advantage: torch.Tensor,
+                    target: torch.Tensor,
+                    weight: torch.Tensor,
+                ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                    if use_amp:
+                        with torch.amp.autocast("cuda", dtype=amp_dtype):
+                            logits, _, _, _, hidden, _, _ = bb.forward_packed(
+                                obs,
+                                legal,
+                                cap_b=cap_b,
+                                cap_c=cap_c,
+                                packed_bits=False,
+                                canonical_board=True,
+                            )
+                    else:
                         logits, _, _, _, hidden, _, _ = bb.forward_packed(
                             obs,
                             legal,
@@ -913,42 +1153,32 @@ class FastPPORunner:
                             packed_bits=False,
                             canonical_board=True,
                         )
-                else:
-                    logits, _, _, _, hidden, _, _ = bb.forward_packed(
-                        obs,
-                        legal,
-                        cap_b=cap_b,
-                        cap_c=cap_c,
-                        packed_bits=False,
-                        canonical_board=True,
-                    )
-                h = hidden.float()
-                if dual_critic:
-                    b_val = battle_critic(h)
-                    o_val = outside_critic(h)
-                    value = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
-                else:
-                    value = critic(h).squeeze(-1)
-                log_probs = F.log_softmax(logits, dim=-1)
-                probs = log_probs.exp()
-                # Safe entropy: 0 * (-inf) -> 0 without NaN.
-                safe_lp = torch.where(probs > 0, log_probs, torch.zeros_like(log_probs))
-                entropy = -(probs * safe_lp).sum(dim=-1)
-                new_lp = log_probs.gather(1, action.unsqueeze(1)).squeeze(1)
-                log_ratio = new_lp - behavior_lp
-                ratio = log_ratio.exp()
-                surr1 = ratio * advantage
-                surr2 = ratio.clamp(1.0 - clip, 1.0 + clip) * advantage
-                w_sum = weight.sum().clamp(min=1.0)
-                policy_loss = -(torch.minimum(surr1, surr2) * weight).sum() / w_sum
-                value_loss = (((value - target) ** 2) * weight).sum() / w_sum
-                ent_w = torch.where(obs[:, 0] == PHASE_BATTLE, b_ent, o_ent)
-                ent_term = (ent_w * entropy * weight).sum() / w_sum
-                loss = policy_loss + 0.5 * value_loss - ent_term
-                with torch.no_grad():
-                    ent_mean = (entropy * weight).sum() / w_sum
-                    kl = ((torch.expm1(log_ratio) - log_ratio) * weight).sum() / w_sum
-                return loss, policy_loss.detach(), value_loss.detach(), ent_mean, kl
+                    h = hidden.float()
+                    if dual_critic:
+                        b_val = battle_critic(h)
+                        o_val = outside_critic(h)
+                        value = torch.where((obs[:, 0] == PHASE_BATTLE).unsqueeze(-1), b_val, o_val).squeeze(-1)
+                    else:
+                        value = critic(h).squeeze(-1)
+                    log_probs = F.log_softmax(logits, dim=-1)
+                    probs = log_probs.exp()
+                    safe_lp = torch.where(probs > 0, log_probs, torch.zeros_like(log_probs))
+                    entropy = -(probs * safe_lp).sum(dim=-1)
+                    new_lp = log_probs.gather(1, action.unsqueeze(1)).squeeze(1)
+                    log_ratio = new_lp - behavior_lp
+                    ratio = log_ratio.exp()
+                    surr1 = ratio * advantage
+                    surr2 = ratio.clamp(1.0 - clip, 1.0 + clip) * advantage
+                    w_sum = weight.sum().clamp(min=1.0)
+                    policy_loss = -(torch.minimum(surr1, surr2) * weight).sum() / w_sum
+                    value_loss = (((value - target) ** 2) * weight).sum() / w_sum
+                    ent_w = torch.where(obs[:, 0] == PHASE_BATTLE, b_ent, o_ent)
+                    ent_term = (ent_w * entropy * weight).sum() / w_sum
+                    loss = policy_loss + 0.5 * value_loss - ent_term
+                    with torch.no_grad():
+                        ent_mean = (entropy * weight).sum() / w_sum
+                        kl = ((torch.expm1(log_ratio) - log_ratio) * weight).sum() / w_sum
+                    return loss, policy_loss.detach(), value_loss.detach(), ent_mean, kl
 
             fwd_fn = _ppo_step_loss
             self._ppo_fwd_cache[fwd_key] = fwd_fn
@@ -967,21 +1197,35 @@ class FastPPORunner:
             for p, st in opt.state.items()
         }
 
-        # Keep dropout disabled (matches train_legend_ppo.py model.eval() during update).
-        self.ppo_policy.eval()
-        self._stream.wait_stream(torch.cuda.current_stream(self.device))
-        with torch.cuda.stream(self._stream):
-            for _ in range(3):
-                opt.zero_grad(set_to_none=False)
-                loss, pl, vl, em, kl = fwd_fn(
+        def _call_fwd():
+            if use_prev:
+                return fwd_fn(
                     self._slab_obs.index_select(0, s_idx),
                     self._slab_legal.index_select(0, s_idx),
+                    self._slab_prev.index_select(0, s_idx),
                     self._slab_act.index_select(0, s_idx),
                     self._slab_lp.index_select(0, s_idx),
                     self._slab_adv.index_select(0, s_idx),
                     self._slab_ret.index_select(0, s_idx),
                     s_weight,
                 )
+            return fwd_fn(
+                self._slab_obs.index_select(0, s_idx),
+                self._slab_legal.index_select(0, s_idx),
+                self._slab_act.index_select(0, s_idx),
+                self._slab_lp.index_select(0, s_idx),
+                self._slab_adv.index_select(0, s_idx),
+                self._slab_ret.index_select(0, s_idx),
+                s_weight,
+            )
+
+        # Keep dropout disabled (matches train_legend_ppo.py model.eval() during update).
+        self.ppo_policy.eval()
+        self._stream.wait_stream(torch.cuda.current_stream(self.device))
+        with torch.cuda.stream(self._stream):
+            for _ in range(3):
+                opt.zero_grad(set_to_none=False)
+                loss, pl, vl, em, kl = _call_fwd()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(params, 1.0)
                 opt.step()
@@ -993,15 +1237,7 @@ class FastPPORunner:
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph, stream=self._stream):
             torch._foreach_zero_(grads)
-            loss, pl, vl, em, kl = fwd_fn(
-                self._slab_obs.index_select(0, s_idx),
-                self._slab_legal.index_select(0, s_idx),
-                self._slab_act.index_select(0, s_idx),
-                self._slab_lp.index_select(0, s_idx),
-                self._slab_adv.index_select(0, s_idx),
-                self._slab_ret.index_select(0, s_idx),
-                s_weight,
-            )
+            loss, pl, vl, em, kl = _call_fwd()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0)
             opt.step()
