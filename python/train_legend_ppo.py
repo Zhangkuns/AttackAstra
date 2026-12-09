@@ -20,7 +20,7 @@ from torch.nn import functional as F
 from astrals import Batch, LEGEND_PREVIEW_DIM, Status
 from eval_legend_model import (BATTLE, CAMP, DRAFT, VICTORY, cleared, evaluate_campaigns,
                                MAX_BATTLE_ACTIONS, MAX_DECISIONS)
-from fast_entity_v2 import FastPPORunner, fast_gpu_enabled, unwrap_entity_v2
+from fast_entity_v2 import FastPPORunner, fast_gpu_enabled, set_optimizer_lr, unwrap_entity_v2
 from offline_data import ABI, CONTRACT, load_dataset
 from train_offline import (
     CHECKPOINT_FORMAT,
@@ -50,6 +50,29 @@ def scheduled_lr(step: int, base_lr: float, warmup_updates: int) -> float:
         return float(base_lr)
     frac = max(0.0, float(step)) / float(warmup_updates)
     return float(base_lr) * (0.1 + 0.9 * frac)
+
+
+def build_ppo_optimizer(model, args, *, use_fast: bool) -> torch.optim.Optimizer:
+    base_lr = float(args.lr)
+    if use_fast:
+        base_lr = torch.tensor(base_lr, dtype=torch.float32, device=args.device)
+    params = model.parameters()
+    backbone = unwrap_entity_v2(model)
+    text_params = backbone.text_prior_parameters() if backbone is not None else []
+    if text_params:
+        text_ids = {id(p) for p in text_params}
+        text_lr = args.lr * args.text_prior_lr_scale
+        if use_fast:
+            text_lr = torch.tensor(text_lr, dtype=torch.float32, device=args.device)
+        params = [
+            dict(params=[p for p in params if id(p) not in text_ids],
+                 lr=base_lr, lr_scale=1.0, weight_decay=0.0),
+            dict(params=text_params, lr=text_lr, lr_scale=args.text_prior_lr_scale,
+                 weight_decay=args.text_prior_weight_decay),
+        ]
+    if use_fast:
+        return torch.optim.Adam(params, lr=base_lr, eps=1e-5, fused=True, capturable=True)
+    return torch.optim.Adam(params, lr=base_lr, eps=1e-5)
 
 
 def export_optimizer_state(optimizer: torch.optim.Optimizer) -> dict:
@@ -100,13 +123,19 @@ def restore_optimizer_state(
             return False
     sd = copy.deepcopy(saved_state)
     merged_groups = []
-    for sg, tg in zip(sd["param_groups"], optimizer.param_groups):
+    target_lrs = []
+    for i, (sg, tg) in enumerate(zip(sd["param_groups"], optimizer.param_groups)):
         merged = {k: v for k, v in tg.items() if k != "params"}
         merged["params"] = list(sg["params"])
-        merged["lr"] = lr_tensor if lr_tensor is not None else float(base_lr)
+        target_lr = lr_tensor if i == 0 and lr_tensor is not None else tg["lr"]
+        target_lrs.append(target_lr)
         merged_groups.append(merged)
     sd["param_groups"] = merged_groups
     optimizer.load_state_dict(sd)
+    # load_state_dict deep-copies group options. Reattach the live tensors before scaling.
+    for group, target_lr in zip(optimizer.param_groups, target_lrs):
+        group["lr"] = target_lr
+    set_optimizer_lr(optimizer, float(base_lr))
     dev = torch.device(device)
     step_on_dev = lr_tensor is not None or any(
         bool(g.get("capturable", False)) or bool(g.get("fused", False))
@@ -119,9 +148,6 @@ def restore_optimizer_state(
                     st[k] = v.to(device=dev if step_on_dev else torch.device("cpu"), dtype=torch.float32)
                 else:
                     st[k] = v.to(device=p.device, dtype=p.dtype)
-    if lr_tensor is not None:
-        for g in optimizer.param_groups:
-            g["lr"] = lr_tensor
     return True
 
 
@@ -292,7 +318,7 @@ def _snapshot_ppo_payload(
     snap = dict(base_payload)
     snap["model"] = {
         "module": base_payload["model"]["module"],
-        "config": copy.deepcopy(base_payload["model"]["config"]),
+        "config": model.policy.spec(),
         "state_dict": {k: v.detach().cpu().clone() for k, v in model.policy.state_dict().items()},
     }
     snap.update(
@@ -774,11 +800,7 @@ def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, to
             nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
             if warmup_updates > 0 and total_updates <= warmup_updates:
                 current_lr = scheduled_lr(total_updates, args.lr, warmup_updates)
-                for group in optimizer.param_groups:
-                    if torch.is_tensor(group["lr"]):
-                        group["lr"].fill_(current_lr)
-                    else:
-                        group["lr"] = current_lr
+                set_optimizer_lr(optimizer, current_lr)
             optimizer.step()
             with torch.no_grad():
                 kl = (torch.expm1(log_ratio) - log_ratio).mean()
@@ -789,10 +811,14 @@ def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, to
         averages = total / minibatches
         if averages[-1] > KL_LIMIT:
             break
-    return dict(zip(("policy_loss", "value_mse", "entropy", "approx_kl"), map(float, averages)),
-                epochs=epoch + 1, optimizer_steps=updates, lr=current_lr,
-                outside_rows=int(outside.sum()), battle_rows=int((~outside).sum()),
-                excluded_rows=int((~valid).sum()))
+    metrics = dict(zip(("policy_loss", "value_mse", "entropy", "approx_kl"), map(float, averages)),
+                   epochs=epoch + 1, optimizer_steps=updates, lr=current_lr,
+                   outside_rows=int(outside.sum()), battle_rows=int((~outside).sum()),
+                   excluded_rows=int((~valid).sum()))
+    backbone = unwrap_entity_v2(model)
+    if backbone is not None and (gates := backbone.text_prior_gate_stats()):
+        metrics["text_prior_gates"] = gates
+    return metrics
 
 
 @dataclass
@@ -1088,7 +1114,7 @@ def update_fast(runner: FastPPORunner, segments, buf_obs, buf_legal, args, rng):
     averages, epochs_ran, updates = runner.run_ppo_update(
         n_valid, rng, epochs=EPOCHS, kl_limit=KL_LIMIT
     )
-    return dict(
+    metrics = dict(
         zip(("policy_loss", "value_mse", "entropy", "approx_kl"), map(float, averages)),
         epochs=epochs_ran,
         optimizer_steps=updates,
@@ -1097,6 +1123,9 @@ def update_fast(runner: FastPPORunner, segments, buf_obs, buf_legal, args, rng):
         battle_rows=int((~outside).sum()),
         excluded_rows=int((~valid).sum()),
     )
+    if gates := runner.backbone.text_prior_gate_stats():
+        metrics["text_prior_gates"] = gates
+    return metrics
 
 
 def main():
@@ -1113,6 +1142,12 @@ def main():
                         help="enable static entity attribute priors in fresh EntityV2 model")
     parser.add_argument("--text-prior-path", type=str, default=None,
                         help="optional .npz/.pt offline text prior path for --init-fresh --use-entity-priors")
+    parser.add_argument("--text-prior-mode", choices=("gated", "concat"), default="gated",
+                        help="text prior architecture for fresh models; resumed models use their checkpoint mode")
+    parser.add_argument("--text-prior-lr-scale", type=float, default=0.2,
+                        help="learning rate multiplier for gated text prior parameters")
+    parser.add_argument("--text-prior-weight-decay", type=float, default=0.0,
+                        help="Adam weight decay for gated text prior parameters")
     parser.add_argument("--use-preview", action="store_true",
                         help="enable 10-dim deterministic 1-step battle action previews in fresh EntityV2 model")
     parser.add_argument("--save-last", action="store_true",
@@ -1194,6 +1229,10 @@ def main():
         or args.d_model % args.heads != 0
     ):
         parser.error("invalid --d-model / --layers / --heads / --ffn-width settings")
+    if not np.isfinite(args.text_prior_lr_scale) or args.text_prior_lr_scale <= 0:
+        parser.error("--text-prior-lr-scale must be finite and > 0")
+    if not np.isfinite(args.text_prior_weight_decay) or args.text_prior_weight_decay < 0:
+        parser.error("--text-prior-weight-decay must be finite and >= 0")
     if args.text_prior_path is not None and not args.init_fresh:
         parser.error("--text-prior-path requires --init-fresh")
     if args.text_prior_path is not None and not args.use_entity_priors:
@@ -1258,6 +1297,8 @@ def main():
             preview_dim=LEGEND_PREVIEW_DIM if args.use_preview else 0,
             text_prior_path=args.text_prior_path,
         )
+        if args.text_prior_path is not None or args.text_prior_mode != "gated":
+            fresh_kwargs["text_prior_mode"] = args.text_prior_mode
         policy_adapter = make_policy("entity_v2", fresh_kwargs)
         payload = {
             "format": CHECKPOINT_FORMAT,
@@ -1296,12 +1337,8 @@ def main():
         outside_critic_state=outside_critic_state,
     ).to(args.device)
     use_fast = fast_gpu_enabled(model, args.device)
-    if use_fast:
-        lr_tensor = torch.tensor(args.lr, dtype=torch.float32, device=args.device)
-        optimizer = torch.optim.Adam(model.parameters(), lr=lr_tensor, eps=1e-5, fused=True, capturable=True)
-    else:
-        lr_tensor = None
-        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
+    optimizer = build_ppo_optimizer(model, args, use_fast=use_fast)
+    lr_tensor = optimizer.param_groups[0]["lr"] if use_fast else None
     saved_opt = payload.get("ppo_optimizer")
     critic_arch_matches = bool(args.dual_critic) == ckpt_dual_critic
     optimizer_restored = False
@@ -1331,6 +1368,9 @@ def main():
                     if bb_cfg is not None else False,
                     text_prior_path=getattr(bb_cfg, "text_prior_path", None)
                     if bb_cfg is not None else None,
+                    text_prior_mode=getattr(bb_cfg, "text_prior_mode", args.text_prior_mode),
+                    text_prior_lr_scale=args.text_prior_lr_scale,
+                    text_prior_weight_decay=args.text_prior_weight_decay,
                     reference="AlphaDefect-Public@51b6ccba61d181740a040be0d76874a8f72ad544", gamma=1.0, micro_lambda=MICRO_LAMBDA,
                     macro_lambda=MACRO_LAMBDA, clip=CLIP, epochs=EPOCHS, kl_limit=KL_LIMIT,
                     entropy_battle=BATTLE_ENTROPY, entropy_outside=OUTSIDE_ENTROPY,
@@ -1345,6 +1385,8 @@ def main():
                     xp_reward_cap=float(args.xp_reward_cap),
                     reward="battle win +1, loss -1" if starts is not None else "clear_reward per clear; victory +1, defeat -1",
                     dev_seeds=dev_seeds, settings={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()})
+    if bb_cfg is not None and bb_cfg.text_prior_scale is not None:
+        training["text_prior_scale"] = bb_cfg.text_prior_scale
     if starts is not None:
         training["battle_data_manifest"] = battle_manifest
     if snapshot_pool is not None:

@@ -170,6 +170,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from functools import lru_cache
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -459,6 +460,8 @@ class EntityV2Config:
     use_entity_priors: bool = False
     preview_dim: int = 0
     text_prior_path: str | None = None
+    text_prior_mode: str = "gated"
+    text_prior_scale: float | None = None
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.heads <= 0 or self.d_model % self.heads:
@@ -482,8 +485,16 @@ class EntityV2Config:
             )
         self.use_entity_priors = bool(self.use_entity_priors)
         self.preview_dim = int(self.preview_dim)
+        if self.text_prior_mode not in ("gated", "concat"):
+            raise ValueError("text_prior_mode must be gated or concat")
         if self.text_prior_path is not None:
             self.text_prior_path = str(self.text_prior_path)
+        if self.text_prior_scale is not None:
+            self.text_prior_scale = float(self.text_prior_scale)
+            if not math.isfinite(self.text_prior_scale) or self.text_prior_scale <= 0.0:
+                raise ValueError("text_prior_scale must be finite and positive")
+        elif self.use_entity_priors and self.text_prior_path is not None and self.text_prior_mode == "gated":
+            self.text_prior_scale = self.d_model ** -0.5
         if self.preview_dim not in (0, DENSE_PREVIEW_DIM):
             raise ValueError(
                 f"preview_dim must be 0 or {DENSE_PREVIEW_DIM}, got {self.preview_dim}"
@@ -707,6 +718,44 @@ class _EncoderLayer(nn.Module):
 # ---------------------------------------------------------------------------
 
 
+_TEXT_PRIOR_FAMILIES = ("job", "upgrade", "scroll", "summon")
+
+
+def _with_checkpoint_text_prior_defaults(
+    config: Mapping[str, Any], state_dict: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    if config.get("text_prior_path") is None:
+        return config
+    if "text_prior_mode" not in config:
+        gated = any(key.endswith("_text_prior.gate") for key in state_dict)
+        config = dict(config, text_prior_mode="gated" if gated else "concat")
+    if config["text_prior_mode"] == "gated" and "text_prior_scale" not in config:
+        # Checkpoints predating the scale used the full LayerNorm output.
+        config = dict(config, text_prior_scale=1.0)
+    return config
+
+
+class _GatedTextPrior(nn.Module):
+    """A zero-gated residual lookup over a fixed text prior table."""
+
+    def __init__(self, table, d_model: int, *, output_scale: float | None = None) -> None:
+        super().__init__()
+        self.output_scale = float(d_model ** -0.5 if output_scale is None else output_scale)
+        self.register_buffer("table", torch.tensor(table, dtype=torch.float32), persistent=True)
+        mask = torch.ones((table.shape[0], 1), dtype=torch.float32)
+        mask[0] = 0.0
+        self.register_buffer("_row_mask", mask, persistent=False)
+        self.proj = nn.Linear(table.shape[1], d_model, bias=False)
+        nn.init.normal_(self.proj.weight, std=0.02)
+        self.norm = nn.LayerNorm(d_model)
+        self.gate = nn.Parameter(torch.zeros((), dtype=torch.float32))
+
+    def forward(self, codes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        h = self.norm(self.proj(self.table.to(dtype))) * self._row_mask.to(dtype)
+        proj_table = (torch.tanh(self.gate.to(dtype)) * self.output_scale) * h
+        return F.embedding(codes, proj_table)
+
+
 class EntityV2(nn.Module):
     """Entity-token Transformer with battle and camp candidate heads."""
 
@@ -895,7 +944,8 @@ class EntityV2(nn.Module):
         if config.use_entity_priors:
             from entity_priors import build_entity_priors
 
-            priors = build_entity_priors(text_prior_path=config.text_prior_path)
+            concat_path = config.text_prior_path if config.text_prior_mode == "concat" else None
+            priors = build_entity_priors(text_prior_path=concat_path)
             self.register_buffer(
                 "job_prior_table",
                 torch.tensor(priors.job_prior, dtype=torch.float32),
@@ -967,11 +1017,63 @@ class EntityV2(nn.Module):
         self.future_out = nn.Linear(d, 1)
         self.battle_out = nn.Linear(d, 1)
 
+        # Keep the seeded initialization of every base layer independent of text priors.
+        text_tables = {}
+        if config.use_entity_priors and config.text_prior_path is not None and config.text_prior_mode == "gated":
+            from entity_priors import load_optional_text_priors
+
+            text_tables = load_optional_text_priors(config.text_prior_path)
+        for family in _TEXT_PRIOR_FAMILIES:
+            table = text_tables.get(f"{family}_text")
+            branch = _GatedTextPrior(table, d, output_scale=config.text_prior_scale) if table is not None else None
+            setattr(self, f"{family}_text_prior", branch)
+
     # -- public helpers -----------------------------------------------------
 
     def parameter_count(self) -> int:
         """Number of trainable scalar parameters."""
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    def _text_prior_branches(self) -> Iterable[tuple[str, _GatedTextPrior]]:
+        for family in _TEXT_PRIOR_FAMILIES:
+            branch = getattr(self, f"{family}_text_prior")
+            if branch is not None:
+                yield family, branch
+
+    def text_prior_parameters(self) -> list[nn.Parameter]:
+        return [p for _, branch in self._text_prior_branches() for p in branch.parameters()]
+
+    @torch.no_grad()
+    def text_prior_gate_stats(self) -> dict[str, float]:
+        branches = list(self._text_prior_branches())
+        if not branches:
+            return {}
+        gates = torch.stack([branch.gate for _, branch in branches]).tanh().tolist()
+        return {family: gate for (family, _), gate in zip(branches, gates)}
+
+    def _job_prior_embed(self, codes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        prior = self.job_prior_proj(self.job_prior_table[codes].to(dtype))
+        if self.job_text_prior is not None:
+            prior = prior + self.job_text_prior(codes, dtype).to(prior.dtype)
+        return prior
+
+    def _upgrade_prior_embed(self, codes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        prior = self.upgrade_prior_proj(self.upgrade_prior_table[codes].to(dtype))
+        if self.upgrade_text_prior is not None:
+            prior = prior + self.upgrade_text_prior(codes, dtype).to(prior.dtype)
+        return prior
+
+    def _scroll_prior_embed(self, codes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        prior = self.scroll_prior_proj(self.scroll_prior_table[codes].to(dtype))
+        if self.scroll_text_prior is not None:
+            prior = prior + self.scroll_text_prior(codes, dtype).to(prior.dtype)
+        return prior
+
+    def _summon_prior_embed(self, codes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        prior = self.summon_prior_proj(self.summon_prior_table[codes].to(dtype))
+        if self.summon_text_prior is not None:
+            prior = prior + self.summon_text_prior(codes, dtype).to(prior.dtype)
+        return prior
 
     def hero_tile_map(self, obs: torch.Tensor) -> torch.Tensor:
         """Derive ``[B, 3]`` hero -> tile indices from champion job codes.
@@ -1219,7 +1321,7 @@ class EntityV2(nn.Module):
         out = self.tile_encoder(torch.cat((values, presence, job_emb), dim=-1))
         if self.config.use_entity_priors:
             job_codes = torch.where(tile_mask, job.clamp(0, JOB_EMBEDDINGS - 1), 0)
-            out = out + self.job_prior_proj(self.job_prior_table[job_codes].to(out.dtype))
+            out = out + self._job_prior_embed(job_codes, out.dtype)
         return out
 
     def _encode_heroes(self, p: dict[str, Any]) -> torch.Tensor:
@@ -1283,7 +1385,7 @@ class EntityV2(nn.Module):
         out = self.hero_encoder(x)
         if self.config.use_entity_priors:
             hero_job_codes = self.champion_job_codes[roster]
-            out = out + self.job_prior_proj(self.job_prior_table[hero_job_codes].to(out.dtype))
+            out = out + self._job_prior_embed(hero_job_codes, out.dtype)
         return out
 
     def _encode_scrolls(self, p: dict[str, Any]) -> torch.Tensor:
@@ -1300,7 +1402,7 @@ class EntityV2(nn.Module):
         x = torch.cat((values, presence, self.scroll_id(codes), slot), dim=-1)
         out = self.scroll_encoder(x)
         if self.config.use_entity_priors:
-            out = out + self.scroll_prior_proj(self.scroll_prior_table[codes].to(out.dtype))
+            out = out + self._scroll_prior_embed(codes, out.dtype)
         return out
 
     def _encode_summons(self, p: dict[str, Any]) -> torch.Tensor:
@@ -1320,7 +1422,7 @@ class EntityV2(nn.Module):
         x = torch.cat((values, presence, self.summon_id(codes), owner, slot), dim=-1)
         out = self.summon_encoder(x)
         if self.config.use_entity_priors:
-            out = out + self.summon_prior_proj(self.summon_prior_table[codes].to(out.dtype))
+            out = out + self._summon_prior_embed(codes, out.dtype)
         return out
 
     def _encode_upgrades(self, p: dict[str, Any]) -> torch.Tensor:
@@ -1349,7 +1451,7 @@ class EntityV2(nn.Module):
         )
         out = self.upgrade_encoder(x)
         if self.config.use_entity_priors:
-            out = out + self.upgrade_prior_proj(self.upgrade_prior_table[ids].to(out.dtype))
+            out = out + self._upgrade_prior_embed(ids, out.dtype)
         return out
 
     def _encode_offers_and_slots(
@@ -1443,9 +1545,9 @@ class EntityV2(nn.Module):
             upg_c = torch.where(is_upgrade & in_range, upgrade_ids, 0).clamp(0, UPGRADE_EMBEDDINGS - 1)
             out = (
                 out
-                + self.scroll_prior_proj(self.scroll_prior_table[scr_c].to(out.dtype))
-                + self.summon_prior_proj(self.summon_prior_table[sum_c].to(out.dtype))
-                + self.upgrade_prior_proj(self.upgrade_prior_table[upg_c].to(out.dtype))
+                + self._scroll_prior_embed(scr_c, out.dtype)
+                + self._summon_prior_embed(sum_c, out.dtype)
+                + self._upgrade_prior_embed(upg_c, out.dtype)
             )
         return out, offer_present, offer_owner_slot
 
@@ -1753,9 +1855,7 @@ class EntityV2(nn.Module):
         champion_token = self.cand_champion_proj(self.champion_id(champion_code))
         if self.config.use_entity_priors:
             champ_job_code = self.champion_job_codes[champion_code]
-            champion_token = champion_token + self.job_prior_proj(
-                self.job_prior_table[champ_job_code].to(champion_token.dtype)
-            )
+            champion_token = champion_token + self._job_prior_embed(champ_job_code, champion_token.dtype)
         leader_token = self._gather_tokens(h, HERO_START + leader_slot, is_draft_leader)
         offer_token = self._gather_tokens(h, OFFER_START + offer_pos, is_pick)
         scroll_states = h[:, SCROLL_START:SCROLL_END]
@@ -1993,9 +2093,7 @@ class EntityV2(nn.Module):
         champ_tok = self.cand_champion_proj(self.champion_id(self._draft_champ_codes))
         if self.config.use_entity_priors:
             champ_job_codes = self.champion_job_codes[self._draft_champ_codes]
-            champ_tok = champ_tok + self.job_prior_proj(
-                self.job_prior_table[champ_job_codes].to(champ_tok.dtype)
-            )
+            champ_tok = champ_tok + self._job_prior_embed(champ_job_codes, champ_tok.dtype)
         role_tok = self.cand_role_proj(
             self.role_id(self.champion_roles[self._draft_champ_codes].clamp(0, 2))
         )
@@ -2229,9 +2327,7 @@ class EntityV2(nn.Module):
         champ_tok = self.cand_champion_proj(self.champion_id(self._draft_champ_codes))
         if self.config.use_entity_priors:
             champ_job_codes = self.champion_job_codes[self._draft_champ_codes]
-            champ_tok = champ_tok + self.job_prior_proj(
-                self.job_prior_table[champ_job_codes].to(champ_tok.dtype)
-            )
+            champ_tok = champ_tok + self._job_prior_embed(champ_job_codes, champ_tok.dtype)
         role_tok = self.cand_role_proj(
             self.role_id(self.champion_roles[self._draft_champ_codes].clamp(0, 2))
         )
@@ -2713,7 +2809,9 @@ def load_checkpoint(
     config_data = payload.get("model_config")
     if not isinstance(config_data, Mapping):
         raise CheckpointCompatibilityError("checkpoint is missing model_config")
-    config = EntityV2Config.from_dict(config_data)
+    config = EntityV2Config.from_dict(
+        _with_checkpoint_text_prior_defaults(config_data, payload["state_dict"])
+    )
     policy_class = payload.get("policy_class")
     model = EntityV2Policy(config) if policy_class == "EntityV2Policy" else EntityV2(config)
     model.load_state_dict(payload["state_dict"], strict=strict)

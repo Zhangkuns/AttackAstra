@@ -228,6 +228,10 @@ class PolicyAdapter(nn.Module):
             self.backbone, chosen = _construct_entity(dict(self.requested_kwargs), init_style)
             self.init_style = chosen
             self.kwargs = dict(self.requested_kwargs)
+            if self.kwargs.get("text_prior_path") is not None:
+                self.kwargs.setdefault("text_prior_mode", self.backbone.config.text_prior_mode)
+            if self.backbone.config.text_prior_scale is not None:
+                self.kwargs["text_prior_scale"] = self.backbone.config.text_prior_scale
             self.aux_probe = AuxProbe(self.obs_fields) if aux_probe else None
 
     def spec(self) -> dict:
@@ -782,8 +786,14 @@ def _check_checkpoint_compat(payload: dict) -> None:
 def checkpoint_model(payload: dict) -> PolicyAdapter:
     _check_checkpoint_compat(payload)
     model = payload["model"]
-    adapter = adapter_from_spec(model["config"])
-    adapter.load_state_dict(model["state_dict"])
+    spec = model["config"]
+    state_dict = model["state_dict"]
+    if spec["module"] == "entity_v2":
+        from entity_v2 import _with_checkpoint_text_prior_defaults
+
+        spec = dict(spec, kwargs=_with_checkpoint_text_prior_defaults(spec["kwargs"], state_dict))
+    adapter = adapter_from_spec(spec)
+    adapter.load_state_dict(state_dict)
     adapter.eval()
     return adapter
 
@@ -900,9 +910,7 @@ def _build_adapter(args, parser: argparse.ArgumentParser) -> tuple[PolicyAdapter
         spec = payload["model"]["config"]
         if args.model not in ("auto", spec["module"]):
             parser.error(f"--init uses {spec['module']!r}, but --model is {args.model!r}")
-        adapter = adapter_from_spec(spec)
-        adapter.load_state_dict(payload["model"]["state_dict"])
-        return adapter, payload
+        return checkpoint_model(payload).train(), payload
     kwargs = _parse_model_config(args.model_config)
     if args.model == "auto":
         try:

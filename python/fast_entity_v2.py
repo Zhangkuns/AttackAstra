@@ -49,6 +49,16 @@ def unwrap_entity_v2(model: nn.Module | None) -> EntityV2 | None:
     return None
 
 
+def set_optimizer_lr(optimizer: torch.optim.Optimizer, base_lr: float) -> None:
+    """Update each group's scaled LR without replacing tensors used by CUDA graphs."""
+    for group in optimizer.param_groups:
+        lr = base_lr * group.get("lr_scale", 1.0)
+        if torch.is_tensor(group["lr"]):
+            group["lr"].fill_(lr)
+        else:
+            group["lr"] = lr
+
+
 def fast_gpu_enabled(model: nn.Module | None, device: str | torch.device) -> bool:
     """Return True when CUDA-Graphed fast EntityV2 execution should be used."""
     if os.environ.get("ASTRA_DISABLE_FAST_GPU", "").strip() in ("1", "true", "yes"):
@@ -687,15 +697,13 @@ class FastPPORunner:
             return self.base_lr
         return self.base_lr * (0.1 + 0.9 * (float(step) / float(self.warmup_updates)))
 
+    def _set_lr(self, base_lr: float) -> None:
+        set_optimizer_lr(self.optimizer, base_lr)
+        self.current_lr = base_lr
+
     def _apply_step_lr(self) -> None:
         if self.warmup_updates > 0 and self.total_updates <= self.warmup_updates:
-            lr_val = self._scheduled_lr(self.total_updates)
-            self.current_lr = lr_val
-            if self.lr_tensor is not None:
-                self.lr_tensor.fill_(lr_val)
-            else:
-                for group in self.optimizer.param_groups:
-                    group["lr"] = lr_val
+            self._set_lr(self._scheduled_lr(self.total_updates))
 
     def _build_rollout_graph(self, bs: int | None = None) -> dict[str, Any]:
         bs = self.rollout_slots if bs is None else int(bs)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 import tempfile
@@ -33,13 +34,14 @@ from entity_v2 import (
     EntityV2,
     EntityV2Config,
     EntityV2Policy,
+    _GatedTextPrior,
     load_checkpoint as load_entity_v2_checkpoint,
     save_checkpoint as save_entity_v2_checkpoint,
 )
 import eval_legend_model
 from fast_entity_v2 import FastEvalRunner, FastPPORunner
 import train_legend_ppo as ppo
-from train_offline import checkpoint_model, load_checkpoint, make_policy
+from train_offline import CONTRACT, checkpoint_model, feature_schema, load_checkpoint, make_policy
 
 
 class RustBattlePreviewTests(unittest.TestCase):
@@ -186,6 +188,28 @@ class EntityPriorsTests(unittest.TestCase):
 
 
 class EntityV2P2ParityTests(unittest.TestCase):
+    def test_gated_text_prior_scale_and_padding(self):
+        d_model = 256
+        branch = _GatedTextPrior(np.eye(8, dtype=np.float32), d_model)
+        self.assertEqual(branch.output_scale, 0.0625)
+        with torch.no_grad():
+            branch.gate.fill_(2.0)
+            output = branch(torch.arange(8), torch.float32)
+            self.assertEqual(output[0].count_nonzero().item(), 0)
+            norms = output[1:].norm(dim=-1) / branch.gate.tanh()
+            torch.testing.assert_close(norms, torch.ones_like(norms), atol=0.03, rtol=0.0)
+
+    def test_text_prior_config_scale_defaults_and_validation(self):
+        kwargs = dict(d_model=256, use_entity_priors=True, text_prior_path="text.npz")
+        self.assertEqual(EntityV2Config(**kwargs).text_prior_scale, 0.0625)
+        self.assertEqual(EntityV2Config(**kwargs, text_prior_scale=1).text_prior_scale, 1.0)
+        self.assertIsNone(EntityV2Config(**kwargs, text_prior_mode="concat").text_prior_scale)
+        self.assertIsNone(EntityV2Config(use_entity_priors=True).text_prior_scale)
+        self.assertIsNone(EntityV2Config(text_prior_path="text.npz").text_prior_scale)
+        for scale in (0.0, -0.1, float("inf"), float("nan")):
+            with self.subTest(scale=scale), self.assertRaisesRegex(ValueError, "text_prior_scale"):
+                EntityV2Config(**kwargs, text_prior_scale=scale)
+
     def _sample_real_batch(self, count: int = 8):
         with Batch(np.arange(1000, 1000 + count, dtype=np.uint64), workers=2, scenario="legend-full-random") as env:
             obs, leg = env.observe()
@@ -541,6 +565,7 @@ class PPOP2IntegrationTests(unittest.TestCase):
                 "--ffn-width", "128",
                 "--use-entity-priors",
                 "--text-prior-path", qwen_rel,
+                "--text-prior-weight-decay", "0.01",
                 "--use-preview",
                 "--dual-critic",
                 "--dynamic-seeds",
@@ -580,15 +605,11 @@ class PPOP2IntegrationTests(unittest.TestCase):
                 self.assertIn("ppo_outside_critic", payload)
 
                 reloaded = checkpoint_model(payload)
-                bb = reloaded.backbone
-                self.assertEqual(tuple(bb.job_prior_table.shape), (48, 47))
-                self.assertEqual(tuple(bb.scroll_prior_table.shape), (85, 78))
-                self.assertEqual(tuple(bb.summon_prior_table.shape), (79, 87))
-                self.assertEqual(tuple(bb.upgrade_prior_table.shape), (229, 124))
-                self.assertEqual(bb.job_prior_proj.in_features, 47)
-                self.assertEqual(bb.scroll_prior_proj.in_features, 78)
-                self.assertEqual(bb.summon_prior_proj.in_features, 87)
-                self.assertEqual(bb.upgrade_prior_proj.in_features, 124)
+                self._assert_qwen4_gated_shapes(reloaded.backbone)
+                self._assert_qwen4_optimizer(payload)
+            # The best checkpoint can still be the iteration-zero evaluation.
+            self._assert_qwen4_gates(load_checkpoint(last_path)["metrics"]["update"])
+            self._assert_qwen4_gates(lines[-1]["update"])
 
             # Resume from <out>.last.pt and verify optimizer + dual critic + text_prior_path restore cleanly.
             out_resume = Path(tmp) / "resumed_qwen4.pt"
@@ -596,6 +617,7 @@ class PPOP2IntegrationTests(unittest.TestCase):
                 sys.executable,
                 str(Path(__file__).resolve().parent / "train_legend_ppo.py"),
                 "--init", str(last_path),
+                "--text-prior-weight-decay", "0.01",
                 "--dual-critic",
                 "--dynamic-seeds",
                 "--save-last",
@@ -618,89 +640,247 @@ class PPOP2IntegrationTests(unittest.TestCase):
             self.assertEqual(res_payload["training"]["text_prior_path"], qwen_rel)
             self.assertTrue(res_payload["ppo_dual_critic"])
             reloaded_res = checkpoint_model(res_payload)
-            self.assertEqual(tuple(reloaded_res.backbone.upgrade_prior_table.shape), (229, 124))
+            self._assert_qwen4_gated_shapes(reloaded_res.backbone)
+            self._assert_qwen4_optimizer(res_payload)
+            self._assert_qwen4_gates(res_payload["metrics"]["update"])
 
-    def test_qwen4_256d_6l_parity_and_gradient_flow(self):
-        repo_root = Path(__file__).resolve().parents[1]
-        qwen_abs = repo_root / "data/entity-qwen4-priors.npz"
-        if not qwen_abs.is_file():
-            self.skipTest(f"{qwen_abs} not present")
-        priors = build_entity_priors(text_prior_path=qwen_abs)
-        self.assertEqual(priors.job_prior.shape, (48, 47))
-        self.assertEqual(priors.scroll_prior.shape, (85, 78))
-        self.assertEqual(priors.summon_prior.shape, (79, 87))
-        self.assertEqual(priors.upgrade_prior.shape, (229, 124))
-        for name in ("job_prior", "scroll_prior", "summon_prior", "upgrade_prior"):
-            arr = getattr(priors, name)
-            self.assertTrue(np.all(arr[0] == 0.0), f"{name} row 0 must be strictly zeros")
-            self.assertTrue(np.isfinite(arr).all(), f"{name} must be finite")
-            self.assertTrue(np.all(np.abs(arr[1:]).sum(axis=1) > 0.0), f"{name} rows 1..N must be non-zero")
+    def _assert_qwen4_gated_shapes(self, model):
+        self.assertEqual(model.config.text_prior_mode, "gated")
+        self.assertEqual(model.config.text_prior_scale, model.d_model ** -0.5)
+        for family, rows, features, text_features in (
+            ("job", JOB_ROWS, 15, 32), ("upgrade", UPGRADE_ROWS, 76, 48),
+            ("scroll", SCROLL_ROWS, 30, 48), ("summon", SUMMON_ROWS, 39, 48),
+        ):
+            branch = getattr(model, f"{family}_text_prior")
+            self.assertEqual(tuple(getattr(model, f"{family}_prior_table").shape), (rows, features))
+            self.assertEqual(getattr(model, f"{family}_prior_proj").in_features, features)
+            self.assertEqual(tuple(branch.table.shape), (rows, text_features))
+            self.assertEqual(branch.proj.in_features, text_features)
+            self.assertEqual(branch.output_scale, model.config.text_prior_scale)
 
-        # Sample a batch with battle + camp/draft states containing upgrades/scrolls/summons/jobs.
-        with Batch(np.arange(2000, 2008, dtype=np.uint64), workers=2, scenario="legend-full-random") as env:
-            obs, leg = env.observe()
-            acts = np.full(8, -1, dtype=np.int32)
-            for i in range(6):
-                acts[i] = int(np.flatnonzero(leg[i])[0])
-            obs, leg, _ = env.step(acts)
-            obs_np = obs.copy()
-            leg_np = leg.copy()
-            prev_np = env.battle_previews().copy()
-        # Ensure at least one upgrade code is present in slot 0..1 so upgrade_prior_proj receives gradient.
-        obs_np[0, 392:394] = [obs_np[0, 372], 1]
+    def _assert_qwen4_optimizer(self, payload):
+        training = payload["training"]
+        self.assertEqual(training["text_prior_mode"], "gated")
+        kwargs = payload["model"]["config"]["kwargs"]
+        self.assertEqual(kwargs["text_prior_scale"], kwargs["d_model"] ** -0.5)
+        self.assertEqual(training["text_prior_scale"], kwargs["text_prior_scale"])
+        self.assertEqual(training["text_prior_lr_scale"], 0.2)
+        self.assertEqual(training["text_prior_weight_decay"], 0.01)
+        base, text = payload["ppo_optimizer"]["param_groups"]
+        self.assertEqual(base["lr_scale"], 1.0)
+        self.assertEqual(text["lr_scale"], 0.2)
+        self.assertEqual(base["weight_decay"], 0.0)
+        self.assertEqual(text["weight_decay"], 0.01)
+        self.assertAlmostEqual(text["lr"], base["lr"] * 0.2)
+        self.assertTrue(set(base["params"]).isdisjoint(text["params"]))
+        self.assertEqual(len(text["params"]), 16)
 
+    def _assert_qwen4_gates(self, update):
+        gates = update["text_prior_gates"]
+        self.assertEqual(set(gates), {"job", "upgrade", "scroll", "summon"})
+        self.assertTrue(all(-1.0 < value < 1.0 for value in gates.values()))
+        self.assertTrue(any(gates.values()))
+
+    def _qwen_path(self):
+        path = Path(__file__).resolve().parents[1] / "data/entity-qwen4-priors.npz"
+        if not path.is_file():
+            self.skipTest(f"{path} not present")
+        return path
+
+    def _gated_parity(self, device):
+        qwen_abs = self._qwen_path()
+        obs_np, leg_np, prev_np = EntityV2P2ParityTests()._sample_real_batch(4)
+        obs_np[0, 392:394] = [obs_np[0, 372], 1]  # Include a known upgrade ID.
+        kwargs = dict(d_model=64, layers=2, heads=4, ffn_width=128,
+                      use_entity_priors=True, preview_dim=DENSE_PREVIEW_DIM)
         torch.manual_seed(77)
-        cfg = EntityV2Config(
-            d_model=256,
-            layers=6,
-            heads=8,
-            ffn_width=1024,
-            use_entity_priors=True,
-            preview_dim=DENSE_PREVIEW_DIM,
-            text_prior_path=str(qwen_abs),
+        base = EntityV2Policy(EntityV2Config(**kwargs)).to(device).eval()
+        torch.manual_seed(77)
+        model = EntityV2Policy(EntityV2Config(**kwargs, text_prior_path=str(qwen_abs))).to(device).eval()
+        self._assert_qwen4_gated_shapes(model)
+        self.assertEqual(len(model.text_prior_parameters()), 16)
+        self.assertFalse(base.text_prior_parameters())
+        for key, tensor in base.state_dict().items():
+            self.assertTrue(torch.equal(tensor, model.state_dict()[key]), key)
+        self.assertFalse(any(key.endswith("_row_mask") for key in model.state_dict()))
+
+        obs = torch.as_tensor(obs_np, dtype=torch.int16, device=device)
+        legal = torch.as_tensor(leg_np, dtype=torch.bool, device=device)
+        preview = torch.as_tensor(prev_np, dtype=torch.int16, device=device)
+        packed = device == "cuda"
+
+        def outputs(policy):
+            out = policy(obs, legal, preview_dense=preview)
+            yield tuple(out[k] for k in ("scores", "campaign_logit", "future_clear", "battle_logit", "hidden"))
+            for sparse in (True, False):
+                yield policy.forward_compact(obs, legal, sparse=sparse, canonical_board=True, preview_dense=preview)
+            if packed:
+                yield policy.forward_packed(obs, legal, cap_b=512, cap_c=128,
+                                            canonical_board=True, preview_dense=preview)[:5]
+
+        with torch.no_grad():
+            self.assertTrue(all(gate == 0.0 for gate in model.text_prior_gate_stats().values()))
+            for base_out, gated_out in zip(outputs(base), outputs(model)):
+                for actual, expected in zip(gated_out, base_out):
+                    self.assertTrue(torch.equal(actual, expected))
+
+        # Use a weighted readout of each family's non-padding rows to exercise all gates.
+        codes = torch.tensor([0, 1, 2, 3], device=device)
+        weights = torch.arange(1, model.d_model + 1, device=device)
+        for family in model.text_prior_gate_stats():
+            branch = getattr(model, f"{family}_text_prior")
+            lookup = getattr(model, f"_{family}_prior_embed")
+            (lookup(codes, torch.float32) * weights).sum().backward()
+            self.assertGreater(branch.gate.grad.abs().item(), 0.0)
+            self.assertEqual(branch.proj.weight.grad.count_nonzero().item(), 0)
+            model.zero_grad(set_to_none=True)
+            with torch.no_grad():
+                branch.gate.fill_(0.5)
+                branch.norm.bias.normal_(0.0, 0.1)
+                branch.proj.weight.add_(0.01)
+                self.assertEqual(branch(codes, torch.float32)[0].count_nonzero().item(), 0)
+
+        with torch.no_grad():
+            reference, *alternatives = outputs(model)
+            self.assertFalse(torch.equal(reference[0][legal], base(obs, legal, preview_dense=preview)["scores"][legal]))
+            for alternative in alternatives:
+                # Candidate scoring uses different GEMM decompositions in each forward path.
+                torch.testing.assert_close(alternative[0], reference[0], atol=1e-4, rtol=0.0)
+                for actual, expected in zip(alternative[1:], reference[1:]):
+                    torch.testing.assert_close(actual, expected, atol=1e-4, rtol=0.0)
+
+        scores = model.forward_compact(obs, legal, canonical_board=True, preview_dense=preview)[0]
+        scores[legal].square().mean().backward()
+        for family in model.text_prior_gate_stats():
+            branch = getattr(model, f"{family}_text_prior")
+            for param in (branch.gate, branch.proj.weight, branch.norm.weight):
+                self.assertGreater(param.grad.abs().sum().item(), 0.0, family)
+            self.assertGreater(getattr(model, f"{family}_prior_proj").weight.grad.abs().sum().item(), 0.0, family)
+        self.assertGreater(model.battle_candidate[0].weight.grad[:, -DENSE_PREVIEW_DIM:].abs().sum().item(), 0.0)
+
+    def test_qwen4_gated_cpu_parity_and_gradient_flow(self):
+        self._gated_parity("cpu")
+
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
+    def test_qwen4_gated_cuda_parity_and_graph_warmup(self):
+        # Compare kernels in full precision even if an earlier fast runner enabled TF32.
+        precision = torch.get_float32_matmul_precision()
+        try:
+            torch.set_float32_matmul_precision("highest")
+            self._gated_parity("cuda")
+        finally:
+            torch.set_float32_matmul_precision(precision)
+
+        adapter = make_policy("entity_v2", dict(d_model=32, layers=1, heads=4, ffn_width=64,
+                                                use_entity_priors=True, text_prior_path=str(self._qwen_path())))
+        model = ppo.PPOPolicy(adapter).to("cuda").eval()
+        args = SimpleNamespace(device="cuda", lr=1e-4, text_prior_lr_scale=0.2, text_prior_weight_decay=0.0)
+        optimizer = ppo.build_ppo_optimizer(model, args, use_fast=True)
+        lr_tensors = tuple(group["lr"] for group in optimizer.param_groups)
+        self.assertNotEqual(lr_tensors[0].data_ptr(), lr_tensors[1].data_ptr())
+        runner = FastPPORunner(model, optimizer, 2, 2, args.device, base_lr=args.lr, warmup_updates=2)
+        runner.ensure_slabs(2)
+        obs_np, legal_np, _ = EntityV2P2ParityTests()._sample_real_batch(2)
+        obs = torch.as_tensor(obs_np, dtype=torch.int16, device="cuda")
+        legal = torch.as_tensor(legal_np, dtype=torch.bool, device="cuda")
+        actions = legal.to(torch.int64).argmax(1)
+        runner._slab_obs[:2].copy_(obs)
+        runner._slab_legal[:2].copy_(legal)
+        runner._slab_act[:2].copy_(actions)
+        with torch.no_grad():
+            logits = model.policy.backbone.forward_compact(obs, legal, canonical_board=True)[0]
+            runner._slab_lp[:2].copy_(logits.log_softmax(-1).gather(1, actions[:, None]).squeeze(1))
+        runner._slab_adv[:2].copy_(torch.tensor([0.5, -0.5], device="cuda"))
+        runner._slab_ret[:2].fill_(0.3)
+        rng = np.random.default_rng(41)
+        for step in range(2):
+            averages, _, updates = runner.run_ppo_update(2, rng, epochs=1, kl_limit=ppo.KL_LIMIT)
+            self.assertEqual(updates, 1)
+            self.assertTrue(np.isfinite(averages).all())
+            for group, original_lr in zip(optimizer.param_groups, lr_tensors):
+                self.assertIs(group["lr"], original_lr)
+                expected = ppo.scheduled_lr(step, args.lr, 2) * group["lr_scale"]
+                self.assertAlmostEqual(original_lr.item(), expected, delta=1e-10)
+        self.assertTrue(any(model.policy.backbone.text_prior_gate_stats().values()))
+
+        restored = ppo.build_ppo_optimizer(model, args, use_fast=True)
+        restored_tensors = tuple(group["lr"] for group in restored.param_groups)
+        self.assertTrue(ppo.restore_optimizer_state(restored, ppo.export_optimizer_state(optimizer),
+                                                    device=args.device, base_lr=args.lr))
+        for group, original_lr in zip(restored.param_groups, restored_tensors):
+            self.assertIs(group["lr"], original_lr)
+            self.assertAlmostEqual(original_lr.item(), args.lr * group["lr_scale"], delta=1e-10)
+
+    def test_strict_load_legacy_text_prior_formats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text_path = Path(tmp) / "text.npz"
+            rng = np.random.default_rng(42)
+            np.savez(text_path, **{
+                f"{family}_text": rng.standard_normal((rows, 2)).astype(np.float32)
+                for family, rows in (
+                    ("job", JOB_ROWS), ("upgrade", UPGRADE_ROWS),
+                    ("scroll", SCROLL_ROWS), ("summon", SUMMON_ROWS),
+                )
+            })
+            obs_np, legal_np, _ = EntityV2P2ParityTests()._sample_real_batch(2)
+            obs, legal = torch.from_numpy(obs_np), torch.from_numpy(legal_np)
+            for mode, job_dim, scale in (("concat", 17, None), ("gated", 15, 1.0)):
+                with self.subTest(mode=mode), torch.no_grad():
+                    original = make_policy("entity_v2", dict(
+                        d_model=32, layers=1, heads=4, ffn_width=64,
+                        use_entity_priors=True, text_prior_path=str(text_path),
+                        text_prior_mode=mode, text_prior_scale=scale,
+                    )).eval()
+                    if mode == "concat":
+                        original.backbone.job_prior_proj.weight.fill_(0.1)
+                    for _, branch in original.backbone._text_prior_branches():
+                        branch.gate.fill_(0.5)
+                    spec = original.spec()
+                    spec["kwargs"].pop("text_prior_mode")
+                    spec["kwargs"].pop("text_prior_scale", None)
+                    loaded = checkpoint_model({
+                        "contract": CONTRACT,
+                        "feature_schema": feature_schema(),
+                        "model": {"config": spec, "state_dict": original.state_dict()},
+                    })
+                    self.assertEqual(loaded.backbone.config.text_prior_mode, mode)
+                    self.assertEqual(loaded.backbone.config.text_prior_scale, scale)
+                    self.assertEqual(loaded.backbone.job_prior_proj.in_features, job_dim)
+                    branches = list(loaded.backbone._text_prior_branches())
+                    self.assertEqual(len(branches), 0 if scale is None else 4)
+                    for family, branch in branches:
+                        self.assertEqual(branch.output_scale, 1.0, family)
+                        codes = torch.arange(branch.table.shape[0])
+                        h = branch.norm(branch.proj(branch.table)) * branch._row_mask
+                        torch.testing.assert_close(branch(codes, torch.float32), branch.gate.tanh() * h,
+                                                   rtol=0, atol=0, msg=family)
+                    torch.testing.assert_close(loaded(obs, legal).logits[legal],
+                                               original(obs, legal).logits[legal], rtol=0, atol=0)
+
+    def test_strict_load_historical_text_prior_checkpoints(self):
+        root = Path(__file__).resolve().parents[1] / ".local/offline-training/p7-p2-ablation"
+        fixtures = (
+            ("p2-struct-30m/best.pt.last.pt", "gated", 15, None),
+            ("p2-struct-qwen4-gated-scaled-30m/best.pt", "gated", 15, 0.0625),
         )
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = EntityV2Policy(cfg).to(device).eval()
-        with torch.no_grad():
-            for pname in ("job_prior_proj", "scroll_prior_proj", "summon_prior_proj", "upgrade_prior_proj"):
-                getattr(model, pname).weight.normal_(0.0, 0.05)
-
-        obs_t = torch.as_tensor(obs_np, dtype=torch.int16, device=device)
-        leg_t = torch.as_tensor(leg_np, dtype=torch.bool, device=device)
-        prev_t = torch.as_tensor(prev_np, dtype=torch.int16, device=device)
-
-        with torch.no_grad():
-            out_fwd = model(obs_t, leg_t, preview_dense=prev_t)["scores"]
-            out_cs = model.forward_compact(obs_t, leg_t, sparse=True, canonical_board=True, preview_dense=prev_t)[0]
-            out_cd = model.forward_compact(obs_t, leg_t, sparse=False, canonical_board=True, preview_dense=prev_t)[0]
-            self.assertLess(float((out_fwd[leg_t] - out_cs[leg_t]).abs().max()), 1e-4)
-            self.assertLess(float((out_fwd[leg_t] - out_cd[leg_t]).abs().max()), 1e-4)
-            if device == "cuda":
-                out_pk = model.forward_packed(
-                    obs_t, leg_t, cap_b=2048, cap_c=512, canonical_board=True, preview_dense=prev_t
-                )[0]
-                self.assertLess(float((out_fwd[leg_t] - out_pk[leg_t]).abs().max()), 1e-4)
-
-        # Verify gradient flow into all 4 prior projections AND preview weights.
-        model.zero_grad(set_to_none=True)
-        if device == "cuda":
-            scores = model.forward_packed(
-                obs_t, leg_t, cap_b=2048, cap_c=512, canonical_board=True, preview_dense=prev_t
-            )[0]
-        else:
-            scores = model.forward_compact(
-                obs_t, leg_t, sparse=True, canonical_board=True, preview_dense=prev_t
-            )[0]
-        loss = scores[leg_t].pow(2).mean()
-        loss.backward()
-        for pname in ("job_prior_proj", "scroll_prior_proj", "summon_prior_proj", "upgrade_prior_proj"):
-            g = getattr(model, pname).weight.grad
-            self.assertIsNotNone(g, f"{pname} received None grad")
-            self.assertGreater(float(g.abs().sum()), 0.0, f"{pname} received zero grad")
-        bw_grad = model.battle_candidate[0].weight.grad
-        self.assertIsNotNone(bw_grad)
-        prev_grad = bw_grad[:, -DENSE_PREVIEW_DIM:]
-        self.assertGreater(float(prev_grad.abs().sum()), 0.0, "preview weights received zero grad")
+        present = [(root / name, mode, job_dim, scale) for name, mode, job_dim, scale in fixtures
+                   if (root / name).is_file()]
+        if not present:
+            self.skipTest("local historical checkpoints not present")
+        for path, mode, job_dim, scale in present:
+            with self.subTest(path=path):
+                payload = load_checkpoint(path)
+                self.assertEqual(payload["model"]["config"]["kwargs"].get("text_prior_scale"), scale)
+                adapter = checkpoint_model(payload)
+                self.assertEqual(adapter.backbone.config.text_prior_mode, mode)
+                self.assertEqual(adapter.backbone.config.text_prior_scale, scale)
+                self.assertEqual(adapter.backbone.job_prior_proj.in_features, job_dim)
+                self.assertEqual(list(adapter.state_dict()), list(payload["model"]["state_dict"]))
+                branches = list(adapter.backbone._text_prior_branches())
+                self.assertEqual(len(branches), 0 if scale is None else 4)
+                for family, branch in branches:
+                    self.assertEqual(branch.output_scale, scale, family)
+                self.assertEqual(len(payload["ppo_optimizer"]["param_groups"]), 2 if branches else 1)
 
     def test_eval_modes_with_preview_and_slab_regrowth(self):
         torch.manual_seed(11)
