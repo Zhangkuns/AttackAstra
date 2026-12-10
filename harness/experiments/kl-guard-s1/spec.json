@@ -16,7 +16,8 @@
     "sims": 16,
     "tau": 0.9,
     "lr": 2e-05,
-    "rollout_temp": 0.7
+    "rollout_temp": 0.7,
+    "workers": 16
   },
   "acceptance": {
     "metric": "steps_per_round_median",

@@ -1,0 +1,30 @@
+{
+  "id": "throughput-batch-s1",
+  "title": "Raise rows per round by batch size only",
+  "hypothesis": "Rollout rows per round are gated by batch_size and worker count. Raising both should lift rows per round from ~12.5k toward 100k, which is the prerequisite for any step-count experiment.",
+  "commit": "9e718b771ce1bd6ce4202435ebab2363d4d1d46d",
+  "baseline_spec": "harness/experiments/kl-guard-s1/spec.json",
+  "single_variable": "batch_size",
+  "config": {
+    "batch_size": 512,
+    "workers": 16,
+    "kl_limit": 0.3,
+    "battle_ppo_weight": 0.25,
+    "dagger_beta": 0.5,
+    "epochs": 2,
+    "iterations": 8,
+    "minibatch": 256,
+    "sims": 16,
+    "tau": 0.9,
+    "lr": 2e-05,
+    "rollout_temp": 0.7
+  },
+  "acceptance": {
+    "metric": "rollout_rows_per_round",
+    "baseline": 12500,
+    "pass": ">=100000",
+    "fail": "<30000"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/throughput-batch-s1",
+  "gpu_memory_gib": 12
+}
