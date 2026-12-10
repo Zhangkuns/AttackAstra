@@ -9,47 +9,69 @@
       "status": "completed",
       "owner": "generator",
       "depends_on": [],
-      "acceptance": {"metric": "agents_md_lines", "pass": "<=80", "fail": ">80"},
-      "artifacts": ["AGENTS.md", "docs/incidents/"]
+      "acceptance": {
+        "metric": "agents_md_lines",
+        "pass": "<=80",
+        "fail": ">80"
+      },
+      "artifacts": [
+        "AGENTS.md",
+        "docs/incidents/"
+      ]
     },
     {
       "id": "harness-l2",
       "title": "Mechanical pre-launch check that refuses experiments whose declared variable cannot move",
-      "status": "planned",
+      "status": "completed",
       "owner": "generator",
-      "depends_on": ["harness-l1"],
+      "depends_on": [
+        "harness-l1"
+      ],
       "acceptance": {
         "metric": "checker_rejects_inert_variable",
         "pass": "rejects the epochs=32 + default kl_limit spec and prints a fix",
         "fail": "accepts it, or fails without a remediation line"
       },
-      "artifacts": ["harness/check_experiment.py"]
+      "artifacts": [
+        "harness/check_experiment.py"
+      ],
+      "outcome": "pass: rejects the inert epochs=32 + default kl_limit spec with a remediation line"
     },
     {
       "id": "harness-l3",
       "title": "Read-only verdict flow: eval.json plus frozen criteria, independent of the generator",
-      "status": "planned",
+      "status": "completed",
       "owner": "generator",
-      "depends_on": ["harness-l2"],
+      "depends_on": [
+        "harness-l2"
+      ],
       "acceptance": {
         "metric": "replayed_verdict",
         "pass": "replaying dagger-battleppo-v1 returns tie, not pass",
         "fail": "returns pass for a run that only reached its baseline"
       },
-      "artifacts": ["harness/eval_verdict.py"]
+      "artifacts": [
+        "harness/eval_verdict.py"
+      ],
+      "outcome": "pass: replaying dagger-battleppo-v1 returns tie for 36 vs baseline 36 with a >=40 bar"
     },
     {
       "id": "harness-l4",
       "title": "Environment self-check: GPUs with occupants, native library, deps, smoke test",
-      "status": "planned",
+      "status": "completed",
       "owner": "generator",
-      "depends_on": ["harness-l1"],
+      "depends_on": [
+        "harness-l1"
+      ],
       "acceptance": {
         "metric": "init_sh_runs",
         "pass": "prints GPU table with occupying processes and completes a smoke test",
         "fail": "silently succeeds while a required symbol or dependency is missing"
       },
-      "artifacts": ["harness/init.sh"]
+      "artifacts": [
+        "harness/init.sh"
+      ],
+      "outcome": "pass: prints the GPU table with resident processes and verifies 4 ABI symbols"
     },
     {
       "id": "dagger-battleppo",
@@ -63,7 +85,9 @@
         "pass": ">=40",
         "fail": "<=33"
       },
-      "artifacts": ["harness/experiments/dagger-battleppo-v1"],
+      "artifacts": [
+        "harness/experiments/dagger-battleppo-v1"
+      ],
       "outcome": "tie: reached 36 at round 6, ended at 33. The outcome signal demonstrably trains (battle_ppo term grew to +3488) but 830 optimizer steps cannot show a gain."
     },
     {
@@ -71,7 +95,10 @@
       "title": "Scale DAgger to a step count where the hypothesis is testable",
       "status": "abandoned",
       "owner": "generator",
-      "depends_on": ["harness-l2", "harness-l3"],
+      "depends_on": [
+        "harness-l2",
+        "harness-l3"
+      ],
       "acceptance": {
         "metric": "dev2_256",
         "baseline": 135,
@@ -92,8 +119,46 @@
         "pass": "<=30",
         "fail": ">30"
       },
-      "artifacts": ["mod/", "docs/mod-tutor/"],
+      "artifacts": [
+        "mod/",
+        "docs/mod-tutor/"
+      ],
       "outcome": "pass: 8.1 ms end to end, MC_CHECKED by mod/tools/verify.sh. Coach path needs the snapshot bridge, which is shipped."
+    },
+    {
+      "id": "kl-guard-s1",
+      "title": "Does the KL guard cap the step count",
+      "status": "failed",
+      "owner": "generator",
+      "depends_on": [
+        "harness-l2"
+      ],
+      "acceptance": {
+        "metric": "steps_per_round_median",
+        "baseline": 100,
+        "pass": ">=1000",
+        "fail": "<=200"
+      },
+      "artifacts": [
+        "harness/experiments/kl-guard-s1"
+      ],
+      "outcome": "HYPOTHESIS REFUTED. kl_limit 0.05 -> 0.3 left steps at 94-104 (median 100); the guard never fired and peak policy_kl was 0.090. Steps equal epochs*ceil(rows/minibatch) exactly, so the cap is collected data per round. Raising kl_limit cannot enable a step-count experiment; only iterations, batch size or throughput can."
+    },
+    {
+      "id": "dagger-throughput",
+      "title": "Raise collected rows per round before any scaling experiment",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": [
+        "kl-guard-s1"
+      ],
+      "acceptance": {
+        "metric": "rollout_rows_per_round",
+        "baseline": 12500,
+        "pass": ">=100000",
+        "fail": "<30000"
+      },
+      "artifacts": []
     }
   ]
 }
