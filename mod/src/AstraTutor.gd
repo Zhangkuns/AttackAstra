@@ -562,6 +562,11 @@ func _poll_capture() -> void:
 		% [_capture_decisions, backend_kind, int(description.get("scenario", -1)), int(description.get("turn", 0)),
 			(description.get("units", []) as Array).size(), legal,
 			", ".join(top), float(response.get("latency_ms", 0.0))])
+	# And what the overlay actually drew: a hint that is computed but not painted is
+	# not a hint, and the two failure modes look identical from the outside.
+	if _overlay != null and is_instance_valid(_overlay):
+		print("[AstraTutor] drew %d rings, %d labels" % [
+			int(_overlay.get("marks_drawn")), int(_overlay.get("labels_drawn"))])
 
 
 ## A cheap, throttled description of why there is no hint right now: which screen
