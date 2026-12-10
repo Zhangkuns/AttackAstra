@@ -266,7 +266,27 @@
         "harness/experiments/dagger-training-v1",
         ".local/offline-training/p7-p2-ablation/dagger-parallel-v1"
       ],
-      "outcome": "TIE, and the first positive DAgger signal. Independent evaluation over all 256 preregistered dev2 seeds with search_expansions=0: 142 wins (55.47%) against the 135 baseline, +7. The trainer reported 148 at epoch 16. Training then stalled: iterations 19-21 hit the KL guard (max_policy_kl 0.053-0.057 > kl_limit 0.05) and took 0-2 optimizer steps each, so best.pt is epoch 16 and later epochs regressed. The guard is the same one an earlier experiment measured as harmless at 798 steps; at 24 shards it becomes the binding constraint."
+      "outcome": "TIE, and the first positive DAgger signal. Independent evaluation over all 256 preregistered dev2 seeds with search_expansions=0: 142 wins (55.47%) against the 135 baseline, +7. The trainer reported 148 at epoch 16. Training then stalled: iterations 19-21 hit the KL guard (max_policy_kl 0.053-0.057 > kl_limit 0.05) and took 0-2 optimizer steps each, so best.pt is epoch 16 and later epochs regressed. The guard is the same one an earlier experiment measured as harmless at 798 steps; at 24 shards it becomes the binding constraint. Follow-up measured: raising kl_limit to 0.15 kept the guard silent but LOWERED the peak from 148 to 118 and the final to 127, so the guard was protecting the run rather than blocking it. The best DAgger result remains kl_limit=0.05 at epoch 16: trainer 148, independent 142/256 (55.47%) against a 135 baseline."
+    },
+    {
+      "id": "dagger-kl-raise-v1",
+      "title": "Does a higher KL limit let the collected shards train further",
+      "status": "failed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-training-v1"
+      ],
+      "acceptance": {
+        "metric": "dev2_wins",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-kl-raise-v1",
+        ".local/offline-training/p7-p2-ablation/dagger-kl-raise-v1"
+      ],
+      "outcome": "REFUTED. kl_limit 0.05 -> 0.15 kept the guard from firing (kl_stopped False on every round) but lowered the peak from 148 to 118 and ended at 127, versus 142 independently measured for the lower limit. The guard was protecting the run, not blocking it: it stopped training where the policy peaked, and allowing more drift moved away from that point. Keep kl_limit=0.05 and the epoch-16 checkpoint as the best DAgger result."
     }
   ]
 }

@@ -168,3 +168,15 @@ found: training stalled from iteration 19. max_policy_kl reached 0.053-0.057 aga
      experiment measured as never firing; with 24 shards it becomes the binding constraint.
 next: the guard needs to be raised as its own declared variable before any longer training run,
      otherwise the extra shards cannot be used. Then repeat with the higher limit.
+
+## 2026-12-10T19:56Z  commit=3f340a5
+did: tested raising kl_limit 0.05 -> 0.15 to let all 24 shards train. The guard stopped firing
+     (kl_stopped False on every round), but the peak dev2 fell from 148 to 118 and the run ended
+     at 127. Verdict fail against the 145 bar and against the 135 baseline.
+means: the KL guard was protecting the run, not blocking it. At 0.05 it stopped training at the
+     point the policy had peaked (epoch 16, 148); allowing more drift moved the policy away from
+     that point. The best DAgger result stays kl_limit=0.05, epoch 16: trainer 148, independent
+     evaluation 142/256 (55.47%) against 135.
+left: no further DAgger scaling is justified by these numbers. The remaining credible paths are
+      (a) accept 142/256 for zero-search and ship the Coach-mode Mod, or (b) attack the label
+      quality problem, which five different attempts have now failed to move.

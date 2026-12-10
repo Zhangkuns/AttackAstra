@@ -1,0 +1,11 @@
+{
+  "metric": "dev2_wins",
+  "dev2_wins": 127,
+  "episodes": 256,
+  "baseline": 135,
+  "trainer_peak": 148,
+  "trainer_peak_epoch": 16,
+  "comparison": "kl_limit=0.05 peaked at 148 (independent 142); kl_limit=0.15 peaked at 118",
+  "note": "Raising kl_limit to 0.15 kept the guard from firing (kl_stopped False throughout) but lowered the best dev2 from 148 to 118. The guard was protecting the run, not blocking it: it stopped training at the point the policy had peaked, and allowing more drift moved the policy away from that point. kl_limit=0.05 with best.pt at epoch 16 remains the best result.",
+  "verdict": "the higher limit made the outcome worse; this is a negative result"
+}
