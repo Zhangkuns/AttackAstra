@@ -903,9 +903,12 @@ class PPOP2IntegrationTests(unittest.TestCase):
 
     def test_strict_load_historical_text_prior_checkpoints(self):
         root = Path(__file__).resolve().parents[1] / ".local/offline-training/p7-p2-ablation"
+        # The qwen4 gated-scaled checkpoint was removed with the other untraceable
+        # experiments, so only the surviving 30M fixture is listed. Keep the
+        # `is_file()` guard: this suite must stay runnable on a checkout that has
+        # only some of the historical local weights.
         fixtures = (
             ("p2-struct-30m/best.pt.last.pt", "gated", 15, None),
-            ("p2-struct-qwen4-gated-scaled-30m/best.pt", "gated", 15, 0.0625),
         )
         present = [(root / name, mode, job_dim, scale) for name, mode, job_dim, scale in fixtures
                    if (root / name).is_file()]
