@@ -299,15 +299,20 @@
       "acceptance": {
         "metric": "live_path_checks",
         "baseline": 0,
-        "pass": ">=18 checks with real Top-3",
-        "fail": "any check fails or numbers are fabricated"
+        "pass": ">=18 checks with real Top-3 offline, plus a real Top-3 from a live battle in the running game",
+        "fail": "any check fails, the in-game hint is empty or mock, or numbers are fabricated"
       },
       "artifacts": [
         "mod/src/capture/TutorCapture.gd",
+        "mod/src/AstraTutor.gd",
+        "mod/native/src/lib.rs",
         "mod/tests/live_path_test.gd",
+        "src/legend/campaign.rs",
+        "src/ffi/live.rs",
+        "tests/legend_live.rs",
         "python/battle_bridge.py"
       ],
-      "outcome": "Offline path proven, 18/18 checks: capture writes the snapshot Rust accepts directly from game getters (no obs encoder in GDScript, no new Rust constructor), native encodes the observation, request_intuition accepts the live state, returns three legal actions ranked by descending probability, and the overlay draws a ring and a label per action. Real Top-3 for the reference position [80:0.966, 75:0.034, 83:0.000]. In-engine the poll runs every 0.35 s and correctly reports 'waiting: screen=MAIN_MENU, no BattleScene in the tree'. Still unproven: the poll firing on an actual BattleScene, which needs a human to start a campaign."
+      "outcome": "PROVEN IN THE RUNNING GAME. Real hint from a live Legend battle at DISPLAY=:1 with the deployed mod: 'decision #3 native scenario=17 turn=1 units=6 legal=40 top3=[40:0.996, 21:0.003, 43:0.000] 12.4 ms' followed by 'drew 3 rings, 3 labels'. 4 decisions, 4 draws, 0 crashes, 0 script errors from the mod. The overlay never encodes the 448-field observation: Rust does, through a new read-only LegendCampaign::from_live + astrals_v8_legend_obs_from_live. That constructor exists because restore recomputes the encounter route from the campaign seed and rejects any board that route does not select, and a running game's boards legitimately are not on it (measured: game [17,22,13] vs simulator [24,22,10] for seed 1702159361). Relaxing restore was rejected because write_base_and_units writes obs[3] from self.setup and the policy consumes it as a real map index. restore is untouched and a test pins that. tests/legend_live.rs proves the two paths agree field for field on the 448-obs and action for action on the battle half of the mask where both are valid. Suites: smoke 219/219, capture 53/53, Rust 16 suites / 0 failures. Not done: Coach (needs a restored handle to search, which a live position cannot provide, and the critic graph is unwired)."
     }
   ]
 }
