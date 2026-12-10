@@ -233,6 +233,12 @@ static func _find_by_script_class(node: Node, wanted: String) -> Node:
 	return null
 
 
+## The game's `GameStateMachine`, for diagnostics only. Same structural lookup as
+## the battle scene: no group exists to ask, so the script's global name is used.
+static func find_state_machine(root: Node) -> Node:
+	return _find_by_script_class(root, "GameStateMachine")
+
+
 ## True when `battle_scene` holds a live, ongoing battle that can be captured.
 ## Kept separate so the poll can cheaply decide whether to do any work.
 static func is_capturable(battle_scene: Node) -> bool:
@@ -506,6 +512,18 @@ static func write_snapshot(live: LiveBattle, run: Dictionary) -> Result:
 	_u(buf, b + B_PENDING_SCROLLS, 2, 0)
 	_u(buf, b + B_PENDING_POWER, 4, 1)
 	_u(buf, b + B_EQUIPPED_UPGRADES, 2, int(run.get("equipped_upgrades", 0)))
+	# Every identifier reference in the buffer must be an explicit "absent" or a
+	# real interned id. `buf.fill(0)` leaves `0`, which is a reference to table slot
+	# 0 -- and with an empty table that slot is an empty id, so restore rejects the
+	# buffer with `BadId`. This was the actual failure on the first in-game run:
+	# `battle.scroll_inventory` (four u16s) and `battle.damage_cause.payload` both
+	# defaulted to 0 and were read as references.
+	for slot in 4:
+		_u(buf, b + B_SCROLL_INVENTORY + slot * 2, 2, 0xFFFF)
+	_u(buf, b + B_BOMB_DAMAGE_BONUS, 2, 0)
+	_u(buf, b + B_DAMAGE_CAUSE, 1, 0)          # DamageSource::Other
+	_u(buf, b + B_DAMAGE_CAUSE + 1, 2, 0)      # payload unused for `Other`
+	_u(buf, b + B_UPGRADE_SCROLLS, 1, 0)       # no queued upgrade scrolls
 	_u(buf, b + B_OUTCOME, 1, 0)
 	_u(buf, b + B_ENEMY_FLAGS, 1, live.enemy_flags)
 	_u(buf, b + B_PARTY_LEVEL, 1, int(run.get("party_level", 1)))
@@ -595,33 +613,43 @@ static func write_snapshot(live: LiveBattle, run: Dictionary) -> Result:
 	return out
 
 
+## Where the game's static catalogs live. Only the scenario list is read from it.
+const GAME_DATA_SCRIPT := "res://src/GameData.gd"
+
 ## Override for the scenario catalog, so a headless test can supply the list the
-## game's `GameData` autoload would. Production code never sets it: `_scenario_catalog`
-## reads the autoload, and the test injects exactly the array it would have returned.
+## game's `GameData` class would. Production code never sets it: `_scenario_catalog`
+## loads the class and reads the list, and the test injects exactly that array.
 static var scenario_catalog_override: Variant = null
 
 
 ## The scenario list, reached the way the game itself reaches it.
 ##
-## `GameData` is an autoload node, and `GameData.WORLD.scenario_set.list` is the
-## array whose index is the scenario index. Read through the tree rather than
-## `Engine.get_singleton` because autoloads are nodes. Returns null outside the game.
+## `GameData` is **not** an autoload node -- it is a class with static members
+## (`src/GameData.gd:2`, and its `[autoload]` block lists only SteamInit, AstraInput,
+## TextFormatter, Music, Sound, PlayerPreferences, Player, Analytics and CanvasPool).
+## A first version of this file looked for a node named GameData, which cannot exist,
+## and the capture consequently refused every battle with "scenario not in the list".
 ##
-## The override replaces *the list itself* (an `Array` of scenario resources), not
-## the `scenario_set`, so a test supplies exactly what this function returns in
-## production and the `find(scenario)` lookup stays the code under test.
+## So the class is resolved through `ClassDB` by its global name and the list read
+## with `scenario_set.list`, which is the array `PlayerRunState` indexes with
+## `list.find(scenario)` (`src/player_data/PlayerRunState.gd:215`).
+##
+## The override replaces *the list itself* (an `Array` of scenario resources), so a
+## headless test supplies exactly what this function returns in production and the
+## identity lookup below stays the code under test.
 static func _scenario_catalog() -> Variant:
 	if scenario_catalog_override != null:
 		return scenario_catalog_override
-	var tree: SceneTree = Engine.get_main_loop() as SceneTree
-	if tree == null or tree.root == null:
+	# `GameData` may or may not exist here: the mod also runs outside the game, where
+	# the resource does not exist at all. Both cases return null rather than raising.
+	if not ResourceLoader.exists(GAME_DATA_SCRIPT):
 		return null
-	var game_data: Node = tree.root.get_node_or_null(^"GameData")
-	if game_data == null:
+	var script: Script = load(GAME_DATA_SCRIPT) as Script
+	if script == null:
 		return null
-	var world: Variant = read_prop(game_data, "WORLD")
-	if world == null:
-		world = read_prop(game_data, "world")
+	# A static `var` is readable through `Script.get`, which is how a non-instantiable
+	# class with static members has to be reached from outside.
+	var world: Variant = script.get("WORLD")
 	if world == null:
 		return null
 	var set_value: Variant = read_prop(world, "scenario_set")

@@ -102,8 +102,16 @@ var _capture_enabled: bool = false
 var _capture_reason: String = "live capture has not been started"
 var _capture_timer: Timer = null
 var _last_signature: String = ""
+var _last_refusal_reason: String = ""
+var _last_refusal_key: String = ""
 var _capture_decisions: int = 0
 var _capture_refusals: int = 0
+var _saw_battle: bool = false
+var _last_absence_ms: int = 0
+
+## Long enough to be useful, short enough that a 40-second run still shows the
+## transitions. Not a per-frame log: that is the whole point of the throttle.
+const ABSENCE_LOG_INTERVAL_MS := 4000
 
 ## Diagnostics for the in-game run and for a bug report: the last observation the
 ## encoder produced and the last snapshot it came from. Never written to disk.
@@ -427,6 +435,12 @@ func start_live_capture(simulator_path: String, model_path: String, critic_path:
 	if not _capture_timer.is_stopped():
 		return true
 	_capture_timer.start(CAPTURE_INTERVAL)
+	# Printed here, not left implicit: this is the one line that distinguishes
+	# "started and polling" from "started but the timer never ran", which two
+	# earlier versions of this file made indistinguishable in a log.
+	print("[AstraTutor] capture poll running every %.2fs (state_ok=%s, timer=%s)"
+		% [CAPTURE_INTERVAL, str(_native.call("tutor_state_ok")),
+			"stopped=" + str(_capture_timer.is_stopped())])
 	return true
 
 
@@ -461,11 +475,26 @@ func _poll_capture() -> void:
 	var battle_scene: Node = TutorCapture.find_battle_scene(tree.root)
 	if battle_scene == null or not TutorCapture.is_capturable(battle_scene):
 		_last_signature = ""
+		# A heartbeat that says *why* there is no hint, at most once every few
+		# seconds. Without it "no advice yet" and "the poll is dead" look identical
+		# in a log, which is exactly the ambiguity this mod exists to remove.
+		_report_absence(tree.root)
 		return
+	if not _saw_battle:
+		# Says the mod found a live battle, which is otherwise indistinguishable
+		# from "the poll never ran" in a log.
+		_saw_battle = true
+		print("[AstraTutor] live battle found; capturing positions")
 	var captured: RefCounted = TutorCapture.collect_battle(battle_scene)
 	if not captured.ok:
 		_capture_refusals += 1
 		_capture_reason = captured.reason
+		# Reported once per distinct reason rather than per poll: a battle spends
+		# most of its time in states the encoding legitimately cannot capture, and
+		# a line every 350 ms would bury the one that matters.
+		if captured.reason != _last_refusal_reason:
+			_last_refusal_reason = captured.reason
+			print("[AstraTutor] capture skipped: %s" % captured.reason)
 		return
 	var live: RefCounted = captured.live
 	var signature: String = _signature_of(live)
@@ -475,25 +504,112 @@ func _poll_capture() -> void:
 	if not written.ok:
 		_capture_refusals += 1
 		_capture_reason = written.reason
+		_report_refusal("snapshot", written.reason)
 		return
 	var observed: Variant = _native.call("tutor_observe", written.bytes)
 	if not (observed is Dictionary) or not bool((observed as Dictionary).get("ok", false)):
 		_capture_refusals += 1
 		_capture_reason = str((observed as Dictionary).get("detail", "unknown")) if observed is Dictionary else "tutor_observe returned a non-dictionary"
+		# The rejected buffer is kept in memory for a bug report's next step, and a
+		# compact description is logged: a bare "invalid position" is not actionable
+		# from inside a running game, where there is no debugger and no file to read.
+		last_capture_snapshot = written.bytes
+		var ctx: Dictionary = _run_context(battle_scene)
+		_report_refusal("encode", "%s | %s | seed=%d encounter=%d/scenario(from seed)=?" % [
+			_capture_reason, _describe(live), int(ctx.get("seed", 0)), int(ctx.get("encounter", 0))])
 		return
 	var data: Dictionary = observed
 	var result: Dictionary = request_intuition(
 		data["obs"], data["legal_bits"], data["preview"], _labels_for(live))
 	if not bool(result.get("ok", false)):
 		_capture_refusals += 1
+		_capture_reason = "request_intuition rejected the response: %s" % str(result.get("errors", []))
+		_report_refusal("inference", _capture_reason)
 		return
 	# Only a *successful* decision advances the signature: a transient failure must
 	# be retried on the next poll, not silently skipped for the rest of the turn.
 	_last_signature = signature
 	_capture_decisions += 1
 	_capture_reason = ""
+	_last_refusal_reason = ""
 	last_capture_obs = data["obs"]
 	last_capture_snapshot = written.bytes
+	# One line per decision. This is the evidence that the overlay is showing a
+	# real hint: the observation came from the simulator's encoder, the position
+	# came from the live board, and the probabilities came from the graph.
+	var top: PackedStringArray = []
+	for entry: Dictionary in (data.get("actions", []) as Array):
+		top.append("%d:%.3f" % [int(entry["action"]), float(entry.get("prob", 0.0))])
+	print("[AstraTutor] decision #%d  scenario=%d turn=%d units=%d  top3=[%s]  %0.1f ms"
+		% [_capture_decisions, live.scenario_index, live.turn, live.units.size(),
+			", ".join(top), float(data.get("latency_ms", 0.0))])
+
+
+## A cheap, throttled description of why there is no hint right now: which screen
+## the game is on, whether a BattleScene exists at all, and whether it is running.
+func _report_absence(root: Node) -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _last_absence_ms < ABSENCE_LOG_INTERVAL_MS:
+		return
+	_last_absence_ms = now
+	var screen: String = "no_state_machine"
+	var state_machine: Node = TutorCapture.find_state_machine(root)
+	if state_machine != null:
+		var current: Variant = read_prop(state_machine, "_current_state")
+		if current != null:
+			screen = _state_name(int(current))
+	var battle_scene: Node = TutorCapture.find_battle_scene(root)
+	if battle_scene == null:
+		print("[AstraTutor] waiting: screen=%s, no BattleScene in the tree" % screen)
+		return
+	var context: Variant = battle_scene.get("context")
+	if context == null:
+		print("[AstraTutor] waiting: screen=%s, BattleScene has no context yet" % screen)
+		return
+	var battle: Variant = read_prop(context, "battle")
+	var running: Variant = null
+	if battle != null and (battle as Object).has_method("is_running"):
+		running = (battle as Object).call("is_running")
+	print("[AstraTutor] waiting: screen=%s, battle present, running=%s" % [screen, str(running)])
+
+
+## `GameState.StateId` names, in declaration order
+## (`src/game_state/GameState.gd:3`). Used only for the log line above, and spelled
+## out because an off-by-one here would misreport which screen is waiting -- which
+## is exactly what a first version of this file did by omitting MAP_EDITOR.
+static func _state_name(value: int) -> String:
+	const NAMES: Array[String] = [
+		"MAIN_MENU", "MAP_EDITOR", "SCENARIO_EDITOR", "RUN_BUILDER",
+		"CHAMPION_SHOWCASE", "SELECTING_DIFFICULTY", "SELECTING_TEAM_MEMBERS",
+		"PLANNING_PRE_BATTLE", "FIGHTING_BATTLE", "END_MENU",
+	]
+	return NAMES[value] if value >= 0 and value < NAMES.size() else "UNKNOWN(%d)" % value
+
+
+## A one-line description of a captured position, for a failure report.
+static func _describe(live: RefCounted) -> String:
+	var kinds: PackedStringArray = []
+	var tiles: PackedStringArray = []
+	for record: Dictionary in live.units:
+		kinds.append("%d@%d=%d/%d" % [int(record["job"]), int(record["tile"]),
+			int(record["health"]), int(record["max_health"])])
+		tiles.append(str(int(record["tile"])))
+	return "scenario=%d turn=%d blocked=0x%X units=[%s]" % [
+		live.scenario_index, live.turn, live.blocked_mask, ", ".join(kinds)]
+
+
+## Report a capture failure once per distinct (stage, message).
+##
+## Once per distinct message, not per poll: a battle retries every 350 ms, and the
+## same failure fifty times is noise that hides the next one. A *new* failure is
+## always printed, which is what makes a broken deployment diagnosable from the log
+## alone -- the property this mod is for.
+func _report_refusal(stage: String, message: String) -> void:
+	var key: String = "%s: %s" % [stage, message]
+	if key == _last_refusal_key:
+		return
+	_last_refusal_key = key
+	print("[AstraTutor] capture failed at %s: %s" % [stage, message])
 
 
 ## A cheap, stable description of the position. Two polls with the same signature

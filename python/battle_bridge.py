@@ -251,6 +251,23 @@ class SnapshotWriter:
         _u(self.buf, b + B_OUTCOME, 1, outcome)
         _u(self.buf, b + B_ENEMY_FLAGS, 1, enemy_flags)
         _u(self.buf, b + B_PARTY_LEVEL, 1, party_level)
+        # Summon slot bookkeeping. `summon::snap::restore` is strict: an *equipped*
+        # slot is 0xFFFF for "none" (`0` is `BASIC`, legal only in `last_skill`), and
+        # `last_skill` is 0xFFFF when the tag says absent. A zeroed block is rejected.
+        for slot in range(12):
+            _u(self.buf, b + B_SUMMONS + slot * 2, 2, 0xFFFF)
+        _u(self.buf, b + B_SUMMONS + 24, 2, 0)   # equipped_mask
+        _u(self.buf, b + B_SUMMONS + 50, 2, 0)   # spent
+        _u(self.buf, b + B_SUMMONS + 52, 2, 0)   # used_since_reflection
+        _u(self.buf, b + B_SUMMONS + 54, 2, 0)   # used_this_turn
+        _u(self.buf, b + B_SUMMONS + 56, 1, 0)   # last_skill_tag: none
+        _u(self.buf, b + B_SUMMONS + 57, 2, 0xFFFF)
+        # Every identifier reference is 0xFFFF or a real interned id: `fill(0)`
+        # would reference table slot 0, which is empty and rejected as `BadId`.
+        for slot in range(4):
+            _u(self.buf, b + B_SCROLL_INVENTORY + slot * 2, 2, 0xFFFF)
+        _u(self.buf, b + B_DAMAGE_CAUSE, 1, 0)   # DamageSource::Other
+        _u(self.buf, b + B_DAMAGE_CAUSE + 1, 2, 0)
         return self
 
     def party(self, *, jobs: list[int], leader: int, rng_state: int,

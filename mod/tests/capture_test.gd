@@ -43,6 +43,14 @@ var _failures: Array[String] = []
 func _init() -> void:
 	print("AstraTutor capture test")
 	print("  (fake battle nodes, real byte offsets; Rust validates every buffer)")
+	# `GameData` is a game class with static members, so outside the game there is no
+	# scenario catalog to resolve a scenario against. A one-element list whose index
+	# 24 is the fixture's scenario is exactly the array the class would expose, and
+	# the lookup under test (identity search for the index) stays the production one.
+	var catalog: Array = []
+	catalog.resize(64)
+	catalog[24] = FakeScenario.new()
+	Capture.scenario_catalog_override = catalog
 
 	_test_job_codes()
 	_test_tile_order()
@@ -193,6 +201,16 @@ func _test_serialises_the_live_position() -> void:
 	_check("writes battle.scenario_index", _u(bytes, b + Capture.B_SCENARIO, 2) == SCENARIO)
 	_check("writes battle.blocked", _u(bytes, b + Capture.B_BLOCKED, 4) == 0b101)
 	_check("writes battle.unit_count", _u(bytes, b + Capture.B_UNIT_COUNT, 1) == 4)
+	# Every identifier reference must be `0xFFFF` or a real id. `fill(0)` leaves a
+	# reference to table slot 0, and when no id is interned that slot is empty, so
+	# restore rejects the buffer with `BadId`. This is the failure the first real
+	# in-game run hit; it is pinned here because the fixture alone would not catch it.
+	for slot in 4:
+		_check("scroll_inventory slot %d is absent" % slot,
+			_u(bytes, b + Capture.B_SCROLL_INVENTORY + slot * 2, 2) == 0xFFFF)
+	_check("damage_cause is Other with an unused payload",
+		_u(bytes, b + Capture.B_DAMAGE_CAUSE, 1) == 0 and _u(bytes, b + Capture.B_DAMAGE_CAUSE + 1, 2) == 0)
+	_check("no queued upgrade scrolls", _u(bytes, b + Capture.B_UPGRADE_SCROLLS, 1) == 0)
 	_check("writes battle.turn", _u(bytes, b + Capture.B_TURN, 4) == 4)
 	_check("writes the first unit's health", _u(bytes, b + Capture.B_UNITS + 2, 2) == 7)
 	_check("writes the third unit's tile", _u(bytes, b + Capture.B_UNITS + 2 * 41 + 1, 1) == 15)
@@ -262,9 +280,10 @@ func _make_battle(has_scenario: bool, scenario_index: int) -> FakeBattle:
 	var battle := FakeBattle.new()
 	battle.turn_number = 0
 	if has_scenario:
-		var scenario := FakeScenario.new()
-		scenario.scenario_index = scenario_index
-		battle.scenario = scenario
+		# The catalog is filled with exactly one scenario object, so the fixture
+		# must be that object to be found at index 24 -- the same identity rule the
+		# game's `list.find(scenario)` applies.
+		battle.scenario = Capture.scenario_catalog_override[24] as FakeScenario if scenario_index == 24 else FakeScenario.new()
 	return battle
 
 
@@ -313,7 +332,6 @@ class FakeUnit:
 
 class FakeScenario:
 	extends RefCounted
-	var scenario_index: int = -1
 
 class FakeBattle:
 	extends RefCounted
