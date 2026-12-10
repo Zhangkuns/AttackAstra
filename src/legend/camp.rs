@@ -826,6 +826,61 @@ impl LegendParty {
         Ok(())
     }
 
+    /// Install the summon codes and equipped pairs a live client reported.
+    ///
+    /// Both are taken as the **codes the observation itself carries**, not as catalog
+    /// indices: that is what a client can read off the party card without a reverse
+    /// lookup, and it removes a class of off-by-one where a client maps a code to an
+    /// index with the wrong table (`party.jobs` uses champion catalog indices, while
+    /// the observation's party block uses `champion_code` values, and the two are not
+    /// the same numbering).
+    ///
+    /// The party block of the 448-field observation reads `summon_codes` at +8..20 and
+    /// the `(owner code, passive code)` pairs at +20..34. Out-of-range pairs are
+    /// dropped rather than written, and the count is the number installed.
+    pub(in crate::legend) fn set_live_visible(
+        &mut self,
+        summon_codes: [[i16; 4]; PARTY_SIZE],
+        equipped_codes: &[(i16, i16)],
+        scroll_codes: [i16; SCROLL_SLOTS],
+    ) {
+        self.summon_codes = summon_codes;
+        // Scroll slots, addressed by the observation's own codes. `0` means "no
+        // scroll", which is the fourth slot's normal state, so a zero is skipped
+        // rather than looked up.
+        for (slot, &code) in scroll_codes.iter().enumerate() {
+            if code == 0 {
+                self.scroll_ids[slot] = None;
+                self.scrolls[slot] = None;
+                self.scroll_slot_generations[slot] = 0;
+                continue;
+            }
+            let cat = index();
+            let Some(spell) = cat.spells.iter().position(|s| s.code == code) else {
+                continue;
+            };
+            self.scroll_ids[slot] = Some(spell as u8);
+            self.scrolls[slot] = Some(cat.spells[spell].id);
+        }
+        let capped = equipped_codes.len().min(MAX_EQUIPPED);
+        // `write_observation` resolves each stored pair through the catalogs, so a code
+        // that names no entry is skipped here instead of producing a 0 in the middle of
+        // a valid pair.
+        let (cat, mut written) = (index(), 0usize);
+        for &(owner_code, passive_code) in equipped_codes.iter().take(capped) {
+            let Some(owner) = cat.champs.iter().position(|c| c.code == owner_code) else {
+                continue;
+            };
+            let Some(passive) = cat.passives.iter().position(|p| p.code == passive_code) else {
+                continue;
+            };
+            self.equipped_owners[written] = owner as u8;
+            self.equipped_ids[written] = passive as u8;
+            written += 1;
+        }
+        self.equipped_len = written as u8;
+    }
+
     #[inline]
     pub(super) fn write_observation(&self, obs: &mut [i16]) {
         let cat = index();

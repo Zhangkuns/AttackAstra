@@ -1,5 +1,6 @@
 //! Version 1 C interface used by the local Python wrapper. Buffers are native-endian.
 mod legend;
+mod live;
 mod snapshot;
 use crate::batch::Batch;
 use crate::camp::{self, Camp};

@@ -76,6 +76,65 @@ pub enum LegendPhase {
     Draft,
 }
 
+/// One unit in a position an external client (the Mod) observed on a live board.
+///
+/// Deliberately only the fields the 448-field observation reads. A game client can
+/// read these from its own objects; it cannot read the simulator's marks, revenge
+/// counters, summon slots or upgrade set, and inventing them would be worse than
+/// leaving them at their defaults. `job_id` is a catalog id (`"TYRANT_JOB"`,
+/// `"GOBLIN_JOB"`, ...), not a discriminator, so a client never has to mirror the
+/// enum's numbering.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LiveUnit<'a> {
+    pub job_id: &'a str,
+    pub tile: u8,
+    pub health: u16,
+    pub max_health: u16,
+    pub used: bool,
+    /// The per-unit counters the observation's tile-modifier block reads. A game
+    /// client can read `revenge` off the unit's modifier set; the rest it cannot, and
+    /// leaving them 0 is the honest answer rather than an invented one.
+    pub revenge: u16,
+}
+
+/// A live position, described by the client that observed it.
+///
+/// `scenario_index` is the board the game is actually on, and the encoder emits it
+/// in obs[3] verbatim: the policy was trained with a real map index there, so this
+/// is the one field that must be truthful rather than derived.
+///
+/// `Default` exists so a caller that only knows the battle half (or a test) can set
+/// the fields it has and leave the rest absent, rather than spelling out every field:
+/// an absent `summon_codes` is zero and an absent `equipped` list is empty, which is
+/// exactly "the client did not report these".
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
+pub struct LivePosition<'a> {
+    pub scenario_index: u16,
+    pub units: &'a [LiveUnit<'a>],
+    /// Monotone 0..11, `region * 3 + encounter`.
+    pub encounter_index: usize,
+    pub turn: u16,
+    pub blocked: u32,
+    /// One champion id per role, in role order.
+    pub party_jobs: [&'a str; 3],
+    pub leader: usize,
+    pub seed: u64,
+    pub xp: u32,
+    pub minion_job_code: Option<u8>,
+    pub minions_per_turn: u8,
+    /// Per champion, the four summon codes shown on the party card, in the order the
+    /// party UI lists them. The observation reads these (`party.write_observation`
+    /// writes obs[8..20] of the party block), so a client that can see the summons
+    /// must report them; an empty entry is `0`.
+    pub summon_codes: [[i16; 4]; 3],
+    /// Equipped passive pairs as `(champion code, passive code)`, the same numbering
+    /// the observation's party block carries.
+    pub equipped: &'a [(i16, i16)],
+    /// The four scroll slots as the observation's spell codes; `0` is "empty".
+    pub scroll_codes: [i16; 4],
+}
+
+
 #[derive(Clone)]
 pub struct LegendCampaign {
     setup: LegendSetup,
@@ -200,6 +259,127 @@ impl LegendCampaign {
     }
     pub fn phase(&self) -> LegendPhase {
         self.phase
+    }
+
+    /// Build a read-only campaign around a position the *game* is in.
+    ///
+    /// Why this exists
+    /// ---------------
+    /// `restore` recomputes `LegendSetup::from_seed(campaign.seed)` and rejects a
+    /// stored board that is not the scenario that setup selects for the encounter
+    /// (`snap.rs`, `campaign.battle.board`). That is the right rule for a snapshot,
+    /// whose whole promise is "this is exactly a position this simulator produced".
+    /// It is the wrong rule for the tutor: a running game builds its own route with
+    /// its own RNG, so its (seed, scenario) pairs legitimately differ from this
+    /// crate's, and no snapshot a GDScript client can write will ever validate.
+    ///
+    /// This constructor therefore takes the position as given and *synthesises* the
+    /// setup so the encoder emits the truth. `write_base_and_units` writes
+    /// `obs[3] = setup.regions()[r].scenario_indices[e]`, so a setup that stores the
+    /// live scenario index for this encounter is what makes obs[3] truthful -- the
+    /// model was trained with a real map index there, and a lie would move the
+    /// policy off-distribution in a way no unit field could compensate for.
+    ///
+    /// Scope: this is a **read-only** view for observation encoding. It models only
+    /// what the 448-field observation reads (units, blocked mask, turn, party roster,
+    /// phase, encounter, xp). Summons, scrolls, upgrades and passives are left at
+    /// their defaults, which is exact for Intuition and deliberately not sufficient
+    /// for Coach: a search needs those fields to be real, and a caller that wants to
+    /// search must go through `restore` with a snapshot whose seed admits the board.
+    ///
+    /// Validation: every unit is checked against the board and the job catalog, at
+    /// most one living unit per tile, and the roster must be one champion per role in
+    /// role order. A rejected argument returns `None`; nothing panics.
+    pub fn from_live(position: LivePosition<'_>) -> Option<Self> {
+        let board = super::legend_board(position.scenario_index)?;
+        if position.units.len() > super::battle::UNIT_CAP_LIVE {
+            return None;
+        }
+        if position.party_jobs.len() != 3 {
+            return None;
+        }
+        // Roster: one champion per role, in role order, so `LegendParty::new` and the
+        // observation's party block agree with what the game showed the player.
+        let mut job_ids = [0u8; 3];
+        for (role, id) in position.party_jobs.iter().enumerate() {
+            let job = super::battle::job_for_id(id)?;
+            if job.champion_role() != Some(role) {
+                return None;
+            }
+            job_ids[role] = super::battle::job_code_of(job);
+        }
+        let _ = job_ids;
+
+        // Units, validated against the board exactly as `battle::snap::restore` does.
+        let mut units = super::battle::inline_units_new();
+        let mut seen_tiles = 0u32;
+        let mut enemy_flags = 0u8;
+        for live in position.units {
+            if usize::from(live.tile) >= TILE_COUNT {
+                return None;
+            }
+            let job = super::battle::job_for_id(live.job_id)?;
+            if live.health != 0 {
+                let bit = 1u32 << live.tile;
+                if seen_tiles & bit != 0 {
+                    return None;
+                }
+                seen_tiles |= bit;
+            }
+            if job.is_astral() {
+                enemy_flags |= job.enemy_flag();
+            }
+            super::battle::inline_units_push(
+                &mut units,
+                super::battle::legend_unit_live(job, live.tile, live.health, live.max_health, live.used, live.revenge),
+            );
+        }
+
+        // The battle: real board, real units, real blocked mask and turn. Everything
+        // derived from RNG starts from the campaign seed, which only affects *future*
+        // steps -- and this view is never stepped.
+        let rng = Pcg32::new(position.seed);
+        let battle = super::battle::LegendBattle::from_live_parts(
+            board,
+            units,
+            position.blocked & ((1u32 << TILE_COUNT) - 1),
+            enemy_flags,
+            rng,
+            Pcg32::new(position.seed ^ 0x9e37_79b9_7f4a_7c15),
+            u32::from(position.turn),
+            position.minion_job_code,
+            position.minions_per_turn,
+        );
+
+        // The party, from the game's roster: this is what obs[288..] reads. The
+        // summon codes and equipped pairs come from the client because the *party
+        // block* of the observation reads them, unlike the battle half.
+        let mut party = LegendParty::new(position.seed, position.party_jobs, position.leader, false).ok()?;
+        party.set_live_visible(position.summon_codes, position.equipped, position.scroll_codes);
+
+        // Synthesised setup: the live scenario in the slot this encounter reads. The
+        // biome controls nothing the observation reads (only the minion job does, and
+        // the caller supplies that), so it is taken from the region's own family when
+        // the index says so, else BOSS.
+        let scenario = position.scenario_index;
+        let regions = std::array::from_fn(|i| super::LegendRegion {
+            biome_id: if i == 3 { "BOSS_BIOME" } else { "SWAMP_BIOME" },
+            // Only this encounter's slot is read, and only its scenario is used.
+            scenario_indices: [scenario, scenario, scenario],
+        });
+        let setup = super::LegendSetup::from_live(scenario, regions);
+
+        Some(Self {
+            setup,
+            encounter_index: position.encounter_index,
+            battle: Some(battle),
+            draft: None,
+            party: Some(party),
+            seed: position.seed,
+            progress: Progress::new(position.xp),
+            phase: LegendPhase::Battle,
+            random_roster: false,
+        })
     }
 
     #[inline]

@@ -103,6 +103,12 @@ impl std::fmt::Display for SnapshotError {
 
 impl std::error::Error for SnapshotError {}
 
+/// CRC-32 of a snapshot payload, exposed for callers that must re-seal an edited
+/// buffer. Same function the encoder writes into the header.
+pub fn crc32_of(bytes: &[u8]) -> u32 {
+    crc32(bytes)
+}
+
 /// CRC-32 (IEEE 802.3, reflected, poly `0xEDB88320`), computed without a table.
 pub(in crate::legend) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;

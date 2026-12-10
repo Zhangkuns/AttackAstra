@@ -379,6 +379,61 @@ pub struct LegendBattle {
 }
 
 #[allow(dead_code)]
+/// Resolve any catalog job id (champion, enemy, spawned or minion) to its enum.
+///
+/// `champion_for_id` and `enemy_for_id` cover the two draft/enemy catalogs; the
+/// spawned and minion families are reachable only by scanning the discriminator
+/// space, which is dense and 47 wide.
+pub(in crate::legend) fn job_for_id(id: &str) -> Option<Job> {
+    Job::champion_for_id(id)
+        .or_else(|| Job::enemy_for_id(id))
+        .or_else(|| (0..JOB_CODE_COUNT).filter_map(job_from_code).find(|job| job.id() == id))
+}
+
+/// The on-wire `Job` discriminator, shared with the snapshot format.
+pub(in crate::legend) fn job_code_of(job: Job) -> u8 {
+    snap::job_code(job)
+}
+
+/// Inverse of [`job_code_of`].
+pub(in crate::legend) fn job_from_code(code: u8) -> Option<Job> {
+    snap::job_from_code(code)
+}
+
+/// Number of `Job` variants; `job_for_id` scans this range.
+pub(in crate::legend) const JOB_CODE_COUNT: u8 = 47;
+
+/// Capacity of a live unit roster, so the live constructor validates against the
+/// same bound the snapshot format allocates.
+pub(in crate::legend) const UNIT_CAP_LIVE: usize = snap::UNIT_CAP;
+
+/// An empty unit list for the live constructor.
+pub(in crate::legend) fn inline_units_new() -> InlineUnits {
+    InlineUnits::new()
+}
+
+/// Append to a live unit list.
+pub(in crate::legend) fn inline_units_push(units: &mut InlineUnits, unit: LegendUnit) {
+    units.push(unit);
+}
+
+/// A unit from an external description: job, tile, health and the acted flag.
+///
+/// These are the four fields the 448-field observation reads. Everything else
+/// (marks, revenge, haste, ...) stays at its default, which is what "the game did
+/// not report it" honestly means: `tile_features`/`modifier_features` encode 0 for
+/// a default unit, and inventing a value would move the policy off-distribution.
+pub(in crate::legend) fn legend_unit_live(
+    job: Job,
+    tile: u8,
+    health: u16,
+    max_health: u16,
+    used: bool,
+    revenge: u16,
+) -> LegendUnit {
+    LegendUnit { job, tile, health, max_health, used, revenge, ..LegendUnit::default() }
+}
+
 impl LegendBattle {
     pub fn first_encounter(seed: u64) -> Option<Self> {
         Self::for_encounter(seed, 0, 0)
@@ -654,6 +709,82 @@ impl LegendBattle {
     pub fn turn(&self) -> u32 {
         self.turn
     }
+
+    /// Assemble a battle from a position an external client described.
+    ///
+    /// Separate from `from_setup_inline` because that one *derives* the units from a
+    /// generated encounter, which is exactly what a live game cannot provide. This
+    /// takes the units as given and leaves every RNG-derived field at its seed, which
+    /// is correct for a read-only observation view: nothing here is ever stepped.
+    ///
+    /// `blocked` must already be masked to `TILE_COUNT` bits by the caller; the units
+    /// must already be validated and in the simulator's order (champions 0..2 first,
+    /// then enemies). `minion_job_code` is `None` when the caller cannot identify it.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::legend) fn from_live_parts(
+        board: &'static Board,
+        units: InlineUnits,
+        blocked: u32,
+        enemy_flags: u8,
+        rng: Pcg32,
+        global_rng: Pcg32,
+        turn: u32,
+        minion_job_code: Option<u8>,
+        minions_per_turn: u8,
+    ) -> Self {
+        let minion_job = minion_job_code.and_then(job_from_code);
+        Self {
+            board,
+            blocked,
+            units,
+            enemy_flags,
+            rng,
+            global_rng,
+            minion_job,
+            minions_per_turn,
+            turn,
+            actions: 0,
+            overkill: 0,
+            minions_killed: 0,
+            extra_xp: 0,
+            last_scroll: None,
+            last_scroll_code: 0,
+            pending_skill_scrolls: (0, 1),
+            equipped_upgrades: 0,
+            outcome: Outcome::Ongoing,
+            recent_movers: [None; PARTY_SIZE],
+            turn_start_health: [0; PARTY_SIZE],
+            passives: BattlePassives::default(),
+            summons: BattleSummons::default(),
+            upgrades: UpgradeSet::default(),
+            upgrade_event_depth: 0,
+            upgrade_scrolls: Vec::new(),
+            upgrade_memory: [UpgradeMemory::default(); MAX_EQUIPPED_UPGRADES],
+            scroll_inventory: [None; 4],
+            bomb_damage_bonus: 0,
+            damage_cause: DamageSource::Other,
+            party_level: 1,
+            upgrade_scroll_levels: Vec::new(),
+            upgrade_heal_log: Vec::new(),
+            intercept_piercing: None,
+            battle_end_dispatched: false,
+            level3_scroll_damage_bonus: 0,
+            execute_death_responses: false,
+            player_template_bonus: 0,
+            scroll_cast_requests: Vec::new(),
+            engine_modifier_dispatched: [0; 5],
+        }
+    }
+
+    /// Empty unit list, sized for the live capacity.
+    pub(in crate::legend) fn inline_units_new() -> InlineUnits {
+        InlineUnits::new()
+    }
+
+    pub(in crate::legend) fn inline_units_push(units: &mut InlineUnits, unit: LegendUnit) {
+        units.push(unit);
+    }
+
     pub fn actions(&self) -> i32 {
         self.actions
     }
