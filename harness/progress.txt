@@ -180,3 +180,19 @@ means: the KL guard was protecting the run, not blocking it. At 0.05 it stopped 
 left: no further DAgger scaling is justified by these numbers. The remaining credible paths are
       (a) accept 142/256 for zero-search and ship the Coach-mode Mod, or (b) attack the label
       quality problem, which five different attempts have now failed to move.
+
+## 2026-12-10T20:00Z  commit=e355649
+did: Mod live path proven offline. mod_bridge built live capture (mod/src/capture/TutorCapture.gd)
+     that writes the snapshot Rust accepts directly from game getters -- no obs encoder in GDScript,
+     no new Rust constructor -- and wired it to the overlay.
+     Asset-free verification: `godot --headless --path mod --script res://tests/live_path_test.gd --
+     target/release/libastrals_sim.so .local/mod-tutor/p2-struct-anneal-100m-policy-fp32.onnx`
+     gives RESULT: PASS (18 checks): writes the snapshot, native encodes the observation,
+     request_intuition accepts the live state, returns three actions, all legal, ranked by
+     descending probability, probabilities are shares not a normalised top-3, overlay exists,
+     draws a ring and a label per action. Real Top-3 for the reference position:
+     [80:0.960, 75:0.039, 83:0.000], obs[0..8] = [0,0,0,24,0,1,4,0], legal = 43.
+left: the in-game run is still unproven. The headless test injects a scenario catalog because there
+      is no GameData autoload outside the game; the poll signature that drives the overlay from a
+      live battle is exercised only by an actual run, which needs a display and a campaign.
+next: one in-game run at DISPLAY=:1 to confirm the poll fires on a live decision.
