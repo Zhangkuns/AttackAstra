@@ -1,0 +1,30 @@
+{
+  "id": "collect-one-per-gpu",
+  "title": "One collector per card: does avoiding contention beat four collectors",
+  "commit": "8212a73d",
+  "single_variable": "collection_processes",
+  "config": {
+    "collection_processes": 2,
+    "batch_size": 256,
+    "workers": 8,
+    "iterations": 24,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "epochs": 2,
+    "kl_limit": 0.05,
+    "lr": 2e-05,
+    "minibatch": 256,
+    "rollout_temp": 0.7
+  },
+  "acceptance": {
+    "metric": "shards_per_hour",
+    "baseline": 60,
+    "pass": ">=150",
+    "fail": "<90"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/collect-one-per-gpu",
+  "hypothesis": "Four collectors measured 1.54x because two per card doubled per-round wall time. One per card keeps the solo 60 s round and should reach 2x aggregate with no loss to contention.",
+  "baseline_spec": "harness/experiments/collect-single-v1/spec.json"
+}
