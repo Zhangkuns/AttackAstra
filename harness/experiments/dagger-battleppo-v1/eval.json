@@ -1,0 +1,9 @@
+{
+  "metric": "dev2_64",
+  "dev2_64": 36,
+  "round_reached": 6,
+  "round_final": 8,
+  "dev2_64_final": 33,
+  "evaluator": "eval_legend_model.py via trainer dev_rollout, 64 preregistered dev2 seeds",
+  "note": "best round reached 36, equal to the frozen baseline of 36; final round 33"
+}

@@ -1,0 +1,40 @@
+# Progress log
+
+Append-only handoff log. Newest last. Each entry: what changed, what is left, next step.
+Do not edit earlier entries; if an earlier claim turned out wrong, add a correcting entry.
+
+## 2026-12-10T09:50Z  commit=1a5f93e
+did: deleted the untraceable experiments (2.4 GB) and their log sections; work tree clean
+left: those old numbers can no longer be re-derived, by design
+next: DAgger smoke run against the 135/256 baseline
+
+## 2026-12-10T10:20Z  commit=612f975
+did: DAgger implemented (`--dagger-beta` executes the teacher's action, not just labels it);
+     9 tests pass. Smoke run: dev2 36/64 -> 30/64 over 8 rounds, 812 optimizer steps.
+     Teacher really executed on ~49% of searched decisions, so the mechanism worked and the
+     result is still negative.
+left: 812 steps is far too few to conclude anything; comparing it to PPO's 318M steps is a
+      6-order-of-magnitude gap
+next: ask whether the missing piece is the outcome signal rather than the state distribution
+
+## 2026-12-10T11:06Z  commit=e74dfdf
+did: battle PPO term added on rows whose action the student sampled; teacher-executed rows
+     excluded (`on_policy`). Run with weight 0.25: dev2 36 -> 26 -> 35 -> 36 -> 33.
+     The `battle_ppo` term grew to +3488, so the outcome signal demonstrably trains.
+left: reached the baseline (36) and did not exceed it; ended below it. Under the new verdict
+      rule this is a tie, not a win.
+next: harness first. A step-count experiment cannot isolate its variable while the KL guard
+      breaks out of every epoch, and that was only discovered after wasting a run.
+
+## 2026-12-10T11:30Z  commit=(this commit)
+did: harness built. AGENTS.md cut to 72 lines with incidents moved to docs/incidents/;
+     docs/ARCHITECTURE.md; harness/tasks.json as scope source of truth;
+     check_experiment.py refuses unanswerable experiments; eval_verdict.py returns
+     pass/fail/tie from frozen criteria; init.sh prints GPUs, library symbols, deps and runs
+     a smoke test; check_commits.sh builds every commit in a range.
+     Verified against real failures: the epochs=32 + default kl_limit spec is rejected, and
+     commit 1c299fa reproduces its `unresolved import super::summon::snap`.
+left: the DAgger scaling question is still open and still unanswerable until the KL guard is
+      changed, which must be its own declared variable.
+next: decide between (a) accept 135/256 and ship the Coach-mode Mod, or (b) declare a KL
+      limit experiment, then a step-count experiment on top of it.
