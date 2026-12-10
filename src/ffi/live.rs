@@ -1,5 +1,6 @@
 use crate::legend::{
-    LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LegendCampaign, LivePosition, LiveUnit,
+    LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LEGEND_PREVIEW_DIM, LegendCampaign, LivePosition,
+    LiveUnit,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -38,6 +39,12 @@ use std::{ptr, slice};
 /// `-1` bad argument, `-4` a buffer the constructor refused (unknown job id, a tile
 /// off the board, two living units on one tile, a roster not in role order),
 /// `-6` a unit count above the format's capacity.
+///
+/// `preview_out` may be null. When it is non-null the caller promises room for
+/// `LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM` `i16`s and receives the same one-step
+/// previews `astrals_legend_batch_battle_previews` writes: the constructor builds a
+/// real `LegendBattle` around the reported units, so the previews are simulated, not
+/// inferred from the observation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
     header: *const u8,
@@ -49,6 +56,7 @@ pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
     extra_len: usize,
     obs_out: *mut i16,
     mask_out: *mut u8,
+    preview_out: *mut i16,
 ) -> i32 {
     guard(|| {
         if header.is_null()
@@ -194,6 +202,18 @@ pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
         unsafe {
             ptr::copy_nonoverlapping(obs.as_ptr(), obs_out, LEGEND_FULL_OBS);
             ptr::copy_nonoverlapping(packed.as_ptr(), mask_out, PACKED_MASK_LEN);
+        }
+        if !preview_out.is_null() {
+            let mut preview = vec![0i16; LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM];
+            campaign.write_battle_previews(&mut preview);
+            // SAFETY: the caller promises room for the whole preview block.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    preview.as_ptr(),
+                    preview_out,
+                    LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM,
+                );
+            }
         }
         LAST_ERROR.store(0, Ordering::Relaxed);
         0

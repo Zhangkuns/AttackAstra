@@ -485,64 +485,83 @@ func _poll_capture() -> void:
 		# from "the poll never ran" in a log.
 		_saw_battle = true
 		print("[AstraTutor] live battle found; capturing positions")
-	var captured: RefCounted = TutorCapture.collect_battle(battle_scene)
+	# A live description, not a snapshot: `restore` recomputes the encounter route
+	# from the campaign seed and rejects any board that route does not select, and a
+	# running game's boards are legitimately not on it. `describe` builds the position
+	# dictionary the native live encoder takes, which reports the live scenario in
+	# obs[3] rather than substituting the seed's.
+	var captured: RefCounted = TutorCapture.describe(battle_scene)
 	if not captured.ok:
 		_capture_refusals += 1
 		_capture_reason = captured.reason
-		# Reported once per distinct reason rather than per poll: a battle spends
-		# most of its time in states the encoding legitimately cannot capture, and
-		# a line every 350 ms would bury the one that matters.
+		# Reported once per distinct reason rather than per poll: a battle spends most
+		# of its time in states the encoding legitimately cannot capture, and a line
+		# every 350 ms would bury the one that matters.
 		if captured.reason != _last_refusal_reason:
 			_last_refusal_reason = captured.reason
 			print("[AstraTutor] capture skipped: %s" % captured.reason)
 		return
-	var live: RefCounted = captured.live
-	var signature: String = _signature_of(live)
+	var description: Dictionary = (captured.description as Dictionary).duplicate(true)
+	# The run-level fields the encoder needs and the battle does not hold.
+	var run: Dictionary = _run_context(battle_scene)
+	for key: String in run:
+		description[key] = run[key]
+	var signature: String = _signature_of_description(description)
 	if signature == _last_signature:
 		return
-	var written: RefCounted = TutorCapture.write_snapshot(live, _run_context(battle_scene))
-	if not written.ok:
+	if not _native.has_method("tutor_observe_live"):
 		_capture_refusals += 1
-		_capture_reason = written.reason
-		_report_refusal("snapshot", written.reason)
+		_capture_reason = "the native backend has no tutor_observe_live"
+		_report_refusal("encode", _capture_reason)
 		return
-	var observed: Variant = _native.call("tutor_observe", written.bytes)
+	var observed: Variant = _native.call("tutor_observe_live", description)
 	if not (observed is Dictionary) or not bool((observed as Dictionary).get("ok", false)):
 		_capture_refusals += 1
-		_capture_reason = str((observed as Dictionary).get("detail", "unknown")) if observed is Dictionary else "tutor_observe returned a non-dictionary"
-		# The rejected buffer is kept in memory for a bug report's next step, and a
-		# compact description is logged: a bare "invalid position" is not actionable
-		# from inside a running game, where there is no debugger and no file to read.
-		last_capture_snapshot = written.bytes
-		var ctx: Dictionary = _run_context(battle_scene)
-		_report_refusal("encode", "%s | %s | seed=%d encounter=%d/scenario(from seed)=?" % [
-			_capture_reason, _describe(live), int(ctx.get("seed", 0)), int(ctx.get("encounter", 0))])
+		_capture_reason = str((observed as Dictionary).get("detail", "unknown")) if observed is Dictionary else "tutor_observe_live returned a non-dictionary"
+		_report_refusal("encode", "%s | %s" % [_capture_reason, _describe(description)])
 		return
 	var data: Dictionary = observed
+	if not bool(data.get("preview_ok", true)):
+		# A decision with no preview would rank on the policy's priors alone. The
+		# answer is still real, so it is used, but the fact is reported: a caller
+		# debugging "why does the hint look flat" needs it.
+		_report_refusal("preview", "no previews for this position (the encoder answered without them)")
 	var result: Dictionary = request_intuition(
-		data["obs"], data["legal_bits"], data["preview"], _labels_for(live))
+		data["obs"], data["legal_bits"], data["preview"], {})
 	if not bool(result.get("ok", false)):
 		_capture_refusals += 1
 		_capture_reason = "request_intuition rejected the response: %s" % str(result.get("errors", []))
 		_report_refusal("inference", _capture_reason)
 		return
-	# Only a *successful* decision advances the signature: a transient failure must
-	# be retried on the next poll, not silently skipped for the rest of the turn.
+	# Only a *successful* decision advances the signature: a transient failure must be
+	# retried on the next poll, not silently skipped for the rest of the turn.
 	_last_signature = signature
 	_capture_decisions += 1
 	_capture_reason = ""
 	_last_refusal_reason = ""
 	last_capture_obs = data["obs"]
-	last_capture_snapshot = written.bytes
 	# One line per decision. This is the evidence that the overlay is showing a
 	# real hint: the observation came from the simulator's encoder, the position
 	# came from the live board, and the probabilities came from the graph.
+	# `result["data"]`, not `data`: the former is the validated policy response and the
+	# latter is the encoder's output, which has no `actions` at all. Reading the wrong
+	# one produced an empty Top-3 line beside a perfectly good decision.
+	var response: Dictionary = result.get("data", {})
 	var top: PackedStringArray = []
-	for entry: Dictionary in (data.get("actions", []) as Array):
+	for entry: Dictionary in (response.get("actions", []) as Array):
 		top.append("%d:%.3f" % [int(entry["action"]), float(entry.get("prob", 0.0))])
-	print("[AstraTutor] decision #%d  scenario=%d turn=%d units=%d  top3=[%s]  %0.1f ms"
-		% [_capture_decisions, live.scenario_index, live.turn, live.units.size(),
-			", ".join(top), float(data.get("latency_ms", 0.0))])
+	# The legal count is part of the evidence: a decision with zero legal actions
+	# encodes fine and produces an empty Top-3, and that looks like a model failure in
+	# a log that does not say which it was.
+	var bits: PackedByteArray = data.get("legal_bits", PackedByteArray())
+	var legal: int = 0
+	for action in 592:
+		if bits[action >> 3] & (1 << (7 - (action & 7))) != 0:
+			legal += 1
+	print("[AstraTutor] decision #%d  %s  scenario=%d turn=%d units=%d legal=%d  top3=[%s]  %0.1f ms"
+		% [_capture_decisions, backend_kind, int(description.get("scenario", -1)), int(description.get("turn", 0)),
+			(description.get("units", []) as Array).size(), legal,
+			", ".join(top), float(response.get("latency_ms", 0.0))])
 
 
 ## A cheap, throttled description of why there is no hint right now: which screen
@@ -586,16 +605,39 @@ static func _state_name(value: int) -> String:
 	return NAMES[value] if value >= 0 and value < NAMES.size() else "UNKNOWN(%d)" % value
 
 
-## A one-line description of a captured position, for a failure report.
-static func _describe(live: RefCounted) -> String:
+## A one-line description of a position dictionary, for a failure report.
+static func _describe(description: Dictionary) -> String:
 	var kinds: PackedStringArray = []
-	var tiles: PackedStringArray = []
-	for record: Dictionary in live.units:
+	for record: Dictionary in (description.get("units", []) as Array):
 		kinds.append("%d@%d=%d/%d" % [int(record["job"]), int(record["tile"]),
 			int(record["health"]), int(record["max_health"])])
-		tiles.append(str(int(record["tile"])))
 	return "scenario=%d turn=%d blocked=0x%X units=[%s]" % [
-		live.scenario_index, live.turn, live.blocked_mask, ", ".join(kinds)]
+		int(description.get("scenario", -1)), int(description.get("turn", 0)),
+		int(description.get("blocked", 0)), ", ".join(kinds)]
+
+
+## A cheap, stable description of a position. Two polls with the same signature cannot
+## produce a different decision, so the model is not asked twice.
+##
+## Built from the description dictionary rather than a `LiveBattle`, because the
+## description is what is encoded: any field that could change obs must be in the key,
+## and a field that is not in the key but is in the description would make two
+## different positions look identical.
+static func _signature_of_description(description: Dictionary) -> String:
+	var parts: PackedStringArray = ["%d:%d:%d:%d" % [
+		int(description.get("scenario", -1)), int(description.get("turn", 0)),
+		int(description.get("blocked", 0)), int(description.get("encounter", 0))]]
+	for record: Dictionary in (description.get("units", []) as Array):
+		parts.append("%d@%d:%d/%d:%d:%d" % [
+			int(record["job"]), int(record["tile"]), int(record["health"]),
+			int(record["max_health"]), int(record["used"]), int(record["revenge"])])
+	for code: int in (description.get("scroll_codes", []) as Array):
+		parts.append("s%d" % code)
+	for code: int in (description.get("summon_codes", []) as Array):
+		parts.append("m%d" % code)
+	for pair: Vector2i in (description.get("equipped", []) as Array):
+		parts.append("e%d,%d" % [pair.x, pair.y])
+	return "|".join(parts)
 
 
 ## Report a capture failure once per distinct (stage, message).
@@ -610,17 +652,6 @@ func _report_refusal(stage: String, message: String) -> void:
 		return
 	_last_refusal_key = key
 	print("[AstraTutor] capture failed at %s: %s" % [stage, message])
-
-
-## A cheap, stable description of the position. Two polls with the same signature
-## cannot produce a different decision, so the model is not asked twice.
-static func _signature_of(live: RefCounted) -> String:
-	var parts: PackedStringArray = ["%d:%d:%d" % [live.scenario_index, live.turn, live.blocked_mask]]
-	for record: Dictionary in live.units:
-		parts.append("%d@%d:%d/%d:%d" % [
-			int(record["job"]), int(record["tile"]), int(record["health"]),
-			int(record["max_health"]), int(record["used"])])
-	return "|".join(parts)
 
 
 ## Campaign-level fields for the snapshot, read from the game's run state.

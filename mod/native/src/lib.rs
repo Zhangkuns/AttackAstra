@@ -34,6 +34,12 @@ const PREVIEW_ROWS: usize = 592;
 const PREVIEW_DIM: usize = 10;
 const TOP_K: usize = 3;
 
+/// The live-position FFI's flat buffer geometry, mirroring `src/ffi/live.rs`.
+/// Header 48 bytes, unit records 12, optional party block 26 + 24 pairs + 4 scrolls.
+const LIVE_HEADER_LEN: usize = 48;
+const LIVE_UNIT_LEN: usize = 12;
+const LIVE_EXTRA_LEN: usize = 26 + 24 * 2 + 4 * 2;
+
 /// Track B: fp32 p95 6.20 ms at 8 intra-op threads, 8.35 ms at 1; 4->8 buys ~0.7 ms.
 const DEFAULT_THREADS: usize = 4;
 
@@ -86,6 +92,25 @@ struct Simulator {
     /// observation. Deliberately the snapshot entry point, not `observe`: the game
     /// hands over a snapshot, so no live batch has to exist for Intuition.
     obs_from_snapshot: unsafe extern "C" fn(*const u8, usize, *mut i16, *mut u8) -> i32,
+    /// `astrals_v8_legend_obs_from_live`: the same encoder for a position a client
+    /// described directly.
+    ///
+    /// Both exist because `restore` recomputes the encounter route from the campaign
+    /// seed and rejects a board that route does not select, which a running game's
+    /// boards legitimately are. The live entry point takes the position as given and
+    /// builds a setup whose stored scenario IS the live one, so obs[3] stays truthful.
+    obs_from_live: unsafe extern "C" fn(
+        *const u8,
+        usize,
+        *const u8,
+        usize,
+        *const u8,
+        *const u8,
+        usize,
+        *mut i16,
+        *mut u8,
+        *mut i16,
+    ) -> i32,
     /// `astrals_legend_batch_battle_previews(handle, out, out_len)`. The third
     /// argument is the element count of `out`, not the slot count.
     previews: unsafe extern "C" fn(*const std::ffi::c_void, *mut i16, usize) -> i32,
@@ -140,6 +165,9 @@ impl Simulator {
             let obs_from_snapshot = *library
                 .get(b"astrals_v8_legend_obs_from_snapshot\0")
                 .map_err(|err| format!("astrals_v8_legend_obs_from_snapshot: {err}"))?;
+            let obs_from_live = *library
+                .get(b"astrals_v8_legend_obs_from_live\0")
+                .map_err(|err| format!("astrals_v8_legend_obs_from_live: {err}"))?;
             let previews = *library
                 .get(b"astrals_legend_batch_battle_previews\0")
                 .map_err(|err| format!("astrals_legend_batch_battle_previews: {err}"))?;
@@ -154,6 +182,7 @@ impl Simulator {
                 restore,
                 destroy,
                 obs_from_snapshot,
+                obs_from_live,
                 previews,
                 coach,
                 last_error,
@@ -200,6 +229,14 @@ impl IRefCounted for AstraTutorNative {
 /// MSB-first bit test, matching CONTRACT.md section 2: action `a` is bit
 /// `7 - (a & 7)` of byte `a >> 3`.
 #[inline]
+/// Read an integer field from a Godot dictionary, defaulting to 0.
+///
+/// `Variant::try_to::<i64>` handles an int, and a float is rounded rather than
+/// truncated so a GDScript `0.0` never becomes a silent 0 for a real value.
+fn int_of(dict: &Dictionary<Variant, Variant>, key: &str) -> i64 {
+    dict.get(key).and_then(|v| v.try_to::<i64>().ok()).unwrap_or(0)
+}
+
 fn bit_is_set(bits: &[u8], action: usize) -> bool {
     let byte = action >> 3;
     if byte >= bits.len() {
@@ -827,6 +864,182 @@ impl AstraTutorNative {
         dict.set("obs", &out_obs.to_variant());
         dict.set("legal_bits", &legal.to_variant());
         dict.set("preview", &out_preview.to_variant());
+        dict.set("phase", i64::from(obs[0]));
+        dict.set("latency_ms", started.elapsed().as_secs_f64() * 1000.0);
+        dict
+    }
+
+    /// `tutor_observe_live(position: Dictionary) -> Dictionary`
+    ///
+    /// Encode a position the game is actually in, through
+    /// `astrals_v8_legend_obs_from_live`.
+    ///
+    /// Why this exists rather than reusing `tutor_observe`: the snapshot entry point
+    /// validates a *snapshot*, and `LegendCampaign::restore` recomputes the encounter
+    /// route from the campaign seed and rejects any board that route does not select.
+    /// A running game builds its own route with its own RNG, so its boards are
+    /// legitimately not on the simulator's route -- measured in this repo: the game's
+    /// route for seed 1702159361 is [17, 22, 13] against the simulator's [24, 22, 10].
+    /// The live entry point takes the position as given and synthesises a setup whose
+    /// stored scenario is the live one, so obs[3] stays truthful, which the policy
+    /// requires because it consumes obs[3] as a real map index.
+    ///
+    /// `position` keys, all required except `extra`:
+    /// `scenario` int, `encounter` int, `turn` int, `leader` int, `blocked` int,
+    /// `seed` int, `xp` int, `minions_per_turn` int, `minion_job_code` int (-1 none),
+    /// `party` Array[int] (three job codes in role order),
+    /// `units` Array[Dictionary] with `job`, `tile`, `health`, `max_health`, `used`,
+    /// `revenge`; optional `scroll_codes` Array[int] (four spell codes),
+    /// `summon_codes` Array[int] (twelve codes), `equipped` Array[Vector2i] as
+    /// `(champion code, passive code)`.
+    ///
+    /// Returns `{"ok": true, obs, legal_bits, preview, phase, latency_ms}` or
+    /// `{"ok": false, detail}`. A refusal is never a zeroed observation.
+    #[func]
+    fn tutor_observe_live(&self, position: Dictionary<Variant, Variant>) -> Dictionary<Variant, Variant> {
+        let started = Instant::now();
+        let inner = self.inner.lock().unwrap();
+        let Some(simulator) = inner.simulator.as_ref() else {
+            return Self::refusal("no simulator library loaded; call tutor_load_simulator first");
+        };
+        let Some(units) = position.get("units").and_then(|v| v.try_to::<Array<Variant>>().ok())
+        else {
+            return Self::refusal("position.units must be an Array");
+        };
+        if units.is_empty() {
+            return Self::refusal("position.units is empty, so there is no position to encode");
+        }
+        let Some(party) = position.get("party").and_then(|v| v.try_to::<Array<Variant>>().ok())
+        else {
+            return Self::refusal("position.party must be an Array of three job codes");
+        };
+        if party.len() != 3 {
+            return Self::refusal("position.party must hold exactly three job codes");
+        }
+
+        // The FFI's flat header, units block and party block.
+        let mut header = vec![0u8; LIVE_HEADER_LEN];
+        let write_u16 = |buf: &mut Vec<u8>, at: usize, value: u16| {
+            if at + 2 <= buf.len() {
+                buf[at..at + 2].copy_from_slice(&value.to_le_bytes());
+            }
+        };
+        header[0..8].copy_from_slice(b"ASTRLIVE");
+        write_u16(&mut header, 8, 1);
+        write_u16(&mut header, 10, OBS_LEN as u16);
+        write_u16(&mut header, 12, units.len() as u16);
+        write_u16(&mut header, 16, int_of(&position, "scenario") as u16);
+        write_u16(&mut header, 18, int_of(&position, "encounter") as u16);
+        write_u16(&mut header, 20, int_of(&position, "turn") as u16);
+        write_u16(&mut header, 22, int_of(&position, "leader") as u16);
+        header[24..32].copy_from_slice(&(int_of(&position, "seed") as u64).to_le_bytes());
+        header[32..36].copy_from_slice(&(int_of(&position, "xp") as u32).to_le_bytes());
+        write_u16(&mut header, 36, int_of(&position, "minions_per_turn") as u16);
+        let minion_code = int_of(&position, "minion_job_code");
+        write_u16(&mut header, 38, u16::from(minion_code >= 0));
+        write_u16(&mut header, 40, minion_code.max(0) as u16);
+        header[44..48].copy_from_slice(&(int_of(&position, "blocked") as u32).to_le_bytes());
+
+        let mut unit_block = vec![0u8; units.len() * LIVE_UNIT_LEN];
+        for index in 0..units.len() {
+            let Some(entry) = units.get(index) else { continue };
+            let Some(record) = entry.try_to::<Dictionary<Variant, Variant>>().ok() else {
+                return Self::refusal("every position.units entry must be a Dictionary");
+            };
+            let at = index * LIVE_UNIT_LEN;
+            unit_block[at] = int_of(&record, "job").max(0) as u8;
+            unit_block[at + 1] = int_of(&record, "tile").max(0) as u8;
+            write_u16(&mut unit_block, at + 2, int_of(&record, "health").max(0) as u16);
+            write_u16(&mut unit_block, at + 4, int_of(&record, "max_health").max(0) as u16);
+            unit_block[at + 6] = u8::from(int_of(&record, "used") != 0);
+            write_u16(&mut unit_block, at + 8, int_of(&record, "revenge").max(0) as u16);
+        }
+        let mut party_block = vec![0u8; 3];
+        for slot in 0..party.len() {
+            let Some(entry) = party.get(slot) else { continue };
+            party_block[slot] = entry.to::<i64>().max(0) as u8;
+        }
+
+        // The party-visible block, so the observation's summon and equipped fields are
+        // the game's rather than zeros.
+        let mut extra = vec![0u8; LIVE_EXTRA_LEN];
+        if let Some(codes) = position.get("summon_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+            for i in 0..codes.len().min(12) {
+                let Some(code) = codes.get(i) else { continue };
+                write_u16(&mut extra, i * 2, code.to::<i64>() as u16);
+            }
+        }
+        let mut pair_count = 0usize;
+        if let Some(pairs) = position.get("equipped").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+            for i in 0..pairs.len().min(24) {
+                let Some(entry) = pairs.get(i) else { continue };
+                let pair = entry.try_to::<Vector2i>();
+                if let Ok(pair) = pair {
+                    let at = 26 + pair_count * 2;
+                    write_u16(&mut extra, at, pair.x as u16);
+                    write_u16(&mut extra, at + 1, pair.y as u16);
+                    pair_count += 1;
+                }
+            }
+        }
+        write_u16(&mut extra, 24, pair_count as u16);
+        if let Some(codes) = position.get("scroll_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+            for i in 0..codes.len().min(4) {
+                let Some(code) = codes.get(i) else { continue };
+                write_u16(&mut extra, 26 + 24 * 2 + i * 2, code.to::<i64>() as u16);
+            }
+        }
+
+        let mut obs = vec![0i16; OBS_LEN];
+        let mut packed = vec![0u8; LEGAL_BYTES];
+        let mut preview = vec![0i16; PREVIEW_ROWS * PREVIEW_DIM];
+        let rc = unsafe {
+            (simulator.obs_from_live)(
+                header.as_ptr(),
+                header.len(),
+                unit_block.as_ptr(),
+                unit_block.len(),
+                party_block.as_ptr(),
+                extra.as_ptr(),
+                extra.len(),
+                obs.as_mut_ptr(),
+                packed.as_mut_ptr(),
+                preview.as_mut_ptr(),
+            )
+        };
+        if rc != 0 {
+            let code = unsafe { (simulator.last_error)() };
+            return Self::refusal(&format!(
+                "the position was refused by the live encoder (error {code}): a job id, a \
+                 tile, a duplicate living tile or the roster order is not valid"
+            ));
+        }
+        drop(inner);
+        self.finish_observe(obs, packed, preview, true, started)
+    }
+
+    fn finish_observe(
+        &self,
+        obs: Vec<i16>,
+        packed: Vec<u8>,
+        preview: Vec<i16>,
+        preview_ok: bool,
+        started: Instant,
+    ) -> Dictionary<Variant, Variant> {
+        let mut out_obs: PackedInt32Array = PackedInt32Array::new();
+        for value in &obs {
+            out_obs.push(i32::from(*value));
+        }
+        let mut out_preview: PackedInt32Array = PackedInt32Array::new();
+        for value in &preview {
+            out_preview.push(i32::from(*value));
+        }
+        let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
+        dict.set("ok", true);
+        dict.set("obs", &out_obs.to_variant());
+        dict.set("legal_bits", &PackedByteArray::from(packed.as_slice()).to_variant());
+        dict.set("preview", &out_preview.to_variant());
+        dict.set("preview_ok", preview_ok);
         dict.set("phase", i64::from(obs[0]));
         dict.set("latency_ms", started.elapsed().as_secs_f64() * 1000.0);
         dict

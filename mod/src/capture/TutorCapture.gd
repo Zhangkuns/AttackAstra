@@ -195,6 +195,8 @@ class Result:
 	var bytes: PackedByteArray = PackedByteArray()
 	var live: LiveBattle = null
 	var script_errors: Array[String] = []
+	## Filled by `describe`: the position dictionary `tutor_observe_live` takes.
+	var description: Dictionary = {}
 
 
 static func job_code(id: String) -> int:
@@ -425,7 +427,172 @@ static func _unit_record(unit: Variant, turn: int, errors: Array[String]) -> Dic
 	}
 
 
-## --- writing the snapshot --------------------------------------------------
+## Describe a live battle as the position dictionary `tutor_observe_live` takes.
+##
+## This replaces writing a snapshot, because a snapshot cannot represent a live board:
+## `LegendCampaign::restore` recomputes the encounter route from the campaign seed and
+## rejects any board that route does not select, and a running game's boards are
+## legitimately not on the simulator's route (measured: the game's route for seed
+## 1702159361 is [17, 22, 13], the simulator's is [24, 22, 10]).
+##
+## The dictionary carries exactly the fields the constructor reads, and the same
+## `Result` discipline: a missing or impossible value produces a reason, never a
+## half-filled position.
+static func describe(battle_scene: Node) -> Result:
+	var out := Result.new()
+	var context: Variant = battle_scene.get("context") if battle_scene != null else null
+	if context == null:
+		out.reason = "no EngineContext on the battle scene"
+		return out
+	var battle: Variant = read_prop(context, "battle")
+	var units: Variant = read_prop(context, "units")
+	var map_controller: Variant = read_prop(context, "map_controller")
+	if battle == null or units == null or map_controller == null:
+		out.reason = "battle/units/map_controller missing from the context"
+		return out
+	var scene: Variant = read_prop(battle, "scenario")
+	if scene == null:
+		out.reason = "no scenario (the reward-only intermission has no battle decision)"
+		return out
+
+	var index: int = -1
+	var catalog: Variant = _scenario_catalog()
+	if catalog is Array:
+		for i in (catalog as Array).size():
+			if (catalog as Array)[i] == scene:
+				index = i
+				break
+	if index < 0:
+		out.reason = "the battle's scenario is not in GameData.WORLD.scenario_set.list"
+		return out
+
+	var turn: Variant = read_prop(battle, "turn_number")
+	var blocked: int = 0
+	var tiles: Variant = invoke(map_controller, "get_all_tiles")
+	if tiles is Array:
+		for tile: Variant in tiles:
+			var coords: Variant = read_prop(tile, "coordinates")
+			var condition: Variant = read_prop(tile, "move_condition")
+			if coords == null or condition == null:
+				continue
+			if int(condition) == 1:
+				var bit: int = tile_index(Vector2i(coords))
+				if bit >= 0:
+					blocked |= 1 << bit
+	else:
+		out.script_errors.append("map_controller.get_all_tiles() did not return an Array")
+
+	# Champions first, then enemies: the simulator's own unit order.
+	var ordered: Array = []
+	var champions: Variant = invoke(units, "get_team_units", [0, true])
+	var enemies: Variant = invoke(units, "get_team_units", [1, true])
+	if champions is Array:
+		ordered.append_array(champions)
+	if enemies is Array:
+		ordered.append_array(enemies)
+	if ordered.size() < 3:
+		out.reason = "fewer than three champions; the party is not deployed yet"
+		return out
+	if ordered.size() > 128:
+		out.reason = "more than 128 units on the board, which the format cannot hold"
+		return out
+
+	var records: Array = []
+	var party_codes: Array = []
+	for i in ordered.size():
+		var unit: Variant = ordered[i]
+		var record: Dictionary = _unit_dictionary(unit, int(turn) if turn != null else 0,
+			out.script_errors)
+		if record.is_empty():
+			continue
+		if i < 3:
+			party_codes.append(int(record["job"]))
+		records.append(record)
+	if records.size() < 3:
+		out.reason = "fewer than three usable champions after validation"
+		return out
+	if party_codes.size() != 3:
+		out.reason = "the first three units are not all champions"
+		return out
+
+	# The party block the observation reads: champion codes per role slot. `party.jobs`
+	# is a *catalog index* and must be role-ordered, while the observation's party block
+	# is *codes*; the constructor takes codes, so the extra block carries the codes the
+	# client can actually see.
+	var summon_codes: Array = []
+	var equipped: Array = []
+	var scroll_codes: Array = []
+	out.reason = ""
+	var description: Dictionary = {
+		"scenario": index,
+		"encounter": 0,
+		"turn": int(turn) if turn != null else 0,
+		"leader": 0,
+		"blocked": blocked,
+		"seed": 0,
+		"xp": 0,
+		"minions_per_turn": 0,
+		"minion_job_code": -1,
+		"party": party_codes,
+		"units": records,
+		"summon_codes": summon_codes,
+		"equipped": equipped,
+		"scroll_codes": scroll_codes,
+	}
+	out.description = description
+	out.ok = true
+	return out
+
+
+static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) -> Dictionary:
+	if unit == null:
+		return {}
+	var job: Variant = read_prop(unit, "job")
+	var job_id: String = str(read_prop_or(job, "id", "")) if job != null else ""
+	var code: int = job_code(job_id)
+	if code < 0:
+		errors.append("unknown job id '%s'; unit skipped" % job_id)
+		return {}
+	var coords: Variant = read_prop(unit, "coordinates")
+	if coords == null:
+		errors.append("unit %s has no coordinates; skipped" % job_id)
+		return {}
+	var tile: int = tile_index(Vector2i(coords))
+	if tile < 0:
+		errors.append("unit %s sits on %s, which is not a board tile; skipped"
+			% [job_id, str(coords)])
+		return {}
+	var health: int = int(read_prop_or(unit, "current_health", 0))
+	var max_health: int = int(read_prop_or(unit, "max_health", health))
+	var alive: bool = bool(read_prop_or(unit, "is_alive", health > 0))
+	var used: int = 0
+	var team: Variant = read_prop(unit, "team")
+	if team != null and int(team) == 0 and alive:
+		var skill: Variant = read_prop(unit, "skill")
+		if skill != null:
+			var last_used: Variant = read_prop(skill, "last_turn_used")
+			if last_used != null and turn > 0 and int(last_used) == turn:
+				used = 1
+	# `revenge` lives on the unit's modifier set and the observation's tile-modifier
+	# block reads it, so it is read rather than assumed: a unit that has been hit and
+	# has a Revenge modifier carries a nonzero counter, and writing 0 would misprice it.
+	var revenge: int = 0
+	var modifiers: Variant = read_prop(unit, "modifiers")
+	if modifiers != null and (modifiers as Object).has_method("get_all_instances"):
+		for modifier: Variant in (modifiers as Object).call("get_all_instances", true):
+			var data: Variant = read_prop(modifier, "data")
+			var id: String = str(read_prop_or(data, "id", "")) if data != null else ""
+			if id.begins_with("REVENGE"):
+				revenge = int(read_prop_or(modifier, "value", 0))
+				break
+	return {
+		"job": code,
+		"tile": tile,
+		"health": maxi(0, health),
+		"max_health": maxi(0, max_health),
+		"used": used,
+		"revenge": maxi(0, revenge),
+	}
 
 ## Serialise `live` plus the run-level fields into the documented buffer.
 ##
