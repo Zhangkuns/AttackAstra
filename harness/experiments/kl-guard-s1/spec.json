@@ -24,5 +24,6 @@
     "pass": ">=1000",
     "fail": "<=200"
   },
-  "output": ".local/offline-training/p7-p2-ablation/kl-guard-s1"
+  "output": ".local/offline-training/p7-p2-ablation/kl-guard-s1",
+  "outcome": "HYPOTHESIS REFUTED, experiment executed correctly. kl_limit 0.05 -> 0.3 did not change the step count at all (94-104, median 100) and the guard never fired (kl_stopped all False, max policy_kl 0.090 << 0.3). Steps equal epochs*ceil(rows/minibatch) exactly, so the step count is locked by the amount of data collected per round, not by any guard. Consequence: raising kl_limit cannot enable a step-count experiment; only iterations, batch size or collection throughput can."
 }

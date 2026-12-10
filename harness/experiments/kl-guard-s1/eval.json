@@ -1,0 +1,11 @@
+{
+  "metric": "steps_per_round_median",
+  "steps_per_round_median": 100.0,
+  "steps_per_round_min": 94,
+  "steps_per_round_max": 104,
+  "total_optimizer_steps": 798,
+  "kl_stopped_any": false,
+  "max_policy_kl_peak": 0.09016551754691383,
+  "kl_limit_used": 0.3,
+  "note": "steps matched epochs*ceil(rows/minibatch) exactly; the guard never fired"
+}
