@@ -48,7 +48,8 @@ def cleared(obs_row: np.ndarray) -> int:
 
 def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
                        device="cpu", max_decisions=MAX_DECISIONS,
-                       max_battle_actions=MAX_BATTLE_ACTIONS, on_decision=None):
+                       max_battle_actions=MAX_BATTLE_ACTIONS, on_decision=None, select_actions=None,
+                       measure_latency=False, inference_batch_size=None, on_transition=None):
     """Return metrics and one result per seed, in the input seed order."""
     seeds = [int(seed) for seed in seeds]
     if not seeds or len(set(seeds)) != len(seeds) or any(not 0 <= seed < 2**64 for seed in seeds):
@@ -67,16 +68,26 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
     started_at = time.monotonic()
     runner = None
     use_preview = False
-    if model is not None:
+    if select_actions is not None and mode != "model":
+        raise ValueError("an action selector requires model mode")
+    if model is not None and select_actions is None:
         model.eval()
         bb = unwrap_entity_v2(model)
         use_preview = bb is not None and int(getattr(bb.config, "preview_dim", 0)) > 0
         if mode != "teacher":
-            runner = get_eval_runner(model, slots, device)
+            runner = get_eval_runner(model, inference_batch_size or slots, device)
 
     with Batch(seed_buffer, workers=workers, scenario="legend-full-random") as env:
+        if measure_latency and runner is not None:
+            runner.warmup()
+        started_at = time.monotonic() if measure_latency else started_at
+        campaign_started = np.full(slots, started_at) if measure_latency else None
+        campaign_latencies = []
+        batch_latencies = []
         obs, mask = env.observe()
         while active.any():
+            if measure_latency:
+                batch_started = time.monotonic()
             phases = obs[:, 0]
             battle = phases == BATTLE
             live_phase = (phases == BATTLE) | (phases == CAMP) | (phases == DRAFT)
@@ -91,7 +102,9 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
             actions = np.full(slots, -1, dtype=np.int32)
             if teacher.any():
                 actions = env.teacher_actions(teacher, decisions, battle_actions)
-            if model_slots.any():
+            if select_actions is not None:
+                actions = select_actions(env, active, decisions, battle_actions, obs, mask)
+            elif model_slots.any():
                 prev = env.battle_previews(active_mask=model_slots) if use_preview else None
                 if runner is not None:
                     if model_slots.all():
@@ -134,6 +147,11 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
             native_truncated = result[:, 2] != 0
             battle_limit = (obs[:, 0] == BATTLE) & (battle_actions >= max_battle_actions)
             done = active & (terminated | native_truncated | battle_limit | (decisions >= max_decisions))
+            if on_transition is not None:
+                on_transition(env, obs, mask, result, done, native_truncated | battle_limit)
+            if measure_latency:
+                finished_at = time.monotonic()
+                campaign_latencies.extend(finished_at - campaign_started[done])
             refill = np.zeros(slots, dtype=bool)
             for slot in np.flatnonzero(done):
                 seed = int(seed_buffer[slot])
@@ -157,6 +175,10 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
                     refill[slot] = True
             if refill.any():
                 obs, mask = env.reset(seed_buffer, where=refill)
+                if measure_latency:
+                    campaign_started[refill] = finished_at
+            if measure_latency:
+                batch_latencies.append(1000 * (time.monotonic() - batch_started))
         expansions = env.teacher_expansions() if hasattr(env, "teacher_expansions") else 0
 
     rows = [finished[seed] for seed in seeds]
@@ -176,6 +198,13 @@ def evaluate_campaigns(model, seeds, *, mode="model", batch_size=64, workers=8,
         "seconds": time.monotonic() - started_at,
         "greedy": mode != "teacher",
     }
+    if measure_latency:
+        def latency_stats(values):
+            return dict(mean=float(np.mean(values)), p50=float(np.percentile(values, 50)),
+                        p95=float(np.percentile(values, 95)))
+
+        summary["latency"] = dict(campaign_wall_seconds=latency_stats(campaign_latencies),
+                                  decision_batch_wall_ms=latency_stats(batch_latencies))
     return summary, rows
 
 

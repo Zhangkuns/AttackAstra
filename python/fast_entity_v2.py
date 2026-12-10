@@ -102,12 +102,14 @@ def _next_bucket(n: int, max_size: int) -> int:
 class FastEvalRunner:
     """CUDA-Graphed greedy inference runner with pinned H2D staging and overflow safety."""
 
-    def __init__(self, model: nn.Module, max_batch: int, device: str | torch.device) -> None:
+    def __init__(self, model: nn.Module, max_batch: int, device: str | torch.device, *,
+                 value_heads: tuple[nn.Module, nn.Module] | None = None) -> None:
         _configure_cuda_math()
         self.device = torch.device(device)
         self.backbone = unwrap_entity_v2(model)
         if self.backbone is None:
             raise TypeError("FastEvalRunner requires an EntityV2 model")
+        self.value_heads = value_heads
         self.max_batch = int(max_batch)
         self.preview_dim = int(getattr(self.backbone.config, "preview_dim", 0))
         self.amp_dtype = _amp_dtype()
@@ -142,12 +144,24 @@ class FastEvalRunner:
         amp_dtype = self.amp_dtype
         use_amp = amp_dtype != torch.float32
 
+        heads = self.value_heads
+
+        def format_output(scores, hidden, legal, counters):
+            overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
+            nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
+            if heads is not None:
+                values = torch.cat([head(hidden.float()) for head in heads], dim=1)
+                meta = torch.cat((overflow, nonfinite)).to(torch.float32)
+                return torch.cat((scores.flatten(), values.flatten(), meta))
+            actions = scores.argmax(dim=1).to(torch.int32)
+            return torch.cat((actions, overflow, nonfinite), dim=0)
+
         if s_prev is not None:
             @torch.compile(mode="default")
             def infer_fn(obs: torch.Tensor, legal: torch.Tensor, prev: torch.Tensor) -> torch.Tensor:
                 if use_amp:
                     with torch.amp.autocast("cuda", dtype=amp_dtype):
-                        scores, _, _, _, _, counters, _ = bb.forward_packed(
+                        scores, _, _, _, hidden, counters, _ = bb.forward_packed(
                             obs,
                             legal,
                             cap_b=cap_b,
@@ -157,7 +171,7 @@ class FastEvalRunner:
                             preview_dense=prev,
                         )
                 else:
-                    scores, _, _, _, _, counters, _ = bb.forward_packed(
+                    scores, _, _, _, hidden, counters, _ = bb.forward_packed(
                         obs,
                         legal,
                         cap_b=cap_b,
@@ -166,26 +180,20 @@ class FastEvalRunner:
                         canonical_board=True,
                         preview_dense=prev,
                     )
-                actions = scores.argmax(dim=1).to(torch.int32)
-                overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
-                nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
-                return torch.cat((actions, overflow, nonfinite), dim=0)
+                return format_output(scores, hidden, legal, counters)
         else:
             @torch.compile(mode="default")
             def infer_fn(obs: torch.Tensor, legal: torch.Tensor) -> torch.Tensor:
                 if use_amp:
                     with torch.amp.autocast("cuda", dtype=amp_dtype):
-                        scores, _, _, _, _, counters, _ = bb.forward_packed(
+                        scores, _, _, _, hidden, counters, _ = bb.forward_packed(
                             obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
                         )
                 else:
-                    scores, _, _, _, _, counters, _ = bb.forward_packed(
+                    scores, _, _, _, hidden, counters, _ = bb.forward_packed(
                         obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
                     )
-                actions = scores.argmax(dim=1).to(torch.int32)
-                overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
-                nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
-                return torch.cat((actions, overflow, nonfinite), dim=0)
+                return format_output(scores, hidden, legal, counters)
 
         bb.eval()
         with torch.inference_mode():
@@ -201,7 +209,7 @@ class FastEvalRunner:
                 s_out = infer_fn(s_obs, s_legal, s_prev) if s_prev is not None else infer_fn(s_obs, s_legal)
             torch.cuda.synchronize(self.device)
 
-        h_out = torch.empty((bs + 2,), dtype=torch.int32, pin_memory=True)
+        h_out = torch.empty(s_out.shape, dtype=s_out.dtype, pin_memory=True)
         return dict(
             bs=bs,
             cap_b=cap_b,
@@ -215,31 +223,47 @@ class FastEvalRunner:
             graph=graph,
         )
 
+    def warmup(self):
+        """Compile and capture the fixed-size graph before timed inference."""
+        if self.max_batch not in self._graphs:
+            self._graphs[self.max_batch] = self._build_graph(self.max_batch)
+
     def greedy_actions(
         self,
         obs_np: np.ndarray,
         legal_np: np.ndarray,
         preview_np: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Return int32 greedy legal actions for ``obs_np [N, 448]`` and ``legal_np [N, 592]``."""
+        """Return one int32 greedy legal action per row."""
+        if self.value_heads is not None:
+            raise RuntimeError("use policy_values with value heads")
+        return self._evaluate(obs_np, legal_np, preview_np)
+
+    def policy_values(self, obs_np, legal_np, preview_np=None):
+        """Return logits and critic values, in the order of value_heads."""
+        if self.value_heads is None:
+            raise RuntimeError("policy_values requires value heads")
+        return self._evaluate(obs_np, legal_np, preview_np)
+
+    def _evaluate(self, obs_np, legal_np, preview_np):
         n = obs_np.shape[0]
         if n > self.max_batch:
             # Chunk if a caller ever passes a larger batch than configured.
             parts = [
-                self.greedy_actions(
+                self._evaluate(
                     obs_np[i : i + self.max_batch],
                     legal_np[i : i + self.max_batch],
                     None if preview_np is None else preview_np[i : i + self.max_batch],
                 )
                 for i in range(0, n, self.max_batch)
             ]
+            if self.value_heads is not None:
+                return tuple(np.concatenate(items, axis=0) for items in zip(*parts))
             return np.concatenate(parts, axis=0)
 
         bs = self.max_batch
-        entry = self._graphs.get(bs)
-        if entry is None:
-            entry = self._build_graph(bs)
-            self._graphs[bs] = entry
+        self.warmup()
+        entry = self._graphs[bs]
 
         self._h_obs_np[:n] = obs_np
         self._h_legal_np[:n] = legal_np
@@ -262,8 +286,8 @@ class FastEvalRunner:
         entry["graph"].replay()
         entry["h_out"].copy_(entry["s_out"], non_blocking=False)
         out = entry["h_out_np"]
-        overflow = int(out[bs])
-        nonfinite = int(out[bs + 1])
+        overflow = int(out[-2])
+        nonfinite = int(out[-1])
 
         if overflow:
             # Exact dense fallback when an extreme batch exceeds packed capacity.
@@ -274,19 +298,26 @@ class FastEvalRunner:
                 use_amp = self.amp_dtype != torch.float32
                 if use_amp:
                     with torch.amp.autocast("cuda", dtype=self.amp_dtype):
-                        scores = self.backbone.forward_compact(
+                        scores, _, _, _, hidden = self.backbone.forward_compact(
                             obs_t, legal_t, sparse=False, canonical_board=True, preview_dense=prev_t
-                        )[0]
+                        )
                 else:
-                    scores = self.backbone.forward_compact(
+                    scores, _, _, _, hidden = self.backbone.forward_compact(
                         obs_t, legal_t, sparse=False, canonical_board=True, preview_dense=prev_t
-                    )[0]
+                    )
                 if not torch.isfinite(scores[legal_t]).all():
                     raise RuntimeError("nonfinite policy score for a legal action")
+                if self.value_heads is not None:
+                    values = torch.cat([head(hidden.float()) for head in self.value_heads], dim=1)
+                    return scores.cpu().numpy(), values.cpu().numpy()
                 return scores.argmax(dim=1).to(torch.int32).cpu().numpy()
 
         if nonfinite:
             raise RuntimeError("nonfinite policy score for a legal action")
+        if self.value_heads is not None:
+            offset = bs * ACTION_COUNT
+            return (out[:offset].reshape(bs, ACTION_COUNT)[:n].copy(),
+                    out[offset:-2].reshape(bs, 2)[:n].copy())
         return out[:n].copy()
 
 
