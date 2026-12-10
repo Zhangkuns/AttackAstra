@@ -1,5 +1,6 @@
 //! Persistent inventory and reward decisions for a fully unlocked Legend profile.
 use crate::rng::Pcg32;
+pub(in crate::legend) mod snap;
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 

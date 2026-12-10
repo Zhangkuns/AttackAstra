@@ -8,8 +8,8 @@ use std::{panic::AssertUnwindSafe, panic::catch_unwind, ptr, slice};
 
 const ACTIONS: usize = ACTION_COUNT + 1;
 
-struct LegendHandle {
-    batch: LegendBatch,
+pub(super) struct LegendHandle {
+    pub(super) batch: LegendBatch,
     obs_width: usize,
     actions: Vec<Option<u16>>,
     results: Vec<Option<Result<(), StepError>>>,
@@ -135,6 +135,24 @@ unsafe extern "C" fn astrals_v7_legend_create(
     workers: usize,
 ) -> *mut LegendHandle {
     unsafe { create_random(seeds, count, workers) }
+}
+
+/// Wrap campaigns that already exist (for example decoded from snapshots).
+pub(super) fn create_from_campaigns(
+    campaigns: Vec<crate::legend::LegendCampaign>,
+    workers: usize,
+) -> *mut LegendHandle {
+    let count = campaigns.len();
+    match LegendBatch::from_campaigns(campaigns, workers) {
+        Ok(batch) => Box::into_raw(Box::new(LegendHandle {
+            batch,
+            obs_width: LEGEND_FULL_OBS,
+            actions: vec![None; count],
+            results: vec![None; count],
+            seeds: vec![None; count],
+        })),
+        Err(_) => ptr::null_mut(),
+    }
 }
 
 unsafe fn create_random(seeds: *const u64, count: usize, workers: usize) -> *mut LegendHandle {

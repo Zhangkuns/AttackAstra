@@ -17,6 +17,7 @@ mod growth;
 mod passives;
 pub(super) mod pathing;
 mod scroll;
+pub(in crate::legend) mod snap;
 mod summon;
 
 use passives::{BattlePassives, P_SHIBBOLETH};

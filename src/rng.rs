@@ -14,6 +14,23 @@ impl Pcg32 {
         )
     }
 
+    /// Raw PCG state, for snapshotting a partially consumed stream.
+    ///
+    /// The value is the 64-bit LCG state itself, not the seed. `from_state`
+    /// installs it verbatim so the next draw continues the same stream.
+    pub(crate) fn state(&self) -> u64 {
+        self.0
+    }
+
+    /// Restore a stream captured with [`Pcg32::state`].
+    ///
+    /// This is deliberately a raw state setter. `Pcg32::new(state())` hashes the
+    /// value again and produces a *different* stream, so it must never be used
+    /// as a substitute here.
+    pub(crate) fn from_state(state: u64) -> Self {
+        Self(state)
+    }
+
     pub(crate) fn next(&mut self) -> u32 {
         let old = self.0;
         self.0 = old.wrapping_mul(Self::MULT).wrapping_add(Self::INC);
@@ -74,5 +91,34 @@ mod tests {
         ];
         let mut rng = super::Pcg32::new(42);
         assert_eq!(expected, std::array::from_fn(|_| rng.next()));
+    }
+
+    #[test]
+    fn from_state_continues_the_same_stream() {
+        let mut rng = super::Pcg32::new(7);
+        for _ in 0..13 {
+            rng.next();
+        }
+        let state = rng.state();
+        let mut restored = super::Pcg32::from_state(state);
+        assert_eq!(restored.state(), state);
+        let uninterrupted: [u32; 8] = std::array::from_fn(|_| rng.next());
+        let resumed: [u32; 8] = std::array::from_fn(|_| restored.next());
+        assert_eq!(uninterrupted, resumed);
+    }
+
+    /// Guards the documented trap: `new` re-hashes the state, so re-seeding
+    /// with `state()` silently produces a different stream.
+    #[test]
+    fn new_from_state_does_not_reproduce_the_stream() {
+        let mut rng = super::Pcg32::new(7);
+        for _ in 0..5 {
+            rng.next();
+        }
+        let state = rng.state();
+        let expected: [u32; 4] = std::array::from_fn(|_| rng.next());
+        let mut wrong = super::Pcg32::new(state);
+        let got: [u32; 4] = std::array::from_fn(|_| wrong.next());
+        assert_ne!(expected, got, "Pcg32::new(state) must not be a restore path");
     }
 }

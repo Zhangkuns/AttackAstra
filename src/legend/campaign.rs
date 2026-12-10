@@ -1,5 +1,7 @@
+mod snap;
 use super::camp::SCROLL_SLOTS;
 use super::{LegendBattle, LegendParty, LegendReward, LegendSetup, legend_champions};
+pub use snap::{TOTAL_LEN, layout_rows};
 use crate::batch::LengthError;
 use crate::rng::Pcg32;
 use crate::settlement::Progress;
@@ -291,6 +293,41 @@ impl LegendCampaign {
         }
     }
 
+    /// Packed legal mask in the frozen tutor/archive byte order: action `a` is
+    /// legal iff `out[a >> 3] & (1 << (7 - (a & 7)))`.
+    ///
+    /// This is `numpy.packbits(mask)` / `np.unpackbits(..., bitorder="big")`, the
+    /// convention the archived shards and `python/export_tutor_onnx.py` use. The
+    /// byte-per-action mask from [`LegendCampaign::write_obs_and_mask`] and the
+    /// LSB-first packing used by the bulk training writer are *different*
+    /// conventions and must not be mixed: see `docs/mod-tutor/SNAPSHOT.md`.
+    ///
+    /// `out` must hold at least `LEGEND_FULL_ACTIONS.div_ceil(8)` bytes; extra
+    /// bytes are zeroed.
+    pub fn write_packed_mask_msb(&self, out: &mut [u8]) {
+        Self::pack_actions_msb(self.legal_actions(), out);
+    }
+
+    /// Pack an arbitrary action list in the same frozen MSB-first order as
+    /// [`LegendCampaign::write_packed_mask_msb`].
+    ///
+    /// Exposed separately because the bit order is a wire contract that has to be
+    /// verifiable against an *external* vector, not only against a live legal set:
+    /// `tests/legend_mask_packing.rs` feeds Track B's ONNX-anchored action list
+    /// through this function and compares against their published hex.
+    ///
+    /// Actions beyond `LEGEND_FULL_ACTIONS` are ignored rather than panicking, so
+    /// a caller with a malformed list gets a mask, not a crash.
+    pub fn pack_actions_msb(actions: impl IntoIterator<Item = u16>, out: &mut [u8]) {
+        out.fill(0);
+        for action in actions {
+            let bit = usize::from(action);
+            if let Some(byte) = out.get_mut(bit >> 3) {
+                *byte |= 1 << (7 - (bit & 7));
+            }
+        }
+    }
+
     pub fn legal_actions(&self) -> impl Iterator<Item = u16> + '_ {
         match self.phase {
             LegendPhase::Battle => {
@@ -330,7 +367,11 @@ impl LegendCampaign {
         }
     }
 
-    pub(crate) fn write_obs_and_mask(&self, obs: &mut [i16], mask: &mut [u8], obs_width: usize) {
+    /// Write the observation row and the legal-action mask together.
+    ///
+    /// This is the single definition of "what a slot observes", shared by the
+    /// batch paths, the v8 FFI decoder and the snapshot parity suite.
+    pub fn write_obs_and_mask(&self, obs: &mut [i16], mask: &mut [u8], obs_width: usize) {
         match obs_width {
             LEGEND_FULL_OBS => self.write_full_observation(obs.try_into().expect("full obs width")),
             LEGEND_V5_OBS => {
@@ -935,6 +976,85 @@ impl LegendBatch {
         &self.envs
     }
 
+    /// Build a batch around campaigns that already exist, for example when they
+    /// were decoded from snapshots. `workers` only sizes the Rayon pool.
+    pub fn from_campaigns(
+        envs: Vec<LegendCampaign>,
+        workers: usize,
+    ) -> Result<Self, rayon::ThreadPoolBuildError> {
+        let pool = (workers > 1)
+            .then(|| rayon::ThreadPoolBuilder::new().num_threads(workers).build())
+            .transpose()?;
+        Ok(Self {
+            search_expansions: std::sync::atomic::AtomicU64::new(0),
+            envs,
+            pool,
+        })
+    }
+
+    /// Rebuild every slot as an independent fork of one source row.
+    ///
+    /// Slot `i` becomes a clone of `envs[indices[i]]` with its *future* RNG
+    /// reseeded from `seeds[i]`; the realized position (board, units, inventory,
+    /// progress) is byte-identical to the source row, exactly as
+    /// [`LegendCampaign::resample_future_rng`] documents. This is the operation a
+    /// search needs: many futures of one real position.
+    ///
+    /// Returns `false` for a length mismatch or an out-of-range index; the batch
+    /// is unchanged then.
+    pub fn fork_rows(&mut self, source: &[LegendCampaign], indices: &[u32], seeds: &[u64]) -> bool {
+        if indices.len() != self.envs.len() || seeds.len() != self.envs.len() {
+            return false;
+        }
+        // Validate every index before touching any slot, so a bad argument cannot
+        // leave the batch half-forked.
+        if indices
+            .iter()
+            .any(|&index| source.get(index as usize).is_none())
+        {
+            return false;
+        }
+        for ((slot, &index), &seed) in self.envs.iter_mut().zip(indices).zip(seeds) {
+            let mut campaign = source[index as usize].clone();
+            campaign.resample_future_rng(seed);
+            *slot = campaign;
+        }
+        true
+    }
+
+    /// Chosen deep-search action per slot with a fixed seed; `-1` when the slot
+    /// is not mid-battle. Used by the v8 FFI search entry point and by the
+    /// snapshot parity suite, which needs one deterministic post-restore answer.
+    pub fn search_actions(&self, search_seed: u64, out: &mut [i32]) {
+        use super::teacher::{BattleTeacher, legend_teacher_decision};
+        let run = |(slot, action): (usize, &mut i32)| {
+            *action = legend_teacher_decision(
+                &self.envs[slot],
+                BattleTeacher::Deep(super::deep_search::SearchConfig::LIGHT),
+                search_seed,
+                0,
+            )
+            .map_or(-1, |decision| i32::from(decision.action));
+        };
+        if let Some(pool) = &self.pool {
+            pool.install(|| out.par_iter_mut().enumerate().for_each(run));
+        } else {
+            out.iter_mut().enumerate().for_each(run);
+        }
+    }
+
+    /// Install `campaign` in `slot` without touching the other slots.
+    ///
+    /// Returns `false` for an out-of-range slot; the batch is unchanged then.
+    pub fn replace(&mut self, slot: usize, campaign: LegendCampaign) -> bool {
+        match self.envs.get_mut(slot) {
+            Some(env) => {
+                *env = campaign;
+                true
+            }
+            None => false,
+        }
+    }
     /// Total search expansions accumulated by teacher decisions on this batch.
     pub fn search_expansions(&self) -> u64 {
         self.search_expansions

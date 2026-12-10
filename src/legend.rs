@@ -4,6 +4,7 @@ mod camp;
 mod campaign;
 mod deep_search;
 mod seed;
+pub mod snapshot;
 mod tactics;
 mod teacher;
 mod upgrades;
@@ -21,6 +22,8 @@ pub use campaign::{
 };
 pub(crate) use campaign::{LEGEND_OBS, LEGEND_V2_OBS, LEGEND_V3_OBS, LEGEND_V5_OBS};
 pub use deep_search::{CandidateScore, SearchConfig, SearchResult, legend_deep_search};
+pub use campaign::{TOTAL_LEN as LEGEND_SNAPSHOT_LEN, layout_rows};
+pub use snapshot::{SnapshotError, snapshot_len};
 use serde::Deserialize;
 use std::sync::OnceLock;
 pub use tactics::{legend_one_step_action, legend_tactical_action};

@@ -7,6 +7,7 @@ mod mage_oracle_sorcerer;
 mod p1;
 mod rogue_butcher_hunter;
 mod rogue_gladiator_architect;
+pub(in crate::legend) mod snap;
 
 use super::LegendBattle;
 use super::battle::Job;

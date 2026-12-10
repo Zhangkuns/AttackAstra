@@ -7,6 +7,8 @@ use crate::legend::campaign::{SUMMON_SLOTS, SUMMON_SLOTS_PER_CHAMPION};
 use crate::rng::Pcg32;
 use crate::{BitIndexes, LegalActions, StepError, TILE_COUNT};
 
+pub(in crate::legend) mod snap;
+
 macro_rules! shift_skills {
     ($($variant:ident => $id:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]

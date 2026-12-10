@@ -48,6 +48,53 @@ class Status(IntEnum):
     EPISODE_OVER = 3
 
 
+def _snapshot_api(lib, ptr, count):
+    """Bind the optional ABI v8 snapshot/restore symbols.
+
+    They are optional so an older `libastrals_sim` still loads for the existing
+    training paths; callers that need them get a clear error instead of an
+    AttributeError deep inside a call.
+    """
+    snapshot_len = getattr(lib, "astrals_v8_legend_snapshot_len", None)
+    snapshot = getattr(lib, "astrals_v8_legend_snapshot", None)
+    restore = getattr(lib, "astrals_v8_legend_restore", None)
+    restore_into = getattr(lib, "astrals_v8_legend_restore_into", None)
+    obs_from = getattr(lib, "astrals_v8_legend_obs_from_snapshot", None)
+    search = getattr(lib, "astrals_v8_legend_search", None)
+    destroy = getattr(lib, "astrals_v1_legend_destroy", None)
+    last_error = getattr(lib, "astrals_v8_legend_last_error", None)
+
+    if snapshot_len is not None:
+        snapshot_len.argtypes, snapshot_len.restype = [], count
+        lib.snapshot_len = snapshot_len
+    if snapshot is not None:
+        snapshot.argtypes = [ptr, count, ptr, count]
+        snapshot.restype = count
+        lib.snapshot = snapshot
+    if restore is not None:
+        restore.argtypes = [ptr, count, count]
+        restore.restype = ptr
+        lib.restore = restore
+    if restore_into is not None:
+        restore_into.argtypes = [ptr, count, ptr, count]
+        restore_into.restype = C.c_int32
+        lib.restore_into = restore_into
+    if obs_from is not None:
+        obs_from.argtypes = [ptr, count, ptr, ptr]
+        obs_from.restype = C.c_int32
+        lib.obs_from_snapshot = obs_from
+    if search is not None:
+        search.argtypes = [ptr, count, C.c_uint64, ptr]
+        search.restype = C.c_int32
+        lib.legend_search = search
+    if last_error is not None:
+        last_error.argtypes, last_error.restype = [], C.c_int32
+        lib.last_error = last_error
+    if destroy is not None:
+        destroy.argtypes, destroy.restype = [ptr], None
+    return snapshot is not None and restore is not None
+
+
 @lru_cache
 def _library(camp=False, squire=False, legend=False):
     name = {"win32": "astrals_sim.dll", "darwin": "libastrals_sim.dylib"}.get(
@@ -92,6 +139,7 @@ def _library(camp=False, squire=False, legend=False):
             previews_masked.argtypes = [ptr, ptr, count, ptr, count]
             previews_masked.restype = C.c_int32
             lib.battle_previews_masked = previews_masked
+    snapshot = _snapshot_api(lib, ptr, count)
     if random_roster:
         teacher = getattr(lib, "astrals_v7_legend_teacher_actions", None)
         if teacher is not None:
@@ -430,6 +478,62 @@ class Batch:
             )
             self._call(self._lib.observe, self._observe_args)
             return self._observation
+
+    # -- ABI v8 snapshot bridge -------------------------------------------------
+    def snapshot_len(self):
+        """Exact snapshot size in bytes for the loaded library."""
+        fn = getattr(self._lib, "snapshot_len", None)
+        if fn is None:
+            raise RuntimeError("snapshot bridge requires a rebuilt legend library")
+        return int(fn())
+
+    def snapshot(self, slot):
+        """Return the versioned snapshot bytes of one slot."""
+        fn = getattr(self._lib, "snapshot", None)
+        if fn is None:
+            raise RuntimeError("snapshot bridge requires a rebuilt legend library")
+        if not 0 <= slot < self._n:
+            raise ValueError("slot out of range")
+        buf = np.empty(self.snapshot_len(), dtype=np.uint8)
+        written = int(fn(self._handle, slot, buf.ctypes.data, buf.size))
+        if written != buf.size:
+            raise RuntimeError(f"native snapshot failed ({self._last_error()})")
+        return buf.tobytes()
+
+    def snapshots(self):
+        """Snapshots of every slot, in slot order."""
+        return [self.snapshot(slot) for slot in range(self._n)]
+
+    def restore_into(self, slot, snapshot):
+        """Replace one slot from snapshot bytes; the other slots keep playing."""
+        fn = getattr(self._lib, "restore_into", None)
+        if fn is None:
+            raise RuntimeError("snapshot bridge requires a rebuilt legend library")
+        if not 0 <= slot < self._n:
+            raise ValueError("slot out of range")
+        data = np.frombuffer(bytes(snapshot), dtype=np.uint8)
+        with self._lock:
+            code = fn(self._handle, slot, data.ctypes.data, data.size)
+            if code:
+                raise ValueError(f"snapshot rejected ({self._last_error()})")
+            self._call(self._lib.observe, self._observe_args)
+            return self._observation
+
+    def _last_error(self):
+        fn = getattr(self._lib, "last_error", None)
+        return int(fn()) if fn is not None else 0
+
+    def search_actions(self, search_seed):
+        """Fixed-seed deep-search action per slot; -1 where the slot is not mid-battle."""
+        fn = getattr(self._lib, "legend_search", None)
+        if fn is None:
+            raise RuntimeError("search requires a rebuilt legend library")
+        out = np.empty(self._n, dtype=np.int32)
+        with self._lock:
+            code = fn(self._handle, self._n, int(search_seed), out.ctypes.data)
+            if code:
+                raise RuntimeError(f"native search failed ({self._last_error()})")
+        return out
 
     def teacher_expansions(self):
         """Cumulative search expansions spent by teacher decisions on this batch."""
