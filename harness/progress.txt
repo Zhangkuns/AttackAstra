@@ -157,3 +157,14 @@ found: the shared manifest lost entries because four collectors read-modify-wrot
      the duration of collection (holding it there would serialise the collectors, which is the
      same contention the timing above shows).
 next: training over those 24 shards is running; dev2 verdict pending.
+
+## 2026-12-10T19:16Z  commit=21685fd
+did: DAgger over the 24 parallel-collected shards. Independent dev2 over all 256 seeds with
+     search_expansions=0: 142 wins (55.47%) vs the 135 baseline, +7. Trainer reported 148 at
+     epoch 16. Verdict on the declared bar (pass >=145) is tie: above baseline, below the bar.
+found: training stalled from iteration 19. max_policy_kl reached 0.053-0.057 against
+     kl_limit=0.05, so those rounds took 0-2 optimizer steps and later epochs regressed
+     (epoch 20 -> 132). best.pt is epoch 16. This is the same guard that an earlier 798-step
+     experiment measured as never firing; with 24 shards it becomes the binding constraint.
+next: the guard needs to be raised as its own declared variable before any longer training run,
+     otherwise the extra shards cannot be used. Then repeat with the higher limit.

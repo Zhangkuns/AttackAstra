@@ -1,0 +1,29 @@
+{
+  "id": "dagger-training-v1",
+  "title": "DAgger training over 24 parallel-collected shards",
+  "hypothesis": "The earlier DAgger failures were a sample-volume problem: 812 optimizer steps over 8 rounds cannot move a 33.5M model. With collection decoupled and 24 shards (1,238,350 rows) available, the same mechanism should show a gain.",
+  "commit": "c81382f",
+  "single_variable": "training_shards",
+  "config": {
+    "training_shards": 24,
+    "batch_size": 64,
+    "workers": 8,
+    "epochs": 2,
+    "minibatch": 256,
+    "kl_limit": 0.05,
+    "lr": 2e-05,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "eval_every": 4,
+    "eval_episodes": 256
+  },
+  "acceptance": {
+    "metric": "dev2_wins",
+    "baseline": 135,
+    "pass": ">=145",
+    "fail": "<=130"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/dagger-parallel-v1"
+}

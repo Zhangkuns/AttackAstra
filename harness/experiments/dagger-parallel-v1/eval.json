@@ -1,11 +1,11 @@
 {
-  "metric": "shards_per_hour",
-  "shards": 24,
-  "rows": 1238350,
-  "shards_per_hour": 116.0,
-  "rows_per_second": 1662,
-  "per_round_seconds_mean": 124,
-  "collectors": 4,
-  "iterations_each": 6,
-  "note": "Four collectors, two per card. Per-round wall time doubled from the single-collector 60 s to 124 s because they contend for the same card, so the aggregate gain is 1.54x rather than 4x."
+  "metric": "dev2_wins",
+  "dev2_wins": 142,
+  "episodes": 256,
+  "win_rate": 0.5547,
+  "baseline": 135,
+  "source": "independent evaluator (eval_legend_model.py), zero search expansions",
+  "trainer_dev2_at_best_epoch": 148,
+  "note": "Evaluated independently over all 256 preregistered dev2 seeds with search_expansions=0. Trainer reported 148 at epoch 16; the independent number is 142. Gap is expected: the trainer uses its own eval path. Both exceed the 135 baseline.",
+  "stopped_early": "Iterations 19-21 hit the KL guard (max_policy_kl 0.053-0.057 > kl_limit 0.05) and ran 0-2 optimizer steps each, so training stalled. best.pt is epoch 16."
 }

@@ -232,7 +232,7 @@
     {
       "id": "parallel-collection",
       "title": "Collect with several processes instead of one large graph",
-      "status": "planned",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "roots-per-call"
@@ -246,7 +246,27 @@
       "artifacts": [
         "harness/experiments/parallel-collection"
       ],
-      "outcome": "Measured prerequisite: two collectors on one card gave 7,812 sims/s aggregate, 1.70x a single process. Blocked on architecture: train_legend_opd couples collect and update in one loop and discards each rollout, so processes cannot simply be multiplied -- each would train its own model. Needs collection-to-shard first, then single-process training."
+      "outcome": "Measured: 4 collectors (2 per card) produced 24 shards / 1,238,350 rows in 745 s = 116 shards/hour and 1,662 rows/sec. That beats the one-collector 60 shard/hour reference but misses the 150 pass bar, so the verdict is tie. The gain is 1.54x not 4x because two collectors per card contend: per-round wall time doubles from 60 s to 124 s. A one-collector-per-card follow-up is declared in harness/experiments/collect-one-per-gpu."
+    },
+    {
+      "id": "dagger-training-v1",
+      "title": "DAgger training over the 24 parallel-collected shards",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [
+        "parallel-collection"
+      ],
+      "acceptance": {
+        "metric": "dev2_wins",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-training-v1",
+        ".local/offline-training/p7-p2-ablation/dagger-parallel-v1"
+      ],
+      "outcome": "TIE, and the first positive DAgger signal. Independent evaluation over all 256 preregistered dev2 seeds with search_expansions=0: 142 wins (55.47%) against the 135 baseline, +7. The trainer reported 148 at epoch 16. Training then stalled: iterations 19-21 hit the KL guard (max_policy_kl 0.053-0.057 > kl_limit 0.05) and took 0-2 optimizer steps each, so best.pt is epoch 16 and later epochs regressed. The guard is the same one an earlier experiment measured as harmless at 798 steps; at 24 shards it becomes the binding constraint."
     }
   ]
 }
