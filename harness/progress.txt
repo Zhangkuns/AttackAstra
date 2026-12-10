@@ -125,3 +125,19 @@ blocked: macOS build. macmini (zkss-Mac-Mini.local, macOS 27.0.1, arm64, Xcode p
      target installed and there is no osxcross, zig or macOS SDK on this machine.
 next: retry the macmini toolchain when its network is healthy, or install Rust there from
       a local copy (rsync the tarball from this host rather than downloading on the Mac).
+
+## 2026-12-10T18:38Z  commit=e90c548
+did: OPD split into --collect-only / --train-from and verified end to end (2 shards of
+     12,276 + 11,762 rows with 49% of searched decisions teacher-executed, then training
+     loaded them and produced a checkpoint). 13 tests pass.
+     Four collectors launched across both cards: w0/w2 on GPU 0, w1/w3 on GPU 1, each with
+     its own seed base so ranges cannot overlap.
+also: macOS arm64 dylib built on macmini (Mach-O arm64, 1.1 MB, gdext_rust_init present,
+     sha256 a4ccb3ff). Getting a toolchain there took three failures: rustup's rust-std
+     download dies on rename; downloading on the Mac yields truncated files (21/28/42 MB
+     against 42 MB, different hash each time); and curl -C - made it worse by appending
+     to 76 MB. What works: download and verify here, push with resumable rsync, install the
+     tarball with --disable-ldconfig. That host's proxy on port 7897 also completes.
+left: the parallel collectors are running now; throughput verdict is not in yet. macOS
+      load-in-engine is unverified: the only "game" there is a Steam shortcut.
+next: read the shards/hour figure, then run training over the collected shards.
