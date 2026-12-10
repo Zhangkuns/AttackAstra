@@ -82,6 +82,13 @@ struct Simulator {
     _library: libloading::Library,
     restore: unsafe extern "C" fn(*const u8, usize, usize) -> *mut std::ffi::c_void,
     destroy: unsafe extern "C" fn(*mut std::ffi::c_void),
+    /// `astrals_v8_legend_obs_from_snapshot`: the single encoder of the 448-field
+    /// observation. Deliberately the snapshot entry point, not `observe`: the game
+    /// hands over a snapshot, so no live batch has to exist for Intuition.
+    obs_from_snapshot: unsafe extern "C" fn(*const u8, usize, *mut i16, *mut u8) -> i32,
+    /// `astrals_legend_batch_battle_previews(handle, out, out_len)`. The third
+    /// argument is the element count of `out`, not the slot count.
+    previews: unsafe extern "C" fn(*const std::ffi::c_void, *mut i16, usize) -> i32,
     coach: unsafe extern "C" fn(
         *const std::ffi::c_void,
         usize,
@@ -126,13 +133,31 @@ impl Simulator {
             let destroy = *library
                 .get(b"astrals_v1_legend_destroy\0")
                 .map_err(|err| format!("astrals_v1_legend_destroy: {err}"))?;
+            // The observation encoder is resolved here, at load time, because a
+            // library without it cannot serve *any* decision: the mod never
+            // reimplements the 448-field layout. Failing at load keeps that a
+            // startup error rather than a mid-battle one.
+            let obs_from_snapshot = *library
+                .get(b"astrals_v8_legend_obs_from_snapshot\0")
+                .map_err(|err| format!("astrals_v8_legend_obs_from_snapshot: {err}"))?;
+            let previews = *library
+                .get(b"astrals_legend_batch_battle_previews\0")
+                .map_err(|err| format!("astrals_legend_batch_battle_previews: {err}"))?;
             let coach = *library
                 .get(b"astrals_v8_legend_coach\0")
                 .map_err(|err| format!("astrals_v8_legend_coach: {err}"))?;
             let last_error = *library
                 .get(b"astrals_v8_legend_last_error\0")
                 .map_err(|err| format!("astrals_v8_legend_last_error: {err}"))?;
-            Ok(Self { _library: library, restore, destroy, coach, last_error })
+            Ok(Self {
+                _library: library,
+                restore,
+                destroy,
+                obs_from_snapshot,
+                previews,
+                coach,
+                last_error,
+            })
         }
     }
 }
@@ -720,6 +745,97 @@ impl AstraTutorNative {
             .to_variant(),
         );
         dict.set("backend", &GString::from("onnx+sim").to_variant());
+        dict
+    }
+
+    /// `tutor_state_ok() -> bool`
+    ///
+    /// True once a simulator library is loaded and every symbol the *Intuition*
+    /// path needs resolved. Separate from `tutor_snapshot_ok` (which is the Coach
+    /// path): Intuition only needs the encoder and the preview writer.
+    #[func]
+    fn tutor_state_ok(&self) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.simulator.is_some()
+    }
+
+    /// `tutor_observe(snapshot: PackedByteArray) -> Dictionary`
+    ///
+    /// Turn a snapshot into the tutor's three inputs. This is the only place the
+    /// 448-field observation is produced: `astrals_v8_legend_obs_from_snapshot`
+    /// writes it from Rust, so GDScript never encodes the layout.
+    ///
+    /// Returns `{"ok": true, "obs": PackedInt32Array, "legal_bits": PackedByteArray,
+    /// "preview": PackedInt32Array}` or `{"ok": false, "detail": String}`. A failure
+    /// here is a refusal, never a zeroed observation: an all-zero obs would produce
+    /// a confident-looking Top-3 for a position that does not exist.
+    #[func]
+    fn tutor_observe(&self, snapshot: PackedByteArray) -> Dictionary<Variant, Variant> {
+        let started = Instant::now();
+        let inner = self.inner.lock().unwrap();
+        let Some(simulator) = inner.simulator.as_ref() else {
+            return Self::refusal("no simulator library loaded; call tutor_load_simulator first");
+        };
+        if snapshot.is_empty() {
+            return Self::refusal("no snapshot supplied, so there is no position to encode");
+        }
+        let bytes: Vec<u8> = snapshot.as_slice().to_vec();
+        let mut obs = vec![0i16; OBS_LEN];
+        // The contract's packed form: 74 bytes, MSB-first. The FFI writes exactly
+        // this shape (`PACKED_MASK_LEN`), which is what the ONNX graph expects.
+        let mut packed = vec![0u8; LEGAL_BYTES];
+        let rc = unsafe {
+            (simulator.obs_from_snapshot)(bytes.as_ptr(), bytes.len(), obs.as_mut_ptr(), packed.as_mut_ptr())
+        };
+        if rc != 0 {
+            let code = unsafe { (simulator.last_error)() };
+            return Self::refusal(&format!(
+                "the snapshot was rejected by the encoder (error {code}); it is not a valid position"
+            ));
+        }
+        // Previews need a live handle, not just the bytes: the writer simulates one
+        // deterministic step per legal action, which is why it cannot be derived
+        // from the observation alone.
+        let handle = unsafe { (simulator.restore)(bytes.as_ptr(), bytes.len(), 1) };
+        if handle.is_null() {
+            let code = unsafe { (simulator.last_error)() };
+            return Self::refusal(&format!("the snapshot could not be restored (error {code})"));
+        }
+        let mut preview = vec![0i16; PREVIEW_ROWS * PREVIEW_DIM];
+        let preview_rc = unsafe {
+            (simulator.previews)(handle, preview.as_mut_ptr(), preview.len())
+        };
+        unsafe { (simulator.destroy)(handle) };
+        if preview_rc != 0 {
+            return Self::refusal(
+                "the position is not a mid-battle decision, so there are no action previews",
+            );
+        }
+
+        let mut out_obs: PackedInt32Array = PackedInt32Array::new();
+        for value in &obs {
+            out_obs.push(i32::from(*value));
+        }
+        let mut out_preview: PackedInt32Array = PackedInt32Array::new();
+        for value in &preview {
+            out_preview.push(i32::from(*value));
+        }
+        let legal: PackedByteArray = packed.as_slice().into();
+
+        let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
+        dict.set("ok", true);
+        dict.set("obs", &out_obs.to_variant());
+        dict.set("legal_bits", &legal.to_variant());
+        dict.set("preview", &out_preview.to_variant());
+        dict.set("phase", i64::from(obs[0]));
+        dict.set("latency_ms", started.elapsed().as_secs_f64() * 1000.0);
+        dict
+    }
+
+    fn refusal(reason: &str) -> Dictionary<Variant, Variant> {
+        let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
+        dict.set("ok", false);
+        dict.set("detail", &GString::from(reason).to_variant());
         dict
     }
 

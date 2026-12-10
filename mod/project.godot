@@ -45,6 +45,7 @@ pack_files=PackedStringArray(
 "res://src/AstraTutor.gd",
 "res://src/TutorContract.gd",
 "res://src/TutorLabel.gd",
+"res://src/capture/TutorCapture.gd",
 "res://src/backend/MockBackend.gd",
 "res://src/i18n/TutorLocale.gd",
 "res://src/i18n/en.json",

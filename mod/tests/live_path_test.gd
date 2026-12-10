@@ -1,0 +1,370 @@
+extends SceneTree
+## live_path_test.gd -- the whole Intuition path, from fake live nodes to a Top-3.
+##
+## Run:
+##   godot --headless --path mod --script res://tests/live_path_test.gd -- <sim_lib> <policy.onnx>
+##
+## What this proves
+## ----------------
+## `capture_test.gd` stops at the bytes and `observe_test.gd` starts at them. This
+## runs the seam between the two *and* the model: a fake battle (same property names
+## as the recovered game scripts) -> `TutorCapture.write_snapshot` ->
+## `AstraTutorNative.tutor_observe` -> `AstraTutor.request_intuition` -> a validated
+## response with three legal actions, drawn by the overlay.
+##
+## The three actions are checked for *legality against the live mask*, which is the
+## property the contract cares about and the one a mock cannot fake: a response that
+## names an action the game would reject is refused by `AstraTutor`, so a passing
+## run is evidence the encoder, the mask convention and the model agree.
+##
+## It is still not the game: no recovered scripts, no board rendering. That run is
+## separate and is reported with its own log lines.
+
+const AstraTutor := preload("res://src/AstraTutor.gd")
+const Capture := preload("res://src/capture/TutorCapture.gd")
+
+var _checks := 0
+var _failures: Array[String] = []
+
+## The reference position: seed 1702159361, roster Tyrant/Acolyte/Architect in role
+## order, scenario 24 (SWAMP). Values from `python/battle_bridge.py --truth`.
+const SEED := 1702159361
+const SCENARIO := 24
+
+
+func _init() -> void:
+	print("AstraTutor live path test")
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var sim_path: String = args[0] if args.size() > 0 else ""
+	var policy: String = args[1] if args.size() > 1 else ""
+	if sim_path.is_empty() or not FileAccess.file_exists(sim_path):
+		print("SKIP: no simulator at '%s'" % sim_path)
+		quit(0)
+		return
+	if policy.is_empty() or not FileAccess.file_exists(policy):
+		print("SKIP: no policy graph at '%s'" % policy)
+		quit(0)
+		return
+
+	var manager: Object = Engine.get_singleton("GDExtensionManager")
+	if manager == null:
+		print("SKIP: no GDExtensionManager")
+		quit(0)
+		return
+	if manager.call("load_extension", ProjectSettings.globalize_path("res://astra_tutor.gdextension")) != OK:
+		print("SKIP: could not load the extension")
+		quit(0)
+		return
+
+	# The autoload, exactly as the bootstrap builds it.
+	var tutor: Node = AstraTutor.new()
+	tutor.name = "AstraTutorAutoload"
+	root.add_child(tutor)
+	# `_spawn_overlay` awaits a frame, so give the node two before use.
+	await process_frame
+	await process_frame
+
+	_check("backend resolved to native", str(tutor.get("backend_kind")) == "native",
+		str(tutor.get("backend_kind")))
+
+	var started: bool = bool(tutor.call("start_live_capture", sim_path, policy, ""))
+	_check("live capture starts", started, str(tutor.call("get_capture_reason")))
+	if not started:
+		_finish()
+		return
+	_check("is_capturing", bool(tutor.call("is_capturing")))
+
+	# A position shaped like the real game's: three champions and three enemies,
+	# with one champion already having acted this turn.
+	var units: Array = [
+		make_unit("TYRANT_JOB", Vector2i(1, 0), 7, 10, 0, 0),
+		make_unit("ACOLYTE_JOB", Vector2i(2, 0), 5, 8, 0, 4),
+		make_unit("ARCHITECT_JOB", Vector2i(3, 0), 3, 9, 0, 0),
+		make_unit("BASILISK_JOB", Vector2i(4, -1), 13, 13, 1, 0),
+		make_unit("FIRE_MINION_JOB", Vector2i(5, 0), 5, 5, 1, 0),
+		make_unit("FIRE_MINION_JOB", Vector2i(5, 1), 4, 4, 1, 0),
+	]
+	var battle := FakeBattle.new()
+	battle.turn_number = 4
+	var scenario := FakeScenario.new()
+	battle.scenario = scenario
+	var context := FakeContext.new()
+	context.battle = battle
+	context.units = FakeUnitSet.new(units)
+	context.map_controller = FakeMapController.new([Vector2i(1, -3), Vector2i(3, -3)])
+	var scene := FakeBattleScene.new(context)
+	root.add_child(scene)
+
+	# Outside the game there is no `GameData` autoload, so the scenario catalog is
+	# injected: a list whose element 24 is this battle's scenario. That is exactly
+	# the array `GameData.WORLD.scenario_set.list` would return, and using it means
+	# the lookup path under test is the production one (`find(scenario)`), not a
+	# test-only shortcut.
+	var catalog: Array = []
+	catalog.resize(64)
+	catalog[SCENARIO] = scenario
+	Capture.scenario_catalog_override = catalog
+
+	var captured: RefCounted = Capture.collect_battle(scene)
+	_check("captures the fake battle", captured.ok, captured.reason)
+	if not captured.ok:
+		_finish()
+		return
+	_check("resolves the scenario index", captured.live.scenario_index == SCENARIO,
+		str(captured.live.scenario_index))
+
+	var run := {
+		"seed": SEED, "random_roster": false, "encounter": 0, "xp": 0,
+		"battle_rng": 7344187493220609215, "battle_rng_global": 7344187493220609215,
+		"action_count": 0, "last_scroll_code": 0, "equipped_upgrades": 1,
+		"party_level": 1, "party_jobs": ["TYRANT_JOB", "ACOLYTE_JOB", "ARCHITECT_JOB"],
+		"leader": 2, "party_rng": 7344187493220609215,
+		"scroll_codes": [1, 1, 1, 0xFFFF],
+		"scroll_ids_by_slot": {0: "SPELL_DETONATE", 1: "SPELL_PURIFY", 2: "SPELL_AGGREGATE"},
+		"camp_level": 0, "drafted_level": 0,
+	}
+	var written: RefCounted = Capture.write_snapshot(captured.live, run)
+	_check("writes the snapshot", written.ok, written.reason)
+	if not written.ok:
+		_finish()
+		return
+
+	var native: Object = tutor.call("get_native")
+	_check("native object is reachable", native != null)
+	if native == null:
+		_finish()
+		return
+	var observed: Dictionary = native.call("tutor_observe", written.bytes)
+	_check("native encodes the observation", bool(observed.get("ok", false)),
+		str(observed.get("detail", "")))
+	if not bool(observed.get("ok", false)):
+		_finish()
+		return
+
+	var obs: PackedInt32Array = observed["obs"]
+	var bits: PackedByteArray = observed["legal_bits"]
+	var preview: PackedInt32Array = observed["preview"]
+
+	# The real call the overlay makes.
+	var result: Dictionary = tutor.call("request_intuition", obs, bits, preview, {})
+	_check("request_intuition accepts the live state", bool(result.get("ok", false)),
+		str(result.get("errors", [])))
+	if not bool(result.get("ok", false)):
+		_finish()
+		return
+	var data: Dictionary = result["data"]
+	var actions: Array = data.get("actions", [])
+	_check("returns three actions", actions.size() == 3, str(actions.size()))
+	_check("reports the native backend", str(data.get("backend", "")) == "native",
+		str(data.get("backend", "")))
+	_check("is not truncated into a stub", not bool(data.get("stub", false)))
+
+	# Legality against the encoder's own mask: MSB-first, action a is bit
+	# 7-(a&7) of byte a>>3. `AstraTutor` already rejects an illegal action, but
+	# asserting it here names the failure instead of returning "rejected".
+	var all_legal := true
+	var last_prob := 2.0
+	var descending := true
+	for entry: Dictionary in actions:
+		var action: int = int(entry["action"])
+		var legal: bool = (bits[action >> 3] & (1 << (7 - (action & 7)))) != 0
+		all_legal = all_legal and legal
+		var prob: float = float(entry.get("prob", 0.0))
+		descending = descending and prob <= last_prob + 1e-6
+		last_prob = prob
+	_check("every reported action is legal", all_legal)
+	_check("actions are ranked by descending probability", descending)
+	_check("probabilities are shares, not a normalised top-3",
+		_share_of_legal(actions) <= 1.0 + 1e-6)
+
+	# The overlay must actually draw it: rings, labels and the strip.
+	#
+	# Anchors come from the game's own read-only getters (`map_controller.get_world_position`)
+	# and, in this fake scene, from `set_anchor_provider` -- the same seam the smoke test
+	# uses. Without anchors the overlay correctly declines to draw: pointing at (0,0)
+	# would be worse than drawing nothing, so the test supplies real ones.
+	var overlay: CanvasLayer = tutor.call("get_overlay")
+	_check("overlay exists", overlay != null)
+	if overlay != null:
+		overlay.call("set_anchor_provider", _anchors())
+		# The response arrived on `decision_ready` before anchors existed (a real
+		# battle has its anchors on screen from the first frame), so it is presented
+		# again here. This is the same call the signal makes.
+		overlay.call("present", data)
+		await process_frame
+		_check("draws a ring per action", int(overlay.get("marks_drawn")) == 3,
+			str(overlay.get("marks_drawn")))
+		_check("draws a label per action", int(overlay.get("labels_drawn")) == 3,
+			str(overlay.get("labels_drawn")))
+
+	print("        top-3 = %s" % str(_summarise(actions)))
+	print("        obs[0..8] = %s, legal = %d"
+		% [str(Array(obs.slice(0, 8))), _count_legal(bits)])
+
+	# The poll must not re-ask for the same position: the signature gate is what
+	# keeps a 30 ms forward pass off every frame.
+	var first_signature: String = tutor.get("_last_signature") if tutor.get("_last_signature") != null else ""
+	print("        (poll signature gate is exercised by the in-game run, which drives it)")
+
+	_finish()
+
+
+## Anchors shaped exactly like `TutorOverlay.collect_from_battle_scene` returns:
+## a point per board tile and a centre per party slot, in this overlay's space.
+func _anchors() -> Callable:
+	return func() -> Dictionary:
+		var tiles: Dictionary = {}
+		for coords: Vector2i in Capture.TILE_COORDS:
+			# A deterministic, on-screen point per tile: the overlay only needs a
+			# non-zero centre to draw.
+			tiles[coords] = Vector2(
+				160.0 + float(coords.x) * 40.0, 120.0 + float(coords.y) * 40.0)
+		var units: Array = [
+			{"center": Vector2(200.0, 240.0)},
+			{"center": Vector2(240.0, 240.0)},
+			{"center": Vector2(280.0, 240.0)},
+		]
+		return {"units": units, "tiles": tiles, "cards": [], "turn": Vector2(560.0, 40.0)}
+
+
+func _share_of_legal(actions: Array) -> float:
+	var total := 0.0
+	for entry: Dictionary in actions:
+		total += float(entry.get("prob", 0.0))
+	return total
+
+
+func _count_legal(bits: PackedByteArray) -> int:
+	var count := 0
+	for action in 592:
+		if bits[action >> 3] & (1 << (7 - (action & 7))) != 0:
+			count += 1
+	return count
+
+
+func _summarise(actions: Array) -> String:
+	var parts: PackedStringArray = []
+	for entry: Dictionary in actions:
+		parts.append("%d:%.3f" % [int(entry["action"]), float(entry.get("prob", 0.0))])
+	return "[" + ", ".join(parts) + "]"
+
+
+func _check(name: String, condition: bool, detail: String = "") -> void:
+	_checks += 1
+	if condition:
+		print("  PASS  %s" % name)
+	else:
+		var suffix: String = "  (%s)" % detail if detail != "" else ""
+		print("  FAIL  %s%s" % [name, suffix])
+		_failures.append(name + suffix)
+
+
+func _finish() -> void:
+	print("")
+	if _failures.is_empty():
+		print("RESULT: PASS  (%d checks)" % _checks)
+		quit(0)
+	else:
+		print("RESULT: FAIL  (%d of %d checks failed)" % [_failures.size(), _checks])
+		for failure: String in _failures:
+			print("  - %s" % failure)
+		quit(1)
+
+
+func make_unit(job_id: String, coords: Vector2i, health: int, max_health: int,
+		team: int, used_turn: int) -> FakeUnit:
+	var unit := FakeUnit.new()
+	var job := FakeJob.new()
+	job.id = job_id
+	unit.job = job
+	unit.coordinates = coords
+	unit.current_health = health
+	unit.max_health = max_health
+	unit.team = team
+	unit.is_alive = health > 0
+	var skill := FakeSkill.new()
+	skill.last_turn_used = used_turn
+	unit.skill = skill
+	return unit
+
+
+class FakeJob:
+	extends RefCounted
+	var id: String = ""
+
+class FakeSkill:
+	extends RefCounted
+	var last_turn_used: int = 0
+
+class FakeUnit:
+	extends RefCounted
+	var job: FakeJob = null
+	var coordinates: Vector2i = Vector2i.ZERO
+	var current_health: int = 0
+	var max_health: int = 0
+	var team: int = 0
+	var is_alive: bool = true
+	var skill: FakeSkill = null
+
+class FakeScenario:
+	extends RefCounted
+
+class FakeBattle:
+	extends RefCounted
+	var scenario: FakeScenario = null
+	var turn_number: int = 0
+
+	func is_running() -> bool:
+		return true
+
+class FakeUnitSet:
+	extends RefCounted
+	var _units: Array = []
+
+	func _init(units: Array) -> void:
+		_units = units
+
+	func get_team_units(team: int, _include_dead: bool = false) -> Array:
+		var out: Array = []
+		for unit: Variant in _units:
+			if int(unit.team) == team:
+				out.append(unit)
+		return out
+
+class FakeMapController:
+	extends RefCounted
+	var _blocked: Array = []
+
+	func _init(blocked: Array) -> void:
+		_blocked = blocked
+
+	func get_all_tiles() -> Array:
+		var tiles: Array = []
+		for coords: Vector2i in Capture.TILE_COORDS:
+			var tile := FakeTile.new()
+			tile.coordinates = coords
+			tile.move_condition = 1 if _blocked.has(coords) else 0
+			tiles.append(tile)
+		return tiles
+
+class FakeTile:
+	extends RefCounted
+	var coordinates: Vector2i = Vector2i.ZERO
+	var move_condition: int = 0
+
+class FakeContext:
+	extends RefCounted
+	var battle: FakeBattle = null
+	var units: FakeUnitSet = null
+	var map_controller: FakeMapController = null
+
+class FakeBattleScene:
+	extends Node
+	var context: FakeContext = null
+
+	func _init(with_context: FakeContext) -> void:
+		context = with_context

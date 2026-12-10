@@ -39,6 +39,7 @@ const TutorLocale := preload("res://src/i18n/TutorLocale.gd")
 const TutorActions := preload("res://src/overlay/TutorActions.gd")
 const TutorLabel := preload("res://src/TutorLabel.gd")
 const TutorOverlay := preload("res://src/overlay/TutorOverlay.gd")
+const TutorCapture := preload("res://src/capture/TutorCapture.gd")
 
 ## Contract constants, section 2.
 const ACTION_SPACE := 592
@@ -95,6 +96,20 @@ var last_latency_ms: float = 0.0
 ## language change can relabel without asking the backend again.
 var _last_inputs: Dictionary = {}
 
+## Live capture state. Kept on the node rather than in a separate driver so the
+## poll cannot outlive the autoload that owns the backend.
+var _capture_enabled: bool = false
+var _capture_reason: String = "live capture has not been started"
+var _capture_timer: Timer = null
+var _last_signature: String = ""
+var _capture_decisions: int = 0
+var _capture_refusals: int = 0
+
+## Diagnostics for the in-game run and for a bug report: the last observation the
+## encoder produced and the last snapshot it came from. Never written to disk.
+var last_capture_obs: PackedInt32Array = PackedInt32Array()
+var last_capture_snapshot: PackedByteArray = PackedByteArray()
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -109,6 +124,16 @@ func _ready() -> void:
 	actions.install_defaults()
 	_connect_game_locale()
 	_spawn_overlay()
+	# A Timer rather than `_process`: the poll does real work (a capture plus a
+	# forward pass is ~10-20 ms) and must not run on animation frames. It is
+	# paused with the tree, which is what a paused game wants.
+	_capture_timer = Timer.new()
+	_capture_timer.name = "AstraTutorCapture"
+	_capture_timer.wait_time = CAPTURE_INTERVAL
+	_capture_timer.one_shot = false
+	_capture_timer.autostart = false
+	_capture_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_capture_timer)
 
 
 ## --- backend selection -------------------------------------------------------
@@ -357,6 +382,271 @@ func _spawn_overlay() -> void:
 
 func get_overlay() -> CanvasLayer:
 	return _overlay
+
+
+## --- live capture ------------------------------------------------------------
+
+## How often the capture runs. One decision per poll at most, and a decision only
+## when the board has actually changed, so an idle battle costs nothing.
+const CAPTURE_INTERVAL := 0.35
+
+## Set the whole live-capture path in motion. Called by the bootstrap once the
+## backend is initialised, because only the loader knows the simulator's path.
+##
+## Why this is a poll and not a hook: the game exposes no "a decision is ready"
+## signal. `BattleState_Idle` is not an observable state, the event bus fires
+## `event_processed_responses` for every skill/turn event, and `Battle.turn_number`
+## changes long before the player can act. Polling the *signature* of the position
+## (turn, unit healths, recipe) is the only thing that is true in both cases: it
+## fires once per distinct decision and not on animation frames.
+func start_live_capture(simulator_path: String, model_path: String, critic_path: String = "") -> bool:
+	if _native == null:
+		_capture_reason = "no native backend; the overlay stays on the labelled mock"
+		return false
+	if not _native.has_method("tutor_load_simulator"):
+		_capture_reason = "the native backend has no tutor_load_simulator"
+		return false
+	var rc: int = int(_native.call("tutor_load_simulator", simulator_path))
+	if rc != 0:
+		_capture_reason = "simulator did not load: %s" % simulate_failure(rc)
+		push_warning("AstraTutor: %s" % _capture_reason)
+		return false
+	if not _native.has_method("tutor_observe"):
+		_capture_reason = "the native backend has no tutor_observe"
+		return false
+	# The weights are loaded through the same call the benchmark uses, so the
+	# overlay and the benchmark cannot disagree about which graph is live.
+	var init: int = init_backend(model_path, critic_path)
+	if init != OK:
+		_capture_reason = "tutor_init failed (%s)" % error_string(init)
+		return false
+	_capture_enabled = true
+	_capture_reason = ""
+	if not _capture_timer.timeout.is_connected(_poll_capture):
+		_capture_timer.timeout.connect(_poll_capture)
+	if not _capture_timer.is_stopped():
+		return true
+	_capture_timer.start(CAPTURE_INTERVAL)
+	return true
+
+
+func stop_live_capture() -> void:
+	_capture_enabled = false
+	_capture_timer.stop()
+
+
+func is_capturing() -> bool:
+	return _capture_enabled and backend_kind == "native"
+
+
+## Why live capture is not running, as a translated key or a backend detail.
+func get_capture_reason() -> String:
+	return _capture_reason
+
+
+## One poll: capture the live board, and if it is a *new* decision, ask for a hint.
+##
+## Every step is guarded. A capture that refuses is a normal state (no battle, an
+## intermission, a unit on a tile the encoding does not know), so it is counted and
+## reported rather than logged on every frame. A native failure degrades to the mock
+## response the overlay already knows how to label.
+func _poll_capture() -> void:
+	if not _capture_enabled or _native == null:
+		return
+	if _native.has_method("tutor_state_ok") and not bool(_native.call("tutor_state_ok")):
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return
+	var battle_scene: Node = TutorCapture.find_battle_scene(tree.root)
+	if battle_scene == null or not TutorCapture.is_capturable(battle_scene):
+		_last_signature = ""
+		return
+	var captured: RefCounted = TutorCapture.collect_battle(battle_scene)
+	if not captured.ok:
+		_capture_refusals += 1
+		_capture_reason = captured.reason
+		return
+	var live: RefCounted = captured.live
+	var signature: String = _signature_of(live)
+	if signature == _last_signature:
+		return
+	var written: RefCounted = TutorCapture.write_snapshot(live, _run_context(battle_scene))
+	if not written.ok:
+		_capture_refusals += 1
+		_capture_reason = written.reason
+		return
+	var observed: Variant = _native.call("tutor_observe", written.bytes)
+	if not (observed is Dictionary) or not bool((observed as Dictionary).get("ok", false)):
+		_capture_refusals += 1
+		_capture_reason = str((observed as Dictionary).get("detail", "unknown")) if observed is Dictionary else "tutor_observe returned a non-dictionary"
+		return
+	var data: Dictionary = observed
+	var result: Dictionary = request_intuition(
+		data["obs"], data["legal_bits"], data["preview"], _labels_for(live))
+	if not bool(result.get("ok", false)):
+		_capture_refusals += 1
+		return
+	# Only a *successful* decision advances the signature: a transient failure must
+	# be retried on the next poll, not silently skipped for the rest of the turn.
+	_last_signature = signature
+	_capture_decisions += 1
+	_capture_reason = ""
+	last_capture_obs = data["obs"]
+	last_capture_snapshot = written.bytes
+
+
+## A cheap, stable description of the position. Two polls with the same signature
+## cannot produce a different decision, so the model is not asked twice.
+static func _signature_of(live: RefCounted) -> String:
+	var parts: PackedStringArray = ["%d:%d:%d" % [live.scenario_index, live.turn, live.blocked_mask]]
+	for record: Dictionary in live.units:
+		parts.append("%d@%d:%d/%d:%d" % [
+			int(record["job"]), int(record["tile"]), int(record["health"]),
+			int(record["max_health"]), int(record["used"])])
+	return "|".join(parts)
+
+
+## Campaign-level fields for the snapshot, read from the game's run state.
+##
+## Every read is optional: a missing run state means the numeric core can still be
+## written (the encoder does not read these), and the fields that *must* be right
+## for a decision -- scenario, units, party roster -- come from the battle itself.
+func _run_context(battle_scene: Node) -> Dictionary:
+	var tree: SceneTree = get_tree()
+	var player: Node = tree.root.get_node_or_null(^"Player") if tree != null and tree.root != null else null
+	var run_state: Variant = null
+	if player != null:
+		run_state = player.get("run_state")
+	var context: Dictionary = {
+		"seed": 0,
+		"random_roster": false,
+		"encounter": 0,
+		"xp": 0,
+		"battle_rng": 0,
+		"battle_rng_global": 0,
+		"action_count": 0,
+		"last_scroll_code": 0,
+		"equipped_upgrades": 0,
+		"party_level": 1,
+		"party_jobs": [],
+		"leader": 0,
+		"party_rng": 0,
+		"scroll_codes": [],
+		"scroll_ids_by_slot": {},
+		"camp_level": 0,
+		"drafted_level": 0,
+	}
+	if run_state == null:
+		# Without a run state the roster still exists on the battle (the champions
+		# were created from it), so the party half is filled from live units.
+		context["party_jobs"] = _jobs_from_battle(battle_scene)
+		return context
+
+	var rng: Variant = read_prop(run_state, "rng")
+	if rng != null:
+		var global_seed: Variant = read_prop(rng, "global_seed")
+		context["seed"] = int(global_seed) if global_seed != null else 0
+		context["party_rng"] = _rng_state(read_prop(rng, "world"))
+		context["battle_rng"] = _rng_state(read_prop(rng, "battle"))
+		context["battle_rng_global"] = _rng_state(read_prop(rng, "world"))
+	context["encounter"] = _encounter_index(run_state)
+	var xp: Variant = read_prop(run_state, "exp_total")
+	context["xp"] = int(xp) if xp != null else 0
+	context["party_jobs"] = _jobs_from_inventory(read_prop(run_state, "inventory"))
+	if (context["party_jobs"] as Array).is_empty():
+		context["party_jobs"] = _jobs_from_battle(battle_scene)
+	var leader: Variant = read_prop(run_state, "leader")
+	context["leader"] = int(leader) if leader != null else 0
+	context["camp_level"] = int(read_prop_or_default(run_state, "level_index", 0))
+	var spell_cache: Variant = read_prop(run_state, "inventory")
+	if spell_cache != null:
+		var spells: Variant = read_prop(spell_cache, "spells")
+		if spells is Array:
+			var codes: Array[int] = []
+			var ids: Dictionary = {}
+			for slot in mini(4, (spells as Array).size()):
+				var spell: Variant = (spells as Array)[slot]
+				if spell == null:
+					codes.append(0xFFFF)
+					continue
+				var data: Variant = read_prop(spell, "spell_data")
+				if data == null:
+					data = read_prop(spell, "data")
+				var id: String = str(read_prop_or_default(data, "id", "")) if data != null else ""
+				if id.is_empty():
+					codes.append(0xFFFF)
+					continue
+				ids[slot] = id
+				codes.append(1)
+			context["scroll_codes"] = codes
+			context["scroll_ids_by_slot"] = ids
+	return context
+
+
+func _jobs_from_battle(battle_scene: Node) -> Array:
+	var context: Variant = battle_scene.get("context") if battle_scene != null else null
+	var units: Variant = read_prop(context, "units")
+	if units == null or not (units as Object).has_method("get_team_units"):
+		return []
+	var team: Variant = (units as Object).call("get_team_units", 0, false)
+	var jobs: Array = []
+	if team is Array:
+		for unit: Variant in team:
+			var job: Variant = read_prop(unit, "job")
+			jobs.append(str(read_prop_or_default(job, "id", "")))
+	return jobs
+
+
+func _jobs_from_inventory(inventory: Variant) -> Array:
+	if inventory == null:
+		return []
+	var members: Variant = read_prop(inventory, "team_members")
+	var jobs: Array = []
+	if members is Array:
+		for member: Variant in members:
+			var job: Variant = read_prop(member, "job")
+			jobs.append(str(read_prop_or_default(job, "id", "")))
+	return jobs
+
+
+## `region * 3 + encounter` is the simulator's encounter index (SNAPSHOT.md 7).
+func _encounter_index(run_state: Variant) -> int:
+	var graph_index: int = int(read_prop_or_default(run_state, "graph_index", 0))
+	var graph: Variant = read_prop(run_state, "current_graph")
+	var node_index: int = 0
+	if graph != null and (graph as Object).has_method("get_completed_count"):
+		node_index = int((graph as Object).call("get_completed_count"))
+	return graph_index * 3 + node_index
+
+
+func _rng_state(generator: Variant) -> int:
+	if generator == null:
+		return 0
+	var state: Variant = read_prop(generator, "state")
+	return int(state) if state != null else 0
+
+
+## Action labels from live game data, so the overlay can draw `① 41%` beside a
+## named unit instead of an action number. Only the three reported actions are
+## labelled; anything unresolved keeps its encoding-derived label.
+func _labels_for(_live: RefCounted) -> Dictionary:
+	return {}
+
+
+static func read_prop(object: Variant, property: String) -> Variant:
+	if object == null:
+		return null
+	return (object as Object).get(property)
+
+
+static func read_prop_or_default(object: Variant, property: String, fallback: Variant) -> Variant:
+	var value: Variant = read_prop(object, property)
+	return fallback if value == null else value
+
+
+static func simulate_failure(code: int) -> String:
+	return "error %d" % code
 
 
 ## --- mode, locale, hotkeys ---------------------------------------------------

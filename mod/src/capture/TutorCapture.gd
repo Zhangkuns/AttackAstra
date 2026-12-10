@@ -275,15 +275,26 @@ static func collect_battle(battle_scene: Node) -> Result:
 		return out
 
 	var live := LiveBattle.new()
-	# `Battle.scenario.map` is the board the battle was built on; the simulator
-	# identifies it by `scenario_index`, not by the visual map resource.
-	var index: Variant = read_prop(scene, "scenario_index")
-	if index == null:
-		index = read_prop(scene, "index")
-	if index == null:
-		out.reason = "scenario has no index, so the board cannot be identified"
+	# The simulator identifies the board by *scenario index*, which is the position
+	# of the scenario in `GameData.WORLD.scenario_set.list`. That is the game's own
+	# definition -- `PlayerRunState.set_up_graphs_for_difficulty` stores exactly
+	# `list.find(scenario)` (`src/player_data/PlayerRunState.gd:215`) and
+	# `BattleScene` indexes the list by it -- so it is looked up the same way rather
+	# than trusting a property that does not exist on `GameScenario`.
+	var index: int = -1
+	var catalog: Variant = _scenario_catalog()
+	# Searched by identity, not `Array.find`: the game's value equality on a
+	# `Resource` is not the identity check `list.find(scenario)` performs, and the
+	# index must be the one `BattleScene` uses to index the same list.
+	if catalog is Array:
+		for i in (catalog as Array).size():
+			if (catalog as Array)[i] == scene:
+				index = i
+				break
+	if index < 0:
+		out.reason = "the battle's scenario is not in GameData.WORLD.scenario_set.list"
 		return out
-	live.scenario_index = int(index)
+	live.scenario_index = index
 
 	var turn: Variant = read_prop(battle, "turn_number")
 	live.turn = int(turn) if turn != null else 0
@@ -582,6 +593,41 @@ static func write_snapshot(live: LiveBattle, run: Dictionary) -> Result:
 	out.live = live
 	out.ok = true
 	return out
+
+
+## Override for the scenario catalog, so a headless test can supply the list the
+## game's `GameData` autoload would. Production code never sets it: `_scenario_catalog`
+## reads the autoload, and the test injects exactly the array it would have returned.
+static var scenario_catalog_override: Variant = null
+
+
+## The scenario list, reached the way the game itself reaches it.
+##
+## `GameData` is an autoload node, and `GameData.WORLD.scenario_set.list` is the
+## array whose index is the scenario index. Read through the tree rather than
+## `Engine.get_singleton` because autoloads are nodes. Returns null outside the game.
+##
+## The override replaces *the list itself* (an `Array` of scenario resources), not
+## the `scenario_set`, so a test supplies exactly what this function returns in
+## production and the `find(scenario)` lookup stays the code under test.
+static func _scenario_catalog() -> Variant:
+	if scenario_catalog_override != null:
+		return scenario_catalog_override
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	var game_data: Node = tree.root.get_node_or_null(^"GameData")
+	if game_data == null:
+		return null
+	var world: Variant = read_prop(game_data, "WORLD")
+	if world == null:
+		world = read_prop(game_data, "world")
+	if world == null:
+		return null
+	var set_value: Variant = read_prop(world, "scenario_set")
+	if set_value == null:
+		return null
+	return read_prop(set_value, "list")
 
 
 ## --- helpers ---------------------------------------------------------------

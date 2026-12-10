@@ -121,6 +121,52 @@ func _install_autoload(native_available: bool) -> void:
 	# Deferred: the game's autoloads are still being added while we are in
 	# `_enter_tree`, and the overlay wants a complete tree to attach to.
 	get_tree().root.add_child.call_deferred(tutor)
+	# Live capture is started from here because this is the only script that knows
+	# where the installed artifacts are. Deferred for the same reason as the node
+	# itself: `_ready` (which builds the overlay and resolves the backend) has not
+	# run yet.
+	_start_capture_when_ready.call_deferred(tutor, native_available)
+
+
+## Start the live path after the autoload has finished `_ready`.
+##
+## Three things have to be true and each is reported separately, because "no hint
+## appeared" is otherwise indistinguishable from "the model failed" or "the game was
+## not in a battle":
+##   1. a native backend resolved   (`native_available`)
+##   2. a simulator library exists  (`astra_tutor/libastrals_sim.so`)
+##   3. a policy graph exists       (`astra_tutor/tutor.onnx`)
+## Any failure leaves the overlay on the labelled mock, which is the documented
+## degradation -- nothing here can stop the game.
+func _start_capture_when_ready(tutor: Node, native_available: bool) -> void:
+	if tutor == null or not is_instance_valid(tutor):
+		return
+	var root: String = OS.get_executable_path().get_base_dir().path_join(
+		str(ProjectSettings.get_setting("%s/install_dir" % SETTINGS_SECTION, DEFAULT_INSTALL_DIR)))
+	if not native_available:
+		print("[AstraTutor] live capture unavailable: no GDExtension (mock overlay)")
+		return
+	var simulator: String = str(ProjectSettings.get_setting(
+		"%s/simulator_path" % SETTINGS_SECTION, root.path_join("libastrals_sim.so")))
+	var policy: String = str(ProjectSettings.get_setting(
+		"%s/policy_path" % SETTINGS_SECTION, root.path_join("tutor.onnx")))
+	var critic: String = str(ProjectSettings.get_setting(
+		"%s/critic_path" % SETTINGS_SECTION, root.path_join("tutor_critic.onnx")))
+	if not FileAccess.file_exists(simulator):
+		print("[AstraTutor] live capture unavailable: no simulator at %s" % simulator)
+		return
+	if not FileAccess.file_exists(policy):
+		print("[AstraTutor] live capture unavailable: no policy graph at %s" % policy)
+		return
+	if not FileAccess.file_exists(critic):
+		# Intuition does not need the critic; say so rather than failing.
+		critic = ""
+		print("[AstraTutor] no critic graph at %s; Coach stays unavailable" % critic)
+	var started: bool = bool(tutor.call("start_live_capture", simulator, policy, critic))
+	if started:
+		print("[AstraTutor] live capture started: sim=%s policy=%s" % [simulator, policy])
+	else:
+		print("[AstraTutor] live capture refused: %s" % str(tutor.call("get_capture_reason")))
 
 
 func _ready() -> void:
