@@ -33,6 +33,12 @@ godot = { version = "0.5.6", default-features = false, features = ["api-4-7"] }
 # `api-24` matches the runtime installed here (libonnxruntime 1.24.4, ORT_API_VERSION 24).
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "api-24", "load-dynamic"] }
 
+# The simulator is loaded at run time, never linked at build time, for the same two
+# reasons as ONNX Runtime: a static link would bind the Mod to one build of the
+# simulator, and the Coach path must degrade rather than fail when the game's
+# installation does not ship a compatible library.
+libloading = "0.8"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

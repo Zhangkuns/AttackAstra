@@ -54,6 +54,10 @@ const REASON_RUNTIME_MISSING: i32 = 2;
 const REASON_SESSION_FAILED: i32 = 3;
 const REASON_GRAPH_MISMATCH: i32 = 4;
 
+/// Search seed for Coach. Fixed on purpose: a recommendation must be reproducible
+/// from the same position, or it cannot be checked against the archived search.
+const SEARCH_SEED: u64 = 217;
+
 struct PolicyDecision {
     actions: Vec<(u16, f32)>,
     value_campaign: f32,
@@ -69,9 +73,77 @@ struct Loaded {
     model_path: String,
 }
 
+/// A live handle on the simulator, loaded at run time.
+///
+/// The Coach path is the only consumer: it restores a snapshot, searches the
+/// position, and returns the root candidates. Nothing here is required for
+/// Intuition, so a game install without a compatible library still gets Top-3.
+struct Simulator {
+    _library: libloading::Library,
+    restore: unsafe extern "C" fn(*const u8, usize, usize) -> *mut std::ffi::c_void,
+    destroy: unsafe extern "C" fn(*mut std::ffi::c_void),
+    coach: unsafe extern "C" fn(
+        *const std::ffi::c_void,
+        usize,
+        u64,
+        *mut i32,
+        *mut u32,
+        *mut i32,
+        *mut u32,
+        *mut i32,
+        *mut u8,
+    ) -> i32,
+    last_error: unsafe extern "C" fn() -> i32,
+}
+
+impl Simulator {
+    /// Load the library and resolve every symbol the Coach path needs.
+    ///
+    /// All-or-nothing: a partially resolved library would fail later, on a decision
+    /// the player is waiting for, instead of here.
+    fn load(path: &str) -> Result<Self, String> {
+        // SAFETY: the path comes from the caller's configuration. Resolving symbols
+        // by name is how the ctypes layer already talks to this library.
+        let library = unsafe { libloading::Library::new(path) }
+            .map_err(|err| format!("could not load {path}: {err}"))?;
+        unsafe {
+            // Resolving the symbols the Coach path does NOT call is deliberate: it is
+            // how an ABI mismatch is caught at load time. `create` and `slot_count` are
+            // what an older library would be missing first.
+            library
+                .get::<unsafe extern "C" fn(*const u64, usize, usize) -> *mut std::ffi::c_void>(
+                    b"astrals_v7_legend_create\0",
+                )
+                .map_err(|err| format!("astrals_v7_legend_create: {err}"))?;
+            library
+                .get::<unsafe extern "C" fn(*const std::ffi::c_void) -> usize>(
+                    b"astrals_v8_legend_slot_count\0",
+                )
+                .map_err(|err| format!("astrals_v8_legend_slot_count: {err}"))?;
+            let restore = *library
+                .get(b"astrals_v8_legend_restore\0")
+                .map_err(|err| format!("astrals_v8_legend_restore: {err}"))?;
+            let destroy = *library
+                .get(b"astrals_v1_legend_destroy\0")
+                .map_err(|err| format!("astrals_v1_legend_destroy: {err}"))?;
+            let coach = *library
+                .get(b"astrals_v8_legend_coach\0")
+                .map_err(|err| format!("astrals_v8_legend_coach: {err}"))?;
+            let last_error = *library
+                .get(b"astrals_v8_legend_last_error\0")
+                .map_err(|err| format!("astrals_v8_legend_last_error: {err}"))?;
+            Ok(Self { _library: library, restore, destroy, coach, last_error })
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     loaded: Option<Loaded>,
+    /// Loaded lazily, on the first Coach request, so an Intuition-only session never
+    /// needs a simulator at all.
+    simulator: Option<Simulator>,
+    simulator_path: String,
     /// Second artifact for Coach. Empty means an Intuition-only session, which is a
     /// supported configuration: Coach then keeps reporting `coach_unavailable` rather
     /// than borrowing the policy heads, which Track C proved are BC win classifiers
@@ -514,30 +586,148 @@ impl AstraTutorNative {
 
     /// `tutor_snapshot_ok() -> bool`
     ///
-    /// False until the simulator bridge is wired. Reporting true here would let
-    /// GDScript believe a Coach response was search-backed.
+    /// True once a simulator is loaded AND the snapshot entry points resolved. A
+    /// false here is what makes GDScript fall back to the Intuition-only wording
+    /// rather than implying a Coach answer was search-backed.
     #[func]
     fn tutor_snapshot_ok(&self) -> bool {
-        false
+        let inner = self.inner.lock().unwrap();
+        inner.simulator.is_some()
     }
 
-    /// `tutor_coach(...)` -- not implemented; reports the contract's degradation.
+    /// Point the Coach path at a simulator library.
+    ///
+    /// Separate from `tutor_init` on purpose: Intuition must work in an install that
+    /// has no simulator, and loading one is a Coach-only concern. Returns `0` on
+    /// success, else a `REASON_*` code.
+    #[func]
+    fn tutor_load_simulator(&self, path: GString) -> i32 {
+        let requested = path.to_string();
+        match Simulator::load(&requested) {
+            Ok(simulator) => {
+                let mut inner = self.inner.lock().unwrap();
+                inner.simulator = Some(simulator);
+                inner.simulator_path = requested;
+                inner.last_error = REASON_OK;
+                inner.last_detail.clear();
+                REASON_OK
+            }
+            Err(detail) => {
+                let mut inner = self.inner.lock().unwrap();
+                inner.simulator = None;
+                inner.last_error = REASON_BAD_MODEL_PATH;
+                inner.last_detail = detail.clone();
+                REASON_BAD_MODEL_PATH
+            }
+        }
+    }
+
+    /// `tutor_coach(obs, legal_bits, preview, snapshot, sims) -> Dictionary`
+    ///
+    /// Real search when a simulator and a snapshot are available. Every number comes
+    /// from the search's own root candidates; when anything is missing this reports
+    /// `coach_unavailable` with a reason instead of emitting a plausible-looking q.
     #[func]
     fn tutor_coach(
         &self,
         _obs: PackedInt32Array,
         _legal_bits: PackedByteArray,
         _preview: PackedInt32Array,
-        _snapshot: PackedByteArray,
+        snapshot: PackedByteArray,
         _sims: i64,
     ) -> Dictionary<Variant, Variant> {
+        const WIDTH: usize = 4;
+        let started = std::time::Instant::now();
+        let inner = self.inner.lock().unwrap();
+
+        let Some(simulator) = inner.simulator.as_ref() else {
+            return Self::unavailable(
+                "no simulator library loaded; call tutor_load_simulator first",
+            );
+        };
+        if snapshot.is_empty() {
+            return Self::unavailable("no snapshot supplied, so there is nothing to search");
+        }
+
+        // Restore exactly the position the game is in. A failure here is not fatal:
+        // the overlay keeps the Intuition answer.
+        let bytes: Vec<u8> = snapshot.as_slice().to_vec();
+        let handle = unsafe { (simulator.restore)(bytes.as_ptr(), bytes.len(), 1) };
+        if handle.is_null() {
+            let code = unsafe { (simulator.last_error)() };
+            return Self::unavailable(&format!("snapshot could not be restored (error {code})"));
+        }
+
+        let mut chosen = vec![0i32; 1];
+        let mut totals = vec![0u32; 1];
+        let mut actions = vec![-1i32; WIDTH];
+        let mut visits = vec![0u32; WIDTH];
+        let mut scores = vec![0i32; WIDTH];
+        let mut depth = vec![0u8; 1];
+        let hits = unsafe {
+            (simulator.coach)(
+                handle,
+                1,
+                SEARCH_SEED,
+                chosen.as_mut_ptr(),
+                totals.as_mut_ptr(),
+                actions.as_mut_ptr(),
+                visits.as_mut_ptr(),
+                scores.as_mut_ptr(),
+                depth.as_mut_ptr(),
+            )
+        };
+        unsafe { (simulator.destroy)(handle) };
+        drop(inner);
+
+        if hits < 1 || chosen[0] < 0 {
+            return Self::unavailable("the snapshot is not a mid-battle position, so there is no search");
+        }
+        if totals[0] == 0 {
+            return Self::unavailable("the search produced no candidates for this position");
+        }
+
+        let mut list: Array<Dictionary<Variant, Variant>> = Array::new();
+        let total = f64::from(totals[0]);
+        for index in 0..WIDTH {
+            if actions[index] < 0 || visits[index] == 0 {
+                continue;
+            }
+            let mut entry: Dictionary<Variant, Variant> = Dictionary::new();
+            entry.set("action", actions[index] as i64);
+            // Visit share of the whole root, not of the reported subset.
+            entry.set("visits", f64::from(visits[index]) / total);
+            entry.set("score", scores[index] as i64);
+            entry.set("unsearched", false);
+            list.push(&entry);
+        }
+        if list.is_empty() {
+            return Self::unavailable("the search returned candidates with no visits, so no share can be reported");
+        }
+
+        let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
+        dict.set("chosen", chosen[0] as i64);
+        dict.set("actions", &list.to_variant());
+        dict.set("sims", visits.iter().map(|v| i64::from(*v)).sum::<i64>());
+        dict.set("latency_ms", started.elapsed().as_secs_f64() * 1000.0);
+        dict.set("coach_unavailable", false);
+        dict.set("value_kind", &GString::from("search_score").to_variant());
+        dict.set(
+            "value_note",
+            &GString::from(
+                "raw beam score, comparable only within this decision; not a win rate",
+            )
+            .to_variant(),
+        );
+        dict.set("backend", &GString::from("onnx+sim").to_variant());
+        dict
+    }
+
+    fn unavailable(reason: &str) -> Dictionary<Variant, Variant> {
         let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
         dict.set("coach_unavailable", true);
         dict.set("stub", false);
-        dict.set(
-            "unavailable_reason",
-            &GString::from("the search backend is not implemented yet; no q values are reported").to_variant(),
-        );
+        dict.set("unavailable_reason", &GString::from(reason).to_variant());
         dict
     }
 
