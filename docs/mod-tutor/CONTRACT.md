@@ -192,3 +192,15 @@ D codes against the JSON contract with a mock backend and must not require C to 
 
 Online training, PPO, recurrent loops, GPU inference, calibrated win-rate display, non-Legend
 rulesets, auto-play, and any write into the game's save or configuration data.
+
+## 5. Model artifacts in use
+
+| Artifact | Source checkpoint | `dev2` | Notes |
+|---|---|---|---|
+| `dagger148-policy-fp32.onnx` | `dagger-parallel-v1/best.pt` | **142/256 independent** (trainer 148) | Current default. Exported with the branch-free scorer; parity 99.805% greedy, max |logit diff| 1.2e-3, ORT-only replay confirmed. |
+| `p2-struct-anneal-100m-policy-fp32.onnx` | `p2-struct-anneal-100m/best.pt` | 135/256 | Kept as the reference the search teacher was built from. |
+
+The student is a 6-layer 256-wide EntityV2 with structured priors and
+`preview_dim=10`, so both exports share one inference interface. Swapping the file
+under the same name is enough; `tutor_init` re-verifies the graph's inputs and
+outputs at load, so a mismatched graph fails at init rather than at a decision.
