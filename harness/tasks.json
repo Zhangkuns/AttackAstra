@@ -163,7 +163,7 @@
     {
       "id": "gpu-sim-rewrite",
       "title": "GPU simulator rewrite to lift search throughput",
-      "status": "planned",
+      "status": "completed",
       "owner": "gpu_sim_scout",
       "depends_on": [
         "throughput-batch-s1"
@@ -175,7 +175,7 @@
         "fail": "<50000"
       },
       "artifacts": [],
-      "outcome": "Scoping in progress. Measured constraints: workers 16 is already optimal (96 is slower), so CPU is not the bottleneck; capacity 512 is already optimal; single-GPU microbenchmark ceiling is 13,895 sims/s. Production runs 5,041 sims/s. Action distribution on searched rows: battle 74.1%, summon 17.5%, scroll 8.4%; on override rows (the signal that matters) battle 62.9%, summon 24.6%, scroll 12.5%. A battle-only CUDA kernel would therefore cover 63% of the useful signal, not all of it."
+      "outcome": "SCOPED AND REJECTED. Measured breakdown of one simulate() at production shape (26.5 ms/call): forward 81.1%, Python 11.1%, previews 3.1%, Rust step 3.3%, fork 1.5%. The simulator is 3.3% of search wall time, so a perfect CUDA port of all 8151 lines buys at most 1.03x. The real limit is CUDA-graph occupancy: the graph is captured at batch_size, so 5 roots/call replay through a 256-row graph at ~4% occupancy. Raising roots/call from 5 to 256 measured 3,020 -> 16,312 sims/s (5.4x) with no new kernels. Single-card ceiling at full occupancy is ~55,000 sims/s (~10.9x production); 100x would need multiple cards, and 1000x is not reachable by porting rules at any quality."
     },
     {
       "id": "search-budget-sweep",
@@ -195,6 +195,38 @@
         ".local/offline-training/p7-p2-ablation/search-budget-sweep"
       ],
       "outcome": "Launched; results pending."
+    },
+    {
+      "id": "roots-per-call",
+      "title": "Raise roots per search call to lift forward occupancy",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": [
+        "gpu-sim-rewrite"
+      ],
+      "acceptance": {
+        "metric": "sims_per_second",
+        "baseline": 5041,
+        "pass": ">=12000",
+        "fail": "<7000"
+      },
+      "artifacts": []
+    },
+    {
+      "id": "shared-lib-stale",
+      "title": "target/release libastrals_sim.so was missing the coach symbol",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [],
+      "acceptance": {
+        "metric": "symbols_present",
+        "pass": "astrals_v8_legend_coach exported",
+        "fail": "absent"
+      },
+      "artifacts": [
+        "target/release/libastrals_sim.so"
+      ],
+      "outcome": "Fixed. The shared artifact dated 2026-12-09 22:29 and lacked astrals_v8_legend_coach, so test_coach_search skipped and any profiling of it measured the wrong binary. Root cause of a failed rebuild attempt: CARGO_TARGET_DIR was set to target/release instead of target, which nested the output at target/release/release/. Rebuilt with CARGO_TARGET_DIR=target; sha256 13fbd97d010790ca..., byte-identical to target/dagger, 3/3 coach tests pass."
     }
   ]
 }

@@ -72,3 +72,22 @@ next: gpu_sim_scout is scoping a CUDA path. Action mix on searched rows is battl
       74.1%, summon 17.5%, scroll 8.4%; on override rows 62.9/24.6/12.5. A
       battle-only kernel would cover 63% of the useful signal, so the scope decision
       matters more than the kernel's speed.
+
+## 2026-12-10T15:20Z  commit=(pending)
+did: gpu_sim_scout finished scoping and the answer is NO to CUDA. Measured breakdown of one
+     simulate() at production shape: forward 81.1%, python 11.1%, previews 3.1%, Rust step 3.3%,
+     fork 1.5%. The simulator is 3.3% of search time, so a perfect CUDA port buys <=1.03x.
+     The real problem is occupancy: the graph is captured at batch_size, and production calls
+     search with only 5 roots (p50), so ~10 leaf rows replay through a 256-row graph.
+     Batching roots to 256 measured 3,020 -> 16,312 sims/s (5.4x), no new kernels.
+     Single-card ceiling ~55,000 sims/s (~10.9x production). 1000x is not reachable.
+also: rebuilt target/release/libastrals_sim.so, which was stale and lacked astrals_v8_legend_coach
+      (test_coach_search silently skipped against it). My first rebuild attempt made it worse:
+      CARGO_TARGET_DIR=target/release nested the output at target/release/release/. Correct
+      invocation is CARGO_TARGET_DIR=target. Now sha256 13fbd97d, identical to target/dagger.
+left: JAX spikes show a batched GPU step is fast (plain 430M lane-steps/s, with 8-way switch
+      dispatch 186M, with RNG 250M), but those exclude the model forward, which is 81% of the
+      real cost. Porting rules would not help; making the forward cheaper or more occupied is
+      the only lever.
+next: declare roots-per-call as the experiment. Acceptance is sims/second >= 12,000, inside the
+      measured regime, so it is a replication rather than a bet.
