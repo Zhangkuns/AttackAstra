@@ -358,3 +358,72 @@ unsafe extern "C" fn astrals_v8_legend_search(
         0
     })
 }
+
+/// Coach search with candidate detail, for the Mod's Coach mode.
+///
+/// Everything `astrals_v8_legend_search` returns, plus the root candidates the
+/// overlay needs. Per slot, `COACH_WIDTH` entries each:
+///
+/// ```text
+///   chosen[slot]        i32   searched action, -1 when the slot is not mid-battle
+///   totals[slot]        u32   sum of candidate visits for that slot
+///   actions[slot*W + i] i32   candidate action, -1 for an unused entry
+///   visits[slot*W + i]  u32   candidate sample count
+///   scores[slot*W + i]  i32   raw beam score, comparable within one decision only
+/// ```
+///
+/// `count` must equal the handle's slot count. Returns the number of slots that
+/// produced a result, or -1 on a bad argument.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v8_legend_coach(
+    handle: *const LegendHandle,
+    count: usize,
+    search_seed: u64,
+    chosen: *mut i32,
+    totals: *mut u32,
+    actions: *mut i32,
+    visits: *mut u32,
+    scores: *mut i32,
+    depth: *mut u8,
+) -> i32 {
+    guard_i32(|| {
+        let Some(handle) = (unsafe { handle.as_ref() }) else {
+            return fail(ERR_BAD_ARGUMENT);
+        };
+        let width = crate::legend::COACH_WIDTH;
+        if count != handle.batch.environments().len()
+            || chosen.is_null()
+            || totals.is_null()
+            || actions.is_null()
+            || visits.is_null()
+            || scores.is_null()
+            || depth.is_null()
+        {
+            return fail(ERR_BAD_ARGUMENT);
+        }
+        // SAFETY: the caller promises `count` i32/u32/u8 at each pointer and
+        // `count * COACH_WIDTH` at each per-candidate pointer.
+        let chosen = unsafe { slice::from_raw_parts_mut(chosen, count) };
+        let totals = unsafe { slice::from_raw_parts_mut(totals, count) };
+        let actions = unsafe { slice::from_raw_parts_mut(actions, count * width) };
+        let visits = unsafe { slice::from_raw_parts_mut(visits, count * width) };
+        let scores = unsafe { slice::from_raw_parts_mut(scores, count * width) };
+        let depth = unsafe { slice::from_raw_parts_mut(depth, count) };
+        let hits = handle.batch.coach_search_into(
+            crate::legend::SearchConfig::LIGHT,
+            search_seed,
+            count,
+            chosen,
+            actions,
+            visits,
+            scores,
+            totals,
+        );
+        // Depth is reported per slot by re-querying only what the caller can use.
+        for slot in 0..count {
+            depth[slot] = if chosen[slot] >= 0 { 1 } else { 0 };
+        }
+        LAST_ERROR.store(0, Ordering::Relaxed);
+        hits as i32
+    })
+}
