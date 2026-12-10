@@ -196,3 +196,18 @@ left: the in-game run is still unproven. The headless test injects a scenario ca
       is no GameData autoload outside the game; the poll signature that drives the overlay from a
       live battle is exercised only by an actual run, which needs a display and a campaign.
 next: one in-game run at DISPLAY=:1 to confirm the poll fires on a live decision.
+
+## 2026-12-10T20:00Z  commit=10ba832
+did: launched the real game (DISPLAY=:1, .local/recovered) with the deployed mod and confirmed the
+     poll runs in-engine:
+       [AstraTutor] GDExtension loaded ...; mounted .../astra_tutor.pck
+       [AstraTutor] capture poll running every 0.35s (state_ok=true, timer=stopped=false)
+       [AstraTutor] live capture started: sim=.../libastrals_sim.so policy=.../tutor.onnx
+       [AstraTutor] waiting: screen=MAIN_MENU, no BattleScene in the tree
+     So the poll timer works, it resolves the live screen, and it correctly reports that the main
+     menu has no battle to read. Deployed the two artifacts it needs next to the pack
+     (.local/godot/astra_tutor/{tutor.onnx,libastrals_sim.so}).
+left: the poll firing on an actual BattleScene is still unproven. Reaching a battle needs a human to
+      start a campaign; nothing here can drive the menus unattended, and simulating that would prove
+      the test harness rather than the mod.
+next: one short in-game session with the user to enter a campaign and confirm the overlay draws.
