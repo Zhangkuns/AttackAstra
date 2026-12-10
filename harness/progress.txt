@@ -103,3 +103,25 @@ left: parallel collection is the only measured lever that works, but it cannot b
       would produce N different models with nothing to merge.
 next: decouple collection from training (collect to shards, train single-process), then run four
       collectors across both cards. That is the same shape collect_exit + train_search_bc already use.
+
+## 2026-12-10T18:12Z  commit=2164b25
+did: OPD decoupled. --collect-only writes rollouts to shards, --train-from trains them.
+     Verified end to end: 2 shards of 12,276 + 11,762 rows, 49% of searched decisions
+     teacher-executed, then training loaded those shards and produced a checkpoint
+     (dev2 36 -> 29 over two shards, as expected for a two-shard smoke).
+     Parallel safety: --shard-tag prefixes filenames, --reseed-base shifts the dynamic
+     seed range, and a shared manifest merges collectors while refusing to merge shards
+     collected under different settings. 13 tests pass including a full shard round trip
+     and a disjoint-seed check.
+blocked: macOS build. macmini (zkss-Mac-Mini.local, macOS 27.0.1, arm64, Xcode present)
+     has no Rust toolchain, and installing one fails: rustup's rust-std download dies with
+     "could not rename ... No such file or directory", and direct tarball downloads are
+     truncated at 21-28 MB of the expected 42 MB, with a different sha256 each attempt
+     (0816b41b, fdbf2a87, bfccedf3 versus the published d3ef86b9). Resume with -C - made
+     the file 76 MB, larger than the archive, so the loop was stopped. This is a network
+     or storage problem on that host, not a configuration error here; no workaround was
+     attempted beyond re-downloads.
+     Local cross-compilation is not available either: rustup has only the linux-gnu
+     target installed and there is no osxcross, zig or macOS SDK on this machine.
+next: retry the macmini toolchain when its network is healthy, or install Rust there from
+      a local copy (rsync the tarball from this host rather than downloading on the Mac).
