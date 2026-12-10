@@ -1,0 +1,43 @@
+[package]
+name = "astra_tutor_native"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.94"
+description = "AstraTutor native backend: ONNX policy + simulator snapshot bridge, as a Godot GDExtension"
+
+[lib]
+name = "astra_tutor_native"
+crate-type = ["cdylib"]
+
+# THIS TABLE IS A SAFETY GUARD, NOT STYLE.
+#
+# The repository root at ../../.. contains a `Cargo.toml` with no `[workspace]`
+# table. Without a `[workspace]` table here, `cargo build` run inside this
+# directory resolves that parent manifest instead, and the build lands in the
+# repository's `target/release/` -- overwriting `libastrals_sim.so`, which other
+# tracks and live processes depend on. That is exactly what happened once during
+# development, silently, with a normal-looking build log.
+#
+# Declaring an empty workspace makes this directory its own workspace root, so
+# cargo can never walk up. Do not remove it.
+[workspace]
+
+[dependencies]
+godot = { version = "0.5.6", default-features = false, features = ["api-4-7"] }
+
+# ONNX Runtime bindings. `load-dynamic` is required, not optional:
+#   * the default feature set links ONNX Runtime at build time, which fails with
+#     `undefined symbol: OrtGetApiBase`;
+#   * more importantly, the mod must keep working when ONNX Runtime is absent, so
+#     the extension has to resolve it at run time and degrade to the labelled mock.
+# `api-24` matches the runtime installed here (libonnxruntime 1.24.4, ORT_API_VERSION 24).
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "api-24", "load-dynamic"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# The extension must never unwind across the FFI boundary into the engine, so
+# aborting is both simpler and smaller than letting a panic unwind into Godot.
+panic = "abort"
+strip = "symbols"

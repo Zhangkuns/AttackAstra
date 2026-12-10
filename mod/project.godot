@@ -1,0 +1,68 @@
+; Attack of the Astrals -- AI Decision Tutor, mod-side project file.
+;
+; This project is NOT a game. It exists for three jobs:
+;   1. `--script` entry points for the headless smoke test (tests/).
+;   2. A build-able resource pack: `tools/export_pack.gd` writes `astra_tutor.pck`
+;      from the files listed in `[astra_tutor] pack_files`.
+;   3. A place for the GDExtension descriptor + sources to live, so the native
+;      half is versioned next to the script half.
+;
+; There is deliberately no `[autoload]` here and no main scene: the mod does not
+; bootstrap itself out of this project. It is mounted into the *game's* process
+; either with `--main-pack` (a documented engine flag) or by the bootstrap script
+; documented in README.md. Putting an autoload here would imply this project gets
+; loaded as the running project, which is exactly the thing that does not work.
+
+config_version=5
+
+[application]
+
+config/name="AttackAstralsAstraTutor"
+config/description="AI Decision Tutor overlay for Attack of the Astrals 1.0.11 (Godot 4.7). Contract: docs/mod-tutor/CONTRACT.md"
+config/version="1.0.0"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[debug]
+
+gdscript/warnings/unassigned_variable=1
+gdscript/warnings/unused_parameter=1
+gdscript/warnings/shadowed_variable=1
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[astra_tutor]
+
+; Files copied into astra_tutor.pck by tools/export_pack.gd, in load order.
+; Kept as a project setting rather than a hard-coded array in the exporter so the
+; pack contents are inspectable without reading GDScript.
+pack_files=PackedStringArray(
+"res://src/AstraTutor.gd",
+"res://src/TutorContract.gd",
+"res://src/TutorLabel.gd",
+"res://src/backend/MockBackend.gd",
+"res://src/i18n/TutorLocale.gd",
+"res://src/i18n/en.json",
+"res://src/i18n/zh.json",
+"res://src/overlay/TutorActions.gd",
+"res://src/overlay/TutorGeometry.gd",
+"res://src/overlay/TutorLabels.gd",
+"res://src/overlay/TutorMarks.gd",
+"res://src/overlay/TutorOverlay.gd",
+"res://src/overlay/TutorStyle.gd",
+"res://src/overlay/TutorStrip.gd",
+"res://bootstrap/TutorBootstrap.gd"
+)
+
+; Where the overlay expects the exported ONNX weights, relative to the game's
+; `user://` directory. Not read at startup; the loader passes it to tutor_init.
+policy_path="astra_tutor/tutor.onnx"
+critic_path="astra_tutor/tutor_critic.onnx"
+
+; Directory, relative to the game executable, the pack is installed into.
+install_dir="astra_tutor"
