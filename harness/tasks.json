@@ -159,6 +159,42 @@
         "fail": "<30000"
       },
       "artifacts": []
+    },
+    {
+      "id": "gpu-sim-rewrite",
+      "title": "GPU simulator rewrite to lift search throughput",
+      "status": "planned",
+      "owner": "gpu_sim_scout",
+      "depends_on": [
+        "throughput-batch-s1"
+      ],
+      "acceptance": {
+        "metric": "search_sims_per_second",
+        "baseline": 5041,
+        "pass": ">=500000",
+        "fail": "<50000"
+      },
+      "artifacts": [],
+      "outcome": "Scoping in progress. Measured constraints: workers 16 is already optimal (96 is slower), so CPU is not the bottleneck; capacity 512 is already optimal; single-GPU microbenchmark ceiling is 13,895 sims/s. Production runs 5,041 sims/s. Action distribution on searched rows: battle 74.1%, summon 17.5%, scroll 8.4%; on override rows (the signal that matters) battle 62.9%, summon 24.6%, scroll 12.5%. A battle-only CUDA kernel would therefore cover 63% of the useful signal, not all of it."
+    },
+    {
+      "id": "search-budget-sweep",
+      "title": "Pareto sweep of sims and tau for win rate per second",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [
+        "throughput-batch-s1"
+      ],
+      "acceptance": {
+        "metric": "sec_per_win",
+        "baseline": null,
+        "pass": "report the Pareto front",
+        "fail": "n/a"
+      },
+      "artifacts": [
+        ".local/offline-training/p7-p2-ablation/search-budget-sweep"
+      ],
+      "outcome": "Launched; results pending."
     }
   ]
 }

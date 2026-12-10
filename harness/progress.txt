@@ -58,3 +58,17 @@ left: the native test asserts the refusal paths but not a search-backed answer (
       FFI needs a handle it created itself); the live-game check is what will exercise
       that. Windows/macOS binaries still absent.
 next: P0 in the real game with the user present, then cross-platform builds.
+
+## 2026-12-10T14:25Z  commit=6542080
+did: optimisation scoping. Two measurements closed off the cheap routes:
+     - scratch workers 8/16/32/64/96 -> 12789/13895/13309/13306/12841 sims/s. 16 is
+       optimal; more cores make it worse. CPU is not the bottleneck.
+     - fork capacity 64..4096 -> 5379/8436/11854/12676/12532/12221/10645 sims/s.
+       512 is optimal. The fork batch is not the bottleneck.
+left: single-GPU ceiling is ~13,900 sims/s against 5,041 in production, so pure
+      engineering can win at most ~2.8x on one card. A 1000x target needs the
+      simulation itself on the GPU, not more resources.
+next: gpu_sim_scout is scoping a CUDA path. Action mix on searched rows is battle
+      74.1%, summon 17.5%, scroll 8.4%; on override rows 62.9/24.6/12.5. A
+      battle-only kernel would cover 63% of the useful signal, so the scope decision
+      matters more than the kernel's speed.
