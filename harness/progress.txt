@@ -211,3 +211,40 @@ left: the poll firing on an actual BattleScene is still unproven. Reaching a bat
       start a campaign; nothing here can drive the menus unattended, and simulating that would prove
       the test harness rather than the mod.
 next: one short in-game session with the user to enter a campaign and confirm the overlay draws.
+
+2026-12-10 21:12  Mod live path: PROVEN IN THE RUNNING GAME (commits 1646748, 20fd9d4)
+  The "needs a human to reach a battle" note above is resolved. A run driver
+  (.local/recovered/__tutor_run_driver.gd, registered through the same override.cfg
+  autoload mechanism as the bootstrap) starts a Legend 12 run through the game's own
+  state machine, and space advances the deployment. No bypass, no memory access.
+
+  A real hint, from the real game at DISPLAY=:1 with the deployed mod:
+    [AstraTutor] live battle found; capturing positions
+    [AstraTutor] decision #3  native  scenario=17 turn=1 units=6 legal=40
+        top3=[40:0.996, 21:0.003, 43:0.000]  12.4 ms
+    [AstraTutor] drew 3 rings, 3 labels
+  native backend, scenario 17 is the board the game was on, legal=40 is the encoder's
+  own count, 12-14 ms is inside the 30 ms Intuition budget, and the overlay painted.
+
+  The reason this needed a new Rust constructor rather than the existing snapshot path:
+  LegendCampaign::restore recomputes the encounter route from the campaign seed and
+  rejects a board that route does not select (src/legend/campaign/snap.rs:402-422).
+  The game builds its route with its own RNG, so its boards are legitimately not on the
+  simulator's route. Measured: the game's route for seed 1702159361 is [17, 22, 13];
+  from_seed gives [24, 22, 10]. Relaxing the check was not an option because
+  write_base_and_units writes obs[3] from self.setup and the policy consumes it as a
+  real map index -- a substituted scenario would be a lie the model reads.
+
+  So: `LegendCampaign::from_live(LivePosition)` (commit ea46deb) takes the position as
+  given and synthesises a setup whose stored scenario for that encounter IS the live
+  one, so obs[3] stays truthful. It is read-only and models only what the observation
+  reads. restore is untouched and every simulation path stays verified.
+
+  Acceptance for that constructor is tests/legend_live.rs (5 tests): where both paths
+  are valid they agree field for field on the 448 obs and action for action on the
+  battle half of the mask; where the snapshot path refuses, the live path still reports
+  the live scenario; impossible descriptions return None instead of panicking.
+  Suites: smoke 219/219, capture 53/53, Rust 16 suites / 0 failures.
+next: Coach is still unavailable (needs the critic graph wired and a search over a
+      restored handle, which the live path deliberately does not provide). Intuition is
+      the shipped v1 default per CONTRACT section 1.
