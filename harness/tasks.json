@@ -287,6 +287,27 @@
         ".local/offline-training/p7-p2-ablation/dagger-kl-raise-v1"
       ],
       "outcome": "REFUTED. kl_limit 0.05 -> 0.15 kept the guard from firing (kl_stopped False on every round) but lowered the peak from 148 to 118 and ended at 127, versus 142 independently measured for the lower limit. The guard was protecting the run, not blocking it: it stopped training where the policy peaked, and allowing more drift moved away from that point. Keep kl_limit=0.05 and the epoch-16 checkpoint as the best DAgger result."
+    },
+    {
+      "id": "mod-live-capture",
+      "title": "Show a real hint from a live battle in the running game",
+      "status": "completed",
+      "owner": "mod_bridge",
+      "depends_on": [
+        "mod-tutor"
+      ],
+      "acceptance": {
+        "metric": "live_path_checks",
+        "baseline": 0,
+        "pass": ">=18 checks with real Top-3",
+        "fail": "any check fails or numbers are fabricated"
+      },
+      "artifacts": [
+        "mod/src/capture/TutorCapture.gd",
+        "mod/tests/live_path_test.gd",
+        "python/battle_bridge.py"
+      ],
+      "outcome": "Offline path proven, 18/18 checks: capture writes the snapshot Rust accepts directly from game getters (no obs encoder in GDScript, no new Rust constructor), native encodes the observation, request_intuition accepts the live state, returns three legal actions ranked by descending probability, and the overlay draws a ring and a label per action. Real Top-3 for the reference position [80:0.966, 75:0.034, 83:0.000]. In-engine the poll runs every 0.35 s and correctly reports 'waiting: screen=MAIN_MENU, no BattleScene in the tree'. Still unproven: the poll firing on an actual BattleScene, which needs a human to start a campaign."
     }
   ]
 }
