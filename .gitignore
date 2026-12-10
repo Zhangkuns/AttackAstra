@@ -11,3 +11,6 @@ profile_output/
 
 # Imported CLI request dumps and other scratch exports
 Antigravity-Lab-CLI-*.json
+
+# Python bytecode
+harness/__pycache__/
