@@ -48,3 +48,13 @@ left: my earlier reading of the epochs=32 run (steps 1457 -> 149) blamed the KL 
 next: the step count is gated by data collected per round (~12.5k rows). Any scaling experiment
       must first raise throughput, otherwise 50 rounds still yields only ~5k steps against
       PPO's 287M. This is now the recorded blocker, not a hyperparameter.
+
+## 2026-12-10T13:05Z  commit=baf335e
+did: Mod P1. Rust exports astrals_v8_legend_coach (root candidates with visits and
+     beam scores); native GDExtension dlopens the simulator, restores the snapshot,
+     runs the search and reports real candidates. Intuition unaffected: p95 8.31 ms,
+     verify.sh still 219 + 28 checks.
+left: the native test asserts the refusal paths but not a search-backed answer (the
+      FFI needs a handle it created itself); the live-game check is what will exercise
+      that. Windows/macOS binaries still absent.
+next: P0 in the real game with the user present, then cross-platform builds.
