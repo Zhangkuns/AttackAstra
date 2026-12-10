@@ -199,7 +199,7 @@
     {
       "id": "roots-per-call",
       "title": "Raise roots per search call to lift forward occupancy",
-      "status": "planned",
+      "status": "failed",
       "owner": "generator",
       "depends_on": [
         "gpu-sim-rewrite"
@@ -210,7 +210,8 @@
         "pass": ">=12000",
         "fail": "<7000"
       },
-      "artifacts": []
+      "artifacts": [],
+      "outcome": "REFUTED. batch_size 512 -> 2048 raised roots/call 105 -> 439 and lanes/simulate mean 149 -> 537, and lifted GPU utilisation from 2% to 89%, but throughput FELL 4,591 -> 3,784 sims/s (-18%). lanes/simulate p50 stayed at 38-40 in both cases: search_roots splits by draw and halve() prunes candidates every round, so the tail of every search is inherently small and a bigger graph only makes each call dearer. Occupancy was never the binding constraint."
     },
     {
       "id": "shared-lib-stale",
@@ -227,6 +228,25 @@
         "target/release/libastrals_sim.so"
       ],
       "outcome": "Fixed. The shared artifact dated 2026-12-09 22:29 and lacked astrals_v8_legend_coach, so test_coach_search skipped and any profiling of it measured the wrong binary. Root cause of a failed rebuild attempt: CARGO_TARGET_DIR was set to target/release instead of target, which nested the output at target/release/release/. Rebuilt with CARGO_TARGET_DIR=target; sha256 13fbd97d010790ca..., byte-identical to target/dagger, 3/3 coach tests pass."
+    },
+    {
+      "id": "parallel-collection",
+      "title": "Collect with several processes instead of one large graph",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": [
+        "roots-per-call"
+      ],
+      "acceptance": {
+        "metric": "aggregate_sims_per_second",
+        "baseline": 4591,
+        "pass": ">=7000",
+        "fail": "<5500"
+      },
+      "artifacts": [
+        "harness/experiments/parallel-collection"
+      ],
+      "outcome": "Measured prerequisite: two collectors on one card gave 7,812 sims/s aggregate, 1.70x a single process. Blocked on architecture: train_legend_opd couples collect and update in one loop and discards each rollout, so processes cannot simply be multiplied -- each would train its own model. Needs collection-to-shard first, then single-process training."
     }
   ]
 }

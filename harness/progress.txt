@@ -91,3 +91,15 @@ left: JAX spikes show a batched GPU step is fast (plain 430M lane-steps/s, with 
       the only lever.
 next: declare roots-per-call as the experiment. Acceptance is sims/second >= 12,000, inside the
       measured regime, so it is a replication rather than a bet.
+
+## 2026-12-10T17:17Z  commit=(pending)
+did: batch scaling measured and rejected. batch_size 512 -> 2048 lifted GPU utilisation 2% -> 89% but
+     throughput fell 4,591 -> 3,784 sims/s (-18%). lanes/simulate p50 stayed 38 -> 40 because
+     search_roots splits by draw and halve() prunes each round, so the tail of a search is always
+     small; a bigger graph just makes every call dearer. Occupancy is not the binding constraint.
+     Also measured: two collectors on one card give 7,812 sims/s, 1.70x a single process.
+left: parallel collection is the only measured lever that works, but it cannot be used yet:
+      train_legend_opd does collect-then-update in one loop and deletes the rollout, so N processes
+      would produce N different models with nothing to merge.
+next: decouple collection from training (collect to shards, train single-process), then run four
+      collectors across both cards. That is the same shape collect_exit + train_search_bc already use.
