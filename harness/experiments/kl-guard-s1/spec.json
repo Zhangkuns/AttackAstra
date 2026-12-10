@@ -2,7 +2,7 @@
   "id": "kl-guard-s1",
   "title": "Does the KL guard actually cap the step count",
   "hypothesis": "The trainer's KL guard fires inside the first epoch and breaks out of every later epoch, so epochs/iterations cannot raise the optimizer step count. Raising kl_limit alone should let steps per round grow.",
-  "commit": "5319c1ae05deeb365142944c946ee27efc83fc64",
+  "commit": "8bafcf2645bd89b84d4632efc004af8679ba61da",
   "baseline_spec": "harness/experiments/dagger-battleppo-v1/spec.json",
   "single_variable": "kl_limit",
   "config": {
@@ -15,7 +15,7 @@
     "minibatch": 256,
     "sims": 16,
     "tau": 0.9,
-    "lr": 2e-5,
+    "lr": 2e-05,
     "rollout_temp": 0.7
   },
   "acceptance": {
