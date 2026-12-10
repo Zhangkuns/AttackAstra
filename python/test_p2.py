@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -495,6 +498,47 @@ class PPOP2IntegrationTests(unittest.TestCase):
                     os.environ.pop("ASTRA_FAST_PRECISION", None)
                 else:
                     os.environ["ASTRA_FAST_PRECISION"] = old_prec
+
+    def test_cli_entropy_coefficients(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "entropy.pt"
+            argv = [
+                "train_legend_ppo.py", "--init-fresh", "--out", str(out),
+                "--d-model", "32", "--layers", "1", "--heads", "4", "--ffn-width", "64",
+                "--batch-size", "1", "--minibatch", "1", "--iterations", "1",
+                "--eval-episodes", "1", "--max-decisions", "2", "--workers", "1", "--threads", "2",
+                "--device", "cpu", "--save-last",
+            ]
+            for flags, battle, outside in (
+                ([], 0.01, 0.05),
+                (["--entropy-battle", "0.003", "--entropy-outside", "0.015"], 0.003, 0.015),
+            ):
+                with self.subTest(flags=flags):
+                    # Exercise the fast-path wiring without allocating CUDA graphs in a CPU test.
+                    with (
+                        patch.object(sys, "argv", argv + flags),
+                        patch.object(ppo, "fast_gpu_enabled", return_value=True),
+                        patch.object(ppo, "FastPPORunner") as runner,
+                        patch.object(ppo, "collect_fast", return_value=([], {"steps": 1}, None, None)),
+                        patch.object(ppo, "update_fast", return_value={}),
+                        redirect_stdout(io.StringIO()),
+                    ):
+                        runner.return_value.total_updates = 1
+                        ppo.main()
+                    runner.assert_called_once()
+                    self.assertEqual(runner.call_args.kwargs["battle_entropy"], battle)
+                    self.assertEqual(runner.call_args.kwargs["outside_entropy"], outside)
+                    training = load_checkpoint(ppo.last_checkpoint_path(out))["training"]
+                    self.assertEqual(training["entropy_battle"], battle)
+                    self.assertEqual(training["entropy_outside"], outside)
+
+            for flag, value in (("--entropy-battle", "-0.001"), ("--entropy-outside", "nan")):
+                with self.subTest(flag=flag, value=value):
+                    with patch.object(sys, "argv", argv + [flag, value]), redirect_stderr(io.StringIO()) as err:
+                        with self.assertRaises(SystemExit) as exc:
+                            ppo.main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn(f"{flag} must be finite and >= 0", err.getvalue())
 
     def test_cli_init_fresh_and_save_last(self):
         with tempfile.TemporaryDirectory() as tmp:

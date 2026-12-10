@@ -462,12 +462,35 @@ class EntityV2Config:
     text_prior_path: str | None = None
     text_prior_mode: str = "gated"
     text_prior_scale: float | None = None
+    loop_steps: int = 1
+    loop_core_start: int = 1
+    loop_core_end: int = 5
+    loop_gate_rank: int = 32
+    # Within-pass block attention for a one-pass model; previous-pass reads for a loop.
+    use_attn_res: bool = False
+    attn_res_block_layers: int = 2
+    attn_res_normalize_values: bool = True
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.heads <= 0 or self.d_model % self.heads:
             raise ValueError("d_model must be a positive multiple of heads")
         if self.layers < 1:
             raise ValueError("layers must be >= 1")
+        if type(self.loop_steps) is not int or self.loop_steps < 1:
+            raise ValueError("loop_steps must be an integer >= 1")
+        if not isinstance(self.use_attn_res, bool):
+            raise ValueError("use_attn_res must be a bool")
+        if type(self.attn_res_block_layers) is not int or self.attn_res_block_layers < 1:
+            raise ValueError("attn_res_block_layers must be an integer >= 1")
+        if type(self.loop_gate_rank) is not int or self.loop_gate_rank < 1:
+            raise ValueError("loop_gate_rank must be an integer >= 1")
+        if self.loop_steps > 1 and (
+            type(self.loop_core_start) is not int or type(self.loop_core_end) is not int
+            or not 0 <= self.loop_core_start < self.loop_core_end <= self.layers
+        ):
+            raise ValueError("loop core must satisfy 0 <= loop_core_start < loop_core_end <= layers")
+        if not isinstance(self.attn_res_normalize_values, bool):
+            raise ValueError("attn_res_normalize_values must be a bool")
         if self.ffn_width <= 0:
             raise ValueError("ffn_width must be positive")
         if self.id_dim <= 0:
@@ -636,6 +659,68 @@ def _get_triton_flash_attn():
     return _TRITON_FLASH_ATTN or None
 
 
+def _loop_rms_norm(x: torch.Tensor) -> torch.Tensor:
+    x = x.float()
+    return x * torch.rsqrt(x.square().mean(dim=-1, keepdim=True) + 1e-6)
+
+
+def _block_attn_res_source(x: torch.Tensor, *, normalize_values: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    key = _loop_rms_norm(x)
+    return key, key if normalize_values else x.float()
+
+
+def _read_block_attn_res(
+    sources: Sequence[tuple[torch.Tensor, torch.Tensor]],
+    query: torch.Tensor,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    # Keep the dot products, softmax and weighted sum in FP32 even under autocast.
+    # Keep sources separate so autograd can reuse completed keys/values across reads
+    # without saving a new stacked copy of the full history for every sublayer.
+    scaled_query = query.float() * (query.shape[-1] ** -0.5)
+    scores = torch.stack([(key * scaled_query).sum(dim=-1) for key, _ in sources], dim=-1)
+    weights = scores.softmax(dim=-1).unsqueeze(-1).unbind(dim=-2)
+    result = weights[0] * sources[0][1]
+    for weight, (_, value) in zip(weights[1:], sources[1:]):
+        result = torch.addcmul(result, weight, value)
+    return result.to(dtype)
+
+
+class LoopMessageBank:
+    """Read the previous pass's blocks independently at each token position."""
+
+    def __init__(self, blocks: Sequence[torch.Tensor], *, normalize_values: bool) -> None:
+        self.blocks = torch.stack(blocks, dim=-2)
+        self.keys = _loop_rms_norm(self.blocks)
+        self.normalize_values = normalize_values
+
+    def read(self, queries: torch.Tensor) -> torch.Tensor:
+        # (..., blocks, width) @ (width, queries), followed by attention over blocks.
+        with torch.amp.autocast(self.keys.device.type, enabled=False):
+            scores = F.linear(self.keys, queries.float() * (self.keys.shape[-1] ** -0.5))
+            weights = scores.softmax(dim=-2)
+            values = self.keys if self.normalize_values else self.blocks.float()
+            return weights.transpose(-1, -2) @ values
+
+
+class MessageController(nn.Module):
+    """Low-rank gain and forget gates initialized to an identity mix."""
+
+    def __init__(self, width: int, rank: int) -> None:
+        super().__init__()
+        self.down_weight = nn.Parameter(torch.empty(rank, 2 * width))
+        self.gain_weight = nn.Parameter(torch.zeros(width, rank))
+        self.forget_weight = nn.Parameter(torch.zeros(width, rank))
+        nn.init.normal_(self.down_weight, std=0.02)
+
+    def mix(self, dest: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
+        normed = torch.cat((_loop_rms_norm(dest), _loop_rms_norm(message)), dim=-1)
+        h = F.linear(normed.to(self.down_weight.dtype), self.down_weight)
+        forget = torch.tanh(F.linear(h, self.forget_weight).float())
+        gain = torch.tanh(F.linear(h, self.gain_weight).float())
+        return ((1.0 - forget) * dest.float() + gain * message.float()).to(dest.dtype)
+
+
 class _EncoderLayer(nn.Module):
     """Pre-norm Transformer encoder layer with an additive attention bias."""
 
@@ -666,6 +751,17 @@ class _EncoderLayer(nn.Module):
         *,
         shared_bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
+        x = x + self.attn_delta(x, bias, key_mask, shared_bias=shared_bias)
+        return x + self.mlp_delta(x)
+
+    def attn_delta(
+        self,
+        x: torch.Tensor,
+        bias: torch.Tensor | None,
+        key_mask: torch.Tensor | None = None,
+        *,
+        shared_bias: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         batch, length, _ = x.shape
         qkv = self.qkv(self.ln1(x))
         if (
@@ -679,9 +775,7 @@ class _EncoderLayer(nn.Module):
             triton_attn = _get_triton_flash_attn()
             if triton_attn is not None:
                 out = triton_attn(qkv, shared_bias, key_mask, self.heads, self.scale)
-                x = x + self.dropout(self.proj(out))
-                x = x + self.dropout(self.ffn(self.ln2(x)))
-                return x
+                return self.dropout(self.proj(out))
         q, k, v = qkv.chunk(3, dim=-1)
         q = q.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
         k = k.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
@@ -708,9 +802,10 @@ class _EncoderLayer(nn.Module):
             dropout_p=self.dropout_p if self.training else 0.0,
         )
         out = out.transpose(1, 2).reshape(batch, length, self.d_model)
-        x = x + self.dropout(self.proj(out))
-        x = x + self.dropout(self.ffn(self.ln2(x)))
-        return x
+        return self.dropout(self.proj(out))
+
+    def mlp_delta(self, x: torch.Tensor) -> torch.Tensor:
+        return self.dropout(self.ffn(self.ln2(x)))
 
 
 # ---------------------------------------------------------------------------
@@ -986,6 +1081,20 @@ class EntityV2(nn.Module):
             for _ in range(config.layers)
         )
         self.ln_f = nn.LayerNorm(d)
+        if config.loop_steps > 1:
+            core_len = config.loop_core_end - config.loop_core_start
+            self.cross_pass_attn_queries = nn.Parameter(torch.zeros(core_len, d, dtype=torch.float32))
+            self.cross_pass_mlp_queries = nn.Parameter(torch.zeros(core_len, d, dtype=torch.float32))
+            self.loop_attn_controllers = nn.ModuleList(
+                MessageController(d, config.loop_gate_rank) for _ in range(core_len)
+            )
+            self.loop_mlp_controllers = nn.ModuleList(
+                MessageController(d, config.loop_gate_rank) for _ in range(core_len)
+            )
+        elif config.use_attn_res:
+            self.attn_res_attn_queries = nn.Parameter(torch.zeros(config.layers - 1, d, dtype=torch.float32))
+            self.attn_res_mlp_queries = nn.Parameter(torch.zeros(config.layers, d, dtype=torch.float32))
+            self.attn_res_output_query = nn.Parameter(torch.zeros(d, dtype=torch.float32))
 
         # --- candidate heads ----------------------------------------------
         hidden = max(2 * d, 64)
@@ -1614,17 +1723,126 @@ class EntityV2(nn.Module):
     ) -> torch.Tensor:
         if canonical_board:
             shared_bias = self._canonical_bias_64(dtype=torch.float32)
-            x = tokens
-            for layer in self.encoder:
-                x = layer(x, None, token_mask, shared_bias=shared_bias)
-            return self.ln_f(x)
-        attn_bias = self._relative_bias(p, dtype=tokens.dtype).masked_fill(
-            ~token_mask[:, None, None, :], float("-inf")
-        )
-        x = tokens
-        for layer in self.encoder:
-            x = layer(x, attn_bias)
+            x = self._run_encoder(tokens, None, token_mask, shared_bias=shared_bias)
+        else:
+            bias = self._relative_bias(p, dtype=tokens.dtype).masked_fill(
+                ~token_mask[:, None, None, :], float("-inf")
+            )
+            x = self._run_encoder(tokens, bias, None)
         return self.ln_f(x)
+
+    def _run_encoder(
+        self,
+        x: torch.Tensor,
+        bias: torch.Tensor | None,
+        key_mask: torch.Tensor | None,
+        *,
+        shared_bias: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        config = self.config
+        if config.loop_steps == 1:
+            # A loop checkpoint can run a legacy flat pass by setting loop_steps=1.
+            # Only models constructed with within-pass queries take the new route.
+            if hasattr(self, "attn_res_output_query"):
+                return self._run_block_attn_res(x, bias, key_mask, shared_bias=shared_bias)
+            if shared_bias is None and key_mask is None:
+                for layer in self.encoder:
+                    x = layer(x, bias)
+            else:
+                for layer in self.encoder:
+                    x = layer(x, bias, key_mask, shared_bias=shared_bias)
+            return x
+
+        core_start, core_end = config.loop_core_start, config.loop_core_end
+        core_len = core_end - core_start
+        for layer_idx in range(core_start):
+            x = self.encoder[layer_idx](x, bias, key_mask, shared_bias=shared_bias)
+        prelude_x = x
+        prev_blocks = None
+        for pass_idx in range(config.loop_steps):
+            x = prelude_x
+            messages = None
+            if prev_blocks is not None and config.use_attn_res:
+                bank = LoopMessageBank(prev_blocks, normalize_values=config.attn_res_normalize_values)
+                queries = torch.cat((self.cross_pass_attn_queries, self.cross_pass_mlp_queries))
+                messages = bank.read(queries)
+            cur_blocks = []
+            for offset in range(core_len):
+                layer = self.encoder[core_start + offset]
+                x_attn = x
+                if prev_blocks is not None:
+                    msg_attn = prev_blocks[-1] if messages is None else messages[..., offset, :]
+                    x_attn = self.loop_attn_controllers[offset].mix(x, msg_attn)
+                x = x + layer.attn_delta(x_attn, bias, key_mask, shared_bias=shared_bias)
+                x_mlp = x
+                if prev_blocks is not None:
+                    msg_mlp = prev_blocks[-1] if messages is None else messages[..., core_len + offset, :]
+                    x_mlp = self.loop_mlp_controllers[offset].mix(x, msg_mlp)
+                x = x + layer.mlp_delta(x_mlp)
+                if pass_idx + 1 < config.loop_steps and (
+                    offset + 1 == core_len or (offset + 1) % config.attn_res_block_layers == 0
+                ):
+                    cur_blocks.append(x)
+            prev_blocks = cur_blocks
+        for layer_idx in range(core_end, config.layers):
+            x = self.encoder[layer_idx](x, bias, key_mask, shared_bias=shared_bias)
+        return x
+
+    def _run_block_attn_res(
+        self,
+        x: torch.Tensor,
+        bias: torch.Tensor | None,
+        key_mask: torch.Tensor | None,
+        *,
+        shared_bias: torch.Tensor | None,
+    ) -> torch.Tensor:
+        dtype = x.dtype
+        block_layers = self.config.attn_res_block_layers
+        normalize_values = self.config.attn_res_normalize_values
+        completed = []
+        partial = x
+        for layer_idx, layer in enumerate(self.encoder):
+            old_source = _block_attn_res_source(partial, normalize_values=normalize_values)
+            attn_input = x if layer_idx == 0 else _read_block_attn_res(
+                [*completed, old_source], self.attn_res_attn_queries[layer_idx - 1], dtype
+            )
+            attn = layer.attn_delta(attn_input, bias, key_mask, shared_bias=shared_bias).to(dtype)
+            boundary = layer_idx % block_layers == 0
+            # Layer zero also starts a new block, leaving the embedding as its own source.
+            mlp_partial = attn if boundary else partial + attn
+            mlp_sources = [*completed, old_source] if boundary else completed.copy()
+            mlp_sources.append(_block_attn_res_source(mlp_partial, normalize_values=normalize_values))
+            mlp_input = _read_block_attn_res(mlp_sources, self.attn_res_mlp_queries[layer_idx], dtype)
+            mlp = layer.mlp_delta(mlp_input).to(dtype)
+            if boundary:
+                completed.append(old_source)
+            partial = mlp_partial + mlp
+
+        final_source = _block_attn_res_source(partial, normalize_values=normalize_values)
+        return _read_block_attn_res([*completed, final_source], self.attn_res_output_query, dtype)
+
+    def loop_parameters(self) -> list[nn.Parameter]:
+        if self.config.loop_steps == 1:
+            return []
+        return [self.cross_pass_attn_queries, self.cross_pass_mlp_queries,
+                *self.loop_attn_controllers.parameters(), *self.loop_mlp_controllers.parameters()]
+
+    @torch.no_grad()
+    def upgrade_checkpoint_to_loop(self, flat_sd: Mapping[str, torch.Tensor]) -> None:
+        """Copy a matching flat backbone into a newly initialized loop backbone."""
+        if self.config.loop_steps == 1:
+            raise ValueError("loop warm start requires loop_steps > 1")
+        state = self.state_dict()
+        loop_ids = {id(param) for param in self.loop_parameters()}
+        loop_keys = {name for name, param in self.named_parameters() if id(param) in loop_ids}
+        shared = state.keys() - loop_keys
+        if flat_sd.keys() != shared:
+            raise ValueError(
+                f"flat backbone keys differ: missing {sorted(shared - flat_sd.keys())}, "
+                f"unexpected {sorted(flat_sd.keys() - shared)}"
+            )
+        state.update(flat_sd)
+        self.load_state_dict(state, strict=True)
 
     # -- candidate scoring --------------------------------------------------
 

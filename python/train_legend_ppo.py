@@ -24,6 +24,7 @@ from fast_entity_v2 import FastPPORunner, fast_gpu_enabled, set_optimizer_lr, un
 from offline_data import ABI, CONTRACT, load_dataset
 from train_offline import (
     CHECKPOINT_FORMAT,
+    adapter_from_spec,
     checkpoint_model,
     feature_schema,
     load_checkpoint,
@@ -59,17 +60,22 @@ def build_ppo_optimizer(model, args, *, use_fast: bool) -> torch.optim.Optimizer
     params = model.parameters()
     backbone = unwrap_entity_v2(model)
     text_params = backbone.text_prior_parameters() if backbone is not None else []
-    if text_params:
-        text_ids = {id(p) for p in text_params}
-        text_lr = args.lr * args.text_prior_lr_scale
-        if use_fast:
-            text_lr = torch.tensor(text_lr, dtype=torch.float32, device=args.device)
-        params = [
-            dict(params=[p for p in params if id(p) not in text_ids],
-                 lr=base_lr, lr_scale=1.0, weight_decay=0.0),
-            dict(params=text_params, lr=text_lr, lr_scale=args.text_prior_lr_scale,
-                 weight_decay=args.text_prior_weight_decay),
-        ]
+    loop_lr_scale = getattr(args, "loop_lr_scale", 1.0)
+    loop_params = backbone.loop_parameters() if backbone is not None and loop_lr_scale != 1.0 else []
+    scaled_groups = []
+    for group_params, scale, decay in (
+        (text_params, args.text_prior_lr_scale, args.text_prior_weight_decay),
+        (loop_params, loop_lr_scale, 0.0),
+    ):
+        if group_params:
+            lr = args.lr * scale
+            if use_fast:
+                lr = torch.tensor(lr, dtype=torch.float32, device=args.device)
+            scaled_groups.append(dict(params=group_params, lr=lr, lr_scale=scale, weight_decay=decay))
+    if scaled_groups:
+        scaled_ids = {id(p) for group in scaled_groups for p in group["params"]}
+        params = [dict(params=[p for p in params if id(p) not in scaled_ids], lr=base_lr,
+                       lr_scale=1.0, weight_decay=0.0), *scaled_groups]
     if use_fast:
         return torch.optim.Adam(params, lr=base_lr, eps=1e-5, fused=True, capturable=True)
     return torch.optim.Adam(params, lr=base_lr, eps=1e-5)
@@ -304,6 +310,44 @@ def last_checkpoint_path(out: Path) -> Path:
     """Return ``<out>.last.pt`` matching ``metrics_path`` naming conventions."""
     out = Path(out)
     return out.with_name(out.name + ".last.pt")
+
+
+def _upgrade_policy_to_loop(policy, *, loop_steps: int, use_attn_res: bool,
+                            attn_res_block_layers: int, loop_core_start: int = 1,
+                            loop_core_end: int = 5, loop_gate_rank: int = 32):
+    backbone = unwrap_entity_v2(policy)
+    if loop_steps <= 1:
+        raise ValueError("--upgrade-init-to-loop requires --loop-steps > 1")
+    if backbone is None or backbone.config.loop_steps != 1 or backbone.config.use_attn_res:
+        raise ValueError("--upgrade-init-to-loop requires a flat EntityV2 checkpoint")
+    spec = policy.spec()
+    spec["kwargs"].update(loop_steps=loop_steps, use_attn_res=use_attn_res,
+                          attn_res_block_layers=attn_res_block_layers, loop_core_start=loop_core_start,
+                          loop_core_end=loop_core_end, loop_gate_rank=loop_gate_rank)
+    if spec["init_style"] == "empty":
+        spec["init_style"] = "kwargs"
+    upgraded = adapter_from_spec(spec)
+    upgraded.backbone.upgrade_checkpoint_to_loop(backbone.state_dict())
+    if policy.aux_probe is not None:
+        upgraded.aux_probe.load_state_dict(policy.aux_probe.state_dict(), strict=True)
+    return upgraded.eval()
+
+
+@torch.no_grad()
+def _loop_controller_norms(model) -> dict:
+    backbone = unwrap_entity_v2(model)
+    if backbone is None or backbone.config.loop_steps == 1:
+        return {}
+    controllers = (*backbone.loop_attn_controllers, *backbone.loop_mlp_controllers)
+    norm_groups = {
+        "gain_weight": torch.stack([ctrl.gain_weight.float().norm() for ctrl in controllers]),
+        "forget_weight": torch.stack([ctrl.forget_weight.float().norm() for ctrl in controllers]),
+        "cross_pass_queries": torch.cat((backbone.cross_pass_attn_queries.float().norm(dim=-1),
+                                         backbone.cross_pass_mlp_queries.float().norm(dim=-1))),
+    }
+    stats = torch.stack([torch.stack((norms.mean(), norms.max())) for norms in norm_groups.values()])
+    return {name: dict(mean=mean, max=maximum)
+            for name, (mean, maximum) in zip(norm_groups, stats.cpu().tolist())}
 
 
 def _snapshot_ppo_payload(
@@ -750,7 +794,8 @@ def normalize(advantages, outside):
     return normalized
 
 
-def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, total_updates: int = 0):
+def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, total_updates: int = 0,
+           battle_entropy: float = BATTLE_ENTROPY, outside_entropy: float = OUTSIDE_ENTROPY):
     obs = np.concatenate([s.observations for s in segments])
     legal = np.concatenate([s.masks for s in segments])
     use_preview = _model_preview_dim(model) > 0 and all(len(s.previews) == len(s.actions) for s in segments)
@@ -793,7 +838,7 @@ def update(model, optimizer, segments, args, rng, *, warmup_updates: int = 0, to
             policy_loss = -torch.minimum(ratio * advantage, ratio.clamp(1 - CLIP, 1 + CLIP) * advantage).mean()
             value_loss = F.mse_loss(value, target)
             entropy = dist.entropy()
-            entropy_weight = torch.where(o[:, 0] == BATTLE, BATTLE_ENTROPY, OUTSIDE_ENTROPY)
+            entropy_weight = torch.where(o[:, 0] == BATTLE, battle_entropy, outside_entropy)
             loss = policy_loss + 0.5 * value_loss - (entropy_weight * entropy).mean()
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -1138,6 +1183,22 @@ def main():
     parser.add_argument("--layers", type=int, default=4)
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--ffn-width", type=int, default=384)
+    parser.add_argument("--loop-steps", type=int, default=1,
+                        help="number of shared core passes for a fresh model or flat checkpoint upgrade")
+    parser.add_argument("--loop-core-start", type=int, default=1,
+                        help="index of the first shared core layer")
+    parser.add_argument("--loop-core-end", type=int, default=5,
+                        help="exclusive end index of the shared core")
+    parser.add_argument("--loop-gate-rank", type=int, default=32,
+                        help="rank of each cross-pass message controller")
+    parser.add_argument("--loop-lr-scale", type=float, default=1.0,
+                        help="learning rate multiplier for cross-pass queries and message controllers")
+    parser.add_argument("--use-attn-res", action="store_true",
+                        help="use within-pass block attention in a fresh one-pass model, or read previous-pass blocks in a loop")
+    parser.add_argument("--attn-res-block-layers", type=int, default=2,
+                        help="number of encoder layers per attention residual block")
+    parser.add_argument("--upgrade-init-to-loop", action="store_true",
+                        help="warm-start a loop model from a flat EntityV2 checkpoint, keeping PPO critics and resetting the optimizer")
     parser.add_argument("--use-entity-priors", action="store_true",
                         help="enable static entity attribute priors in fresh EntityV2 model")
     parser.add_argument("--text-prior-path", type=str, default=None,
@@ -1175,6 +1236,10 @@ def main():
                         help="maximum per-battle delta XP counted toward --xp-reward-scale (>= 0.0)")
     parser.add_argument("--clear-reward", type=float, default=0.1)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--entropy-battle", type=float, default=BATTLE_ENTROPY,
+                        help="entropy bonus coefficient for battle decisions (>= 0)")
+    parser.add_argument("--entropy-outside", type=float, default=OUTSIDE_ENTROPY,
+                        help="entropy bonus coefficient for non-battle decisions (>= 0)")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--device", default="cpu")
@@ -1188,8 +1253,8 @@ def main():
                         help="generate fresh sequential u64 training seeds instead of reusing preregistered train_seeds")
     parser.add_argument("--seed-base", type=int, default=DEFAULT_SEED_BASE,
                         help="starting u64 seed for --dynamic-seeds")
-    parser.add_argument("--warmup-updates", type=int, default=0,
-                        help="linearly warm up LR from 0.1*lr to 1.0*lr over N optimizer steps when optimizer is fresh")
+    parser.add_argument("--warmup-updates", type=int,
+                        help="linearly warm up LR from 0.1*lr to 1.0*lr when the optimizer is fresh (default: 100 for a loop upgrade, 0 otherwise)")
     parser.add_argument("--reset-optimizer", action="store_true",
                         help="do not restore saved ppo_optimizer state when resuming from a PPO checkpoint")
     parser.add_argument("--dual-critic", action="store_true",
@@ -1203,6 +1268,8 @@ def main():
     parser.add_argument("--snapshot-weight-mode", choices=("uniform", "balanced"), default="balanced",
                         help="snapshot sampling distribution across battles")
     args = parser.parse_args()
+    if args.warmup_updates is None:
+        args.warmup_updates = 100 if args.upgrade_init_to_loop else 0
     if (min(args.iterations, args.batch_size, args.minibatch, args.threads, args.workers,
             args.max_decisions, args.max_battle_actions, args.eval_max_battle_actions,
             args.eval_every, args.eval_episodes) < 1
@@ -1220,10 +1287,31 @@ def main():
             or not (0.0 <= args.snapshot_frac < 1.0)
             or (args.max_sampled_steps is not None and args.max_sampled_steps < 1)):
         parser.error("invalid rollout, optimizer or evaluation settings")
+    for flag, value in (("--entropy-battle", args.entropy_battle), ("--entropy-outside", args.entropy_outside)):
+        if not np.isfinite(value) or value < 0:
+            parser.error(f"{flag} must be finite and >= 0")
     if args.init_fresh and args.init is not None:
         parser.error("--init-fresh cannot be combined with --init")
     if not args.init_fresh and args.init is None:
         parser.error("--init is required unless --init-fresh is set")
+    if min(args.loop_steps, args.attn_res_block_layers, args.loop_gate_rank) < 1:
+        parser.error("--loop-steps, --attn-res-block-layers and --loop-gate-rank must be >= 1")
+    if not np.isfinite(args.loop_lr_scale) or args.loop_lr_scale <= 0:
+        parser.error("--loop-lr-scale must be finite and > 0")
+    loop_arch = dict(loop_steps=args.loop_steps, loop_core_start=args.loop_core_start,
+                     loop_core_end=args.loop_core_end, loop_gate_rank=args.loop_gate_rank,
+                     use_attn_res=args.use_attn_res, attn_res_block_layers=args.attn_res_block_layers)
+    enable_loop_arch = args.loop_steps > 1
+    if args.upgrade_init_to_loop and (args.init is None or not enable_loop_arch):
+        parser.error("--upgrade-init-to-loop requires --init and --loop-steps > 1")
+    if args.init is not None and not args.upgrade_init_to_loop and (
+        enable_loop_arch or args.use_attn_res or args.attn_res_block_layers != 2
+        or args.loop_core_start != 1 or args.loop_core_end != 5 or args.loop_gate_rank != 32
+    ):
+        parser.error("attention residual and loop architecture flags require --init-fresh or "
+                     "--upgrade-init-to-loop; resumes use the saved architecture")
+    if args.init_fresh and enable_loop_arch and not 0 <= args.loop_core_start < args.loop_core_end <= args.layers:
+        parser.error("loop core must satisfy 0 <= --loop-core-start < --loop-core-end <= --layers")
     if args.init_fresh and (
         min(args.d_model, args.layers, args.heads, args.ffn_width) < 1
         or args.d_model % args.heads != 0
@@ -1297,6 +1385,10 @@ def main():
             preview_dim=LEGEND_PREVIEW_DIM if args.use_preview else 0,
             text_prior_path=args.text_prior_path,
         )
+        if enable_loop_arch:
+            fresh_kwargs.update(loop_arch)
+        elif args.use_attn_res:
+            fresh_kwargs.update(loop_steps=1, use_attn_res=True, attn_res_block_layers=args.attn_res_block_layers)
         if args.text_prior_path is not None or args.text_prior_mode != "gated":
             fresh_kwargs["text_prior_mode"] = args.text_prior_mode
         policy_adapter = make_policy("entity_v2", fresh_kwargs)
@@ -1322,13 +1414,20 @@ def main():
         is_ppo_ckpt = payload.get("objective") == "ppo"
         same_horizon = is_ppo_ckpt and (bool(args.battle_data) == bool(payload.get("training", {}).get("single_battle", False)))
         ckpt_dual_critic = bool(payload.get("ppo_dual_critic", False))
-        if same_horizon:
+        if args.upgrade_init_to_loop and is_ppo_ckpt and ckpt_dual_critic:
+            args.dual_critic = True
+        if same_horizon or (args.upgrade_init_to_loop and is_ppo_ckpt):
             critic_state = payload.get("ppo_critic")
             battle_critic_state = payload.get("ppo_battle_critic")
             outside_critic_state = payload.get("ppo_outside_critic")
         else:
             critic_state = battle_critic_state = outside_critic_state = None
         policy_adapter = checkpoint_model(payload)
+        if args.upgrade_init_to_loop:
+            try:
+                policy_adapter = _upgrade_policy_to_loop(policy_adapter, **loop_arch)
+            except ValueError as exc:
+                parser.error(str(exc))
     model = PPOPolicy(
         policy_adapter,
         critic_state,
@@ -1342,7 +1441,8 @@ def main():
     saved_opt = payload.get("ppo_optimizer")
     critic_arch_matches = bool(args.dual_critic) == ckpt_dual_critic
     optimizer_restored = False
-    if saved_opt is not None and not args.reset_optimizer and same_horizon and critic_arch_matches:
+    if (saved_opt is not None and not args.reset_optimizer and not args.upgrade_init_to_loop
+            and same_horizon and critic_arch_matches):
         optimizer_restored = restore_optimizer_state(
             optimizer, saved_opt, device=args.device, base_lr=args.lr, lr_tensor=lr_tensor
         )
@@ -1350,7 +1450,7 @@ def main():
     if use_fast:
         fast_runner = FastPPORunner(
             model, optimizer, args.batch_size, args.minibatch, args.device,
-            clip=CLIP, battle_entropy=BATTLE_ENTROPY, outside_entropy=OUTSIDE_ENTROPY,
+            clip=CLIP, battle_entropy=args.entropy_battle, outside_entropy=args.entropy_outside,
             lr_tensor=lr_tensor, base_lr=args.lr, warmup_updates=active_warmup,
         )
         persistent_env = Batch(
@@ -1363,6 +1463,14 @@ def main():
     training = dict(single_battle=starts is not None,
                     init_checkpoint=None if args.init is None else str(args.init),
                     init_fresh=bool(args.init_fresh),
+                    loop_steps=getattr(bb_cfg, "loop_steps", 1),
+                    loop_core_start=getattr(bb_cfg, "loop_core_start", 1),
+                    loop_core_end=getattr(bb_cfg, "loop_core_end", 5),
+                    loop_gate_rank=getattr(bb_cfg, "loop_gate_rank", 32),
+                    loop_lr_scale=args.loop_lr_scale,
+                    use_attn_res=getattr(bb_cfg, "use_attn_res", False),
+                    attn_res_block_layers=getattr(bb_cfg, "attn_res_block_layers", 2),
+                    attn_res_normalize_values=getattr(bb_cfg, "attn_res_normalize_values", True),
                     preview_dim=_model_preview_dim(model),
                     use_entity_priors=bool(getattr(bb_cfg, "use_entity_priors", False))
                     if bb_cfg is not None else False,
@@ -1373,7 +1481,7 @@ def main():
                     text_prior_weight_decay=args.text_prior_weight_decay,
                     reference="AlphaDefect-Public@51b6ccba61d181740a040be0d76874a8f72ad544", gamma=1.0, micro_lambda=MICRO_LAMBDA,
                     macro_lambda=MACRO_LAMBDA, clip=CLIP, epochs=EPOCHS, kl_limit=KL_LIMIT,
-                    entropy_battle=BATTLE_ENTROPY, entropy_outside=OUTSIDE_ENTROPY,
+                    entropy_battle=float(args.entropy_battle), entropy_outside=float(args.entropy_outside),
                     value_loss_weight=0.5, adam_eps=1e-5, grad_clip=1.0,
                     dual_critic=bool(args.dual_critic), dynamic_seeds=use_dynamic_seeds,
                     optimizer_restored=optimizer_restored, active_warmup_updates=active_warmup,
@@ -1463,9 +1571,12 @@ def main():
                             upd = update(
                                 model, optimizer, segments, args, rng,
                                 warmup_updates=active_warmup, total_updates=total_optimizer_updates,
+                                battle_entropy=args.entropy_battle, outside_entropy=args.entropy_outside,
                             )
                             total_optimizer_updates += upd["optimizer_steps"]
                             record.update(rollout=rollout, update=upd)
+                        if bb_cfg is not None and bb_cfg.loop_steps > 1:
+                            upd["loop_controller_norms"] = _loop_controller_norms(model)
                 record["total_sampled_steps"] = total_steps
                 if exhausted or iteration % args.eval_every == 0 or iteration == args.iterations:
                     dev_summary, _ = evaluate_campaigns(model.policy, dev_seeds, device=args.device,
