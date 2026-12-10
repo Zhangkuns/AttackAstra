@@ -1,0 +1,13 @@
+{
+  "metric": "rollout_rows_per_round",
+  "rollout_rows_per_round": 103707.5,
+  "rows_min": 101392,
+  "rows_max": 106305,
+  "steps_per_round_median": 811.0,
+  "seconds_per_round_median": 317.3996075204923,
+  "batch_size": 512,
+  "workers": 16,
+  "dev2_64": 33,
+  "dev2_64_baseline": 36,
+  "note": "batch_size 64 -> 512 lifted rows per round 8.3x to 103708, above the 100k target. dev2 is unchanged/negative: this run measured throughput, not strength."
+}
