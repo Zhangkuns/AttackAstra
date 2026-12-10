@@ -129,6 +129,11 @@ def _library(camp=False, squire=False, legend=False):
         symbol.argtypes, symbol.restype = args, result
         setattr(lib, name, symbol)
     if full:
+        fork = getattr(lib, "astrals_legend_fork_battles", None)
+        if fork is not None:
+            fork.argtypes = [ptr, ptr, count, ptr, ptr]
+            fork.restype = C.c_int32
+            lib.fork_battles = fork
         previews = getattr(lib, "astrals_legend_batch_battle_previews", None)
         if previews is not None:
             previews.argtypes = [ptr, ptr, count]
@@ -332,6 +337,28 @@ class Batch:
             self._actions[:] = _integers(actions, (self._n,), np.dtype(np.int32))
             self._call(self._lib.step, self._step_args)
             return self._transition
+
+    def fork_battles_from(self, source, slots, world_seeds):
+        """Overwrite the first len(slots) slots with reseeded, independent battle copies.
+
+        Both batches must be full Legend batches. Duplicate source slots are valid.
+        Use observe() or step() to refresh the destination's borrowed views. The
+        realized position is copied exactly; only future randomness is reseeded.
+        """
+        fn = getattr(self._lib, "fork_battles", None)
+        if self is source or fn is None or not hasattr(source._lib, "fork_battles"):
+            raise ValueError("forking requires distinct full Legend batches and a rebuilt library")
+        shape = (len(slots),)
+        indices = np.ascontiguousarray(_integers(slots, shape, np.dtype(np.uint32)))
+        seeds = np.ascontiguousarray(_integers(world_seeds, shape, np.dtype(np.uint64)))
+        if len(indices) > self._n or np.any(indices >= source._n):
+            raise ValueError("invalid battle fork slot mapping")
+        first, second = sorted((self, source), key=id)
+        with first._lock, second._lock:
+            if not self._handle or not source._handle:
+                raise RuntimeError("batch is closed")
+            if fn(self._handle, source._handle, len(indices), indices.ctypes.data, seeds.ctypes.data):
+                raise ValueError("all source slots must be in battle")
 
     def battle_previews(self, active_mask=None):
         """Return read-only int16[N, 592, 10] 1-step deterministic battle action previews."""

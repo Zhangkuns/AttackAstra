@@ -1022,6 +1022,40 @@ impl LegendBatch {
         true
     }
 
+    /// Copy live battle roots into the first destination slots and replace all
+    /// future battle and party random streams before the copies can be stepped.
+    /// Source indices may repeat to create independent worlds (or CRN pairs).
+    ///
+    /// Unlike [`Self::fork_rows`], which forks the whole batch row-for-row, this
+    /// fills only the first `indices.len()` slots, which is what a search needs:
+    /// many lanes cloned from a handful of live positions.
+    ///
+    /// Returns `false` for a length mismatch, an out-of-range index, or a source
+    /// slot that is not mid-battle; the batch is unchanged then.
+    pub(crate) fn fork_battles_from(
+        &mut self,
+        source: &Self,
+        indices: &[usize],
+        world_seeds: &[u64],
+    ) -> bool {
+        if indices.len() != world_seeds.len()
+            || indices.len() > self.envs.len()
+            || indices.iter().any(|&i| {
+                source
+                    .envs
+                    .get(i)
+                    .is_none_or(|env| env.phase() != LegendPhase::Battle)
+            })
+        {
+            return false;
+        }
+        for ((dest, &index), &seed) in self.envs.iter_mut().zip(indices).zip(world_seeds) {
+            dest.clone_from(&source.envs[index]);
+            dest.resample_future_rng(seed);
+        }
+        true
+    }
+
     /// Chosen deep-search action per slot with a fixed seed; `-1` when the slot
     /// is not mid-battle. Used by the v8 FFI search entry point and by the
     /// snapshot parity suite, which needs one deterministic post-restore answer.

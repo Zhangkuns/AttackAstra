@@ -305,13 +305,17 @@ unsafe extern "C" fn astrals_legend_fork_battles(
         // the caller's contract for this symbol.
         let indices = unsafe { slice::from_raw_parts(indices, rows) };
         let seeds = unsafe { slice::from_raw_parts(seeds, rows) };
-        if destination.batch.environments().len() != rows {
+        if rows > destination.batch.environments().len() {
             return fail(ERR_BAD_ARGUMENT);
         }
-        if !destination
-            .batch
-            .fork_rows(source.batch.environments(), indices, seeds)
-        {
+        // Fill only the first `rows` destination slots: search clones many lanes
+        // from a few live positions, so requiring the whole batch would forbid it.
+        let indices = indices.iter().map(|&i| i as usize).collect::<Vec<_>>();
+        if !destination.batch.fork_battles_from(
+            &source.batch,
+            &indices,
+            seeds,
+        ) {
             return fail(ERR_BAD_ARGUMENT);
         }
         LAST_ERROR.store(0, Ordering::Relaxed);
