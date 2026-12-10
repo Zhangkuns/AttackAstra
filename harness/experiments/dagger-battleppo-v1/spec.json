@@ -7,11 +7,14 @@
     "battle_ppo_weight": 0.25,
     "dagger_beta": 0.5,
     "epochs": 2,
+    "iterations": 8,
     "kl_limit": 0.05,
+    "batch_size": 64,
     "sims": 16,
     "tau": 0.9,
     "lr": 2e-05,
-    "minibatch": 256
+    "minibatch": 256,
+    "rollout_temp": 0.7
   },
   "acceptance": {
     "metric": "dev2_64",
