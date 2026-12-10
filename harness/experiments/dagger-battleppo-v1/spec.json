@@ -1,0 +1,25 @@
+{
+  "id": "dagger-battleppo-v1",
+  "title": "Battle PPO on top of DAgger",
+  "commit": "e74dfdf353ea22a1514ebb3979f1ca3429206e61",
+  "single_variable": "battle_ppo_weight",
+  "config": {
+    "battle_ppo_weight": 0.25,
+    "dagger_beta": 0.5,
+    "epochs": 2,
+    "kl_limit": 0.05,
+    "sims": 16,
+    "tau": 0.9,
+    "lr": 2e-05,
+    "minibatch": 256
+  },
+  "acceptance": {
+    "metric": "dev2_64",
+    "baseline": 36,
+    "pass": ">=40",
+    "fail": "<=33"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/dagger-battleppo-v1",
+  "dirty": false,
+  "data_manifest_sha256": "858404b2152313251d4b1544d44b7d5feaa77321035b1b70cc93a67dcce5b8fa"
+}

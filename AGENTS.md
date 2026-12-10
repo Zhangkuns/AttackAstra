@@ -1,63 +1,72 @@
 # AttackAstra Agent Guidelines
 
-## Model Policy
+## Non-negotiable rules
 
-### Mod development
+1. **Every result names a buildable commit.** No commit, no conclusion. Every commit must
+   build on its own, verified with a real worktree build — a green tip proves nothing.
+2. **Commit as soon as a change is verified**, in the same turn that produced it. Commit
+   before launching a long run, so the result names the code that produced it.
+3. **One experiment changes one variable**, declared in `harness/experiments/<id>/spec.json`
+   before the run. If it changes more, it cannot be attributed.
+4. **Conclusions come from `eval.json` only.** Trainer-reported metrics are diagnostics, not
+   evidence. Writing a conclusion requires the eval split below.
+5. **Never rebuild a shared artifact directory** that other running work depends on. Record
+   the sha256 of every binary a result depends on.
+6. **Before ending a turn that changed work**, update `harness/progress.txt` and
+   `harness/tasks.json`.
+7. **Never `git add -A`.** Stage explicit paths and read `git status` before committing.
+8. Report negative results with their numbers. A cheerful summary of a failed run is worse
+   than no summary.
 
-Use DeepSeek V4.1 Flash (Max), model ID `agy-ext-dsv41flash-max`, for all Mod work, including research, planning, design, implementation, review, testing, and verification.
+## Model policy
 
-- Select this model for the main session and coordinator of any dedicated Mod conversation or `/swarm`.
-- Set `model: "agy-ext-dsv41flash-max"` explicitly for every Mod worker, including planning and verification workers in a mixed `/swarm`.
+- **Mod work** (research, planning, design, implementation, review, testing, verification):
+  DeepSeek V4.1 Flash (Max), `agy-ext-dsv41flash-max`. Select it for the main session and
+  coordinator of any dedicated Mod conversation or `/swarm`, and set it explicitly on every
+  Mod worker.
+- **Everything else** (simulator, training, evaluation): coordinator stays on Neon unless
+  asked or out of quota; task and verification workers use `agy-ext-gpt62sol-high`.
 
-### Other work
+## Commands
 
-When running `/swarm` for other work in this repository, including simulator, training, and evaluation experiments:
-- Keep the coordinator (main thread) on Neon unless the user requests a switch or the model runs out of quota.
-- Spawn task workers and evaluation and verification workers with `model: "agy-ext-gpt62sol-high"` (`GPT-6.2-Sol (High)`).
-
-## Experiment Provenance Policy
-
-Every code change and every experiment result must be attributable to a buildable commit. This is not optional bookkeeping: this repository has already lost provenance once and it cost real analysis time.
-
-### Required: commit before you report
-
-- **Commit as soon as a change is finished and verified, not at the end of a session.** A finished unit of work always ends with a commit, in the same turn that produced it.
-- **Every commit must build on its own.** Never leave a commit that only compiles after a later one. If a declaration, module registration, or generated file belongs with an implementation, it goes in the same commit. Verify with `git worktree add --detach /tmp/v <sha>` and a real build before moving on; a green tip does not prove the intermediate commits are green.
-- **Commit before launching a long run.** Start the run from a clean tree so the result names the exact code that produced it.
-- If the tree must be dirty (an experiment genuinely needs uncommitted edits), record `dirty: true` plus `git diff --stat` in the run's start record and mark the result provisional.
-
-### Required: bind results to code
-
-Every experiment's start record carries, at minimum:
-
-```json
-{"event": "start", "commit": "<git rev-parse HEAD>", "dirty": false,
- "config": {...}, "data_manifest_sha256": "...", "seed": 217}
+```bash
+./harness/init.sh                     # env check: GPUs, native lib, deps, smoke test
+./harness/check_experiment.py <spec>  # must pass before any training launch
+./harness/check_commits.sh <range>    # build every commit in the range in its own worktree
+.venv/bin/python -m unittest discover -s python -p 'test_*.py'   # python tests
+cargo test --release --offline        # rust tests (use an explicit CARGO_TARGET_DIR)
+bash mod/tools/verify.sh              # Mod pack + gdextension + benchmark
 ```
 
-A result without a commit hash is not citable and must not be compared against other numbers. When re-reading an old result, resolve its commit first and check whether the current tree still matches; if it does not, say so instead of comparing anyway.
+## Evaluation split
 
-### Required: keep generated binaries traceable
+Writing a conclusion, or comparing two runs, requires a read-only verdict:
 
-- Never rebuild over a shared artifact directory that other running work depends on. Use a per-track `CARGO_TARGET_DIR` (for example `target/snapshot-a`), and never write to another agent's target dir.
-- Build artifacts (`target/`, `mod/build/`, `mod/native/target/`) stay gitignored, so a rebuilt binary is unrecoverable. Record the sha256 of every binary a result depends on in that result's record.
+1. generator produces `harness/experiments/<id>/metrics.jsonl` and `eval.json`
+2. `harness/eval_verdict.py <id>` prints the evidence and the criteria
+3. an independent read-only subagent returns pass / fail / tie from that evidence only
 
-### Do not: mix variables silently
+`tie` is a valid and required verdict. Do not upgrade it to a win in prose.
 
-- **One experiment changes one variable.** If a run also changes the loss, the schedule, or the data, its result cannot be attributed and must be labelled as such.
-- Report the negative result with its numbers. A blank or cheerful summary of a failed run is worse than no summary.
+## Where things live
 
-## Known Provenance Incidents
+| Path | Contents |
+|---|---|
+| `docs/ARCHITECTURE.md` | domain split, dependency direction, trust boundaries |
+| `docs/plans/active/` | in-flight plans with their acceptance criteria |
+| `docs/plans/completed/` | archived plans, kept with outcomes |
+| `docs/incidents/` | one page per failure, each with its lesson |
+| `docs/offline-training/` | training design, data contract, experiment log |
+| `docs/mod-tutor/` | Mod contract and snapshot format |
+| `docs/validation.md` | simulator coverage and parity evidence |
+| `harness/tasks.json` | structured task list; single source of truth for scope |
+| `harness/progress.txt` | append-only handoff log for the next session |
+| `harness/experiments/` | per-experiment spec, start record, metrics, eval |
+| `.local/` | gitignored weights, data, archives — never force-add |
 
-Keep these written down so the same mistakes are not repeated.
+## Incident index
 
-1. **Shared `.so` overwritten (2026-12-09).** A `cargo build` launched from a subdirectory adopted the repository root manifest and rebuilt `target/release/libastrals_sim.so`, replacing the only copy of the collector-era binary. `target/` is gitignored, so it was unrecoverable. It happened to reproduce the accepted artifact hash-for-hash, which is luck, not safety. Fix in place: per-crate `[workspace]`, explicit `CARGO_TARGET_DIR`, and a guard that refuses to build when the resolved target dir is the repository root.
-2. **Intermediate commits did not build (2026-12-10).** The snapshot bridge was committed with its four `mod snap;` declarations left out, and a later commit added them. Result: three commits in the middle of the chain could not compile, so no result could be attributed to them. Fixed by rebasing the declaration into the commit that introduced the modules, then verifying every commit with its own worktree build.
-3. **Numbers with no architecture attached (2026-12-09).** The recorded OPD curve (`135 -> 121 -> 120`) came from a 6-layer flat network, but that fact lived only in the trainer source, not in the metrics file. Reading the result without reading the code led to a wrong conclusion about "online OPD does not work". Always record the model spec in the run record.
-4. **Unrelated large files in the work tree (2026-12-10).** Three ~300 KB CLI request dumps sat untracked in the repository root and would have been committed by a careless `git add -A`. Moved to `.local/scratch-archive/` and added to `.gitignore`.
-
-## Repository Hygiene
-
-- `.local/`, `target/`, `mod/build/`, `mod/native/target/`, `profile_output/`, `*.log` and `Antigravity-Lab-CLI-*.json` are ignored. Do not force-add them.
-- Checkpoints and metrics belong under `.local/offline-training/<campaign>/<run>/` with a `manifest.json` recording the producing commit, teacher hash and data manifest digest.
-- Never `git add -A` in this repository; stage explicit paths and read `git status` before committing.
+- `docs/incidents/2026-12-09-shared-so-overwritten.md` — cargo adopted the root manifest
+- `docs/incidents/2026-12-09-unlabelled-architecture.md` — a number without its model
+- `docs/incidents/2026-12-10-broken-commit-chain.md` — a declaration in the wrong commit
+- `docs/incidents/2026-12-10-inert-variable.md` — a KL guard ate the variable under test

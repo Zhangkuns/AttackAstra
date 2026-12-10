@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "updated": "2026-12-10",
+  "notes": "Single source of truth for scope. A task enters running only when acceptance is written. acceptance may not be edited after the task leaves planned.",
+  "tasks": [
+    {
+      "id": "harness-l1",
+      "title": "Consolidate agent rules into a <=80 line AGENTS.md and move incidents to docs/incidents",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [],
+      "acceptance": {"metric": "agents_md_lines", "pass": "<=80", "fail": ">80"},
+      "artifacts": ["AGENTS.md", "docs/incidents/"]
+    },
+    {
+      "id": "harness-l2",
+      "title": "Mechanical pre-launch check that refuses experiments whose declared variable cannot move",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": ["harness-l1"],
+      "acceptance": {
+        "metric": "checker_rejects_inert_variable",
+        "pass": "rejects the epochs=32 + default kl_limit spec and prints a fix",
+        "fail": "accepts it, or fails without a remediation line"
+      },
+      "artifacts": ["harness/check_experiment.py"]
+    },
+    {
+      "id": "harness-l3",
+      "title": "Read-only verdict flow: eval.json plus frozen criteria, independent of the generator",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": ["harness-l2"],
+      "acceptance": {
+        "metric": "replayed_verdict",
+        "pass": "replaying dagger-battleppo-v1 returns tie, not pass",
+        "fail": "returns pass for a run that only reached its baseline"
+      },
+      "artifacts": ["harness/eval_verdict.py"]
+    },
+    {
+      "id": "harness-l4",
+      "title": "Environment self-check: GPUs with occupants, native library, deps, smoke test",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": ["harness-l1"],
+      "acceptance": {
+        "metric": "init_sh_runs",
+        "pass": "prints GPU table with occupying processes and completes a smoke test",
+        "fail": "silently succeeds while a required symbol or dependency is missing"
+      },
+      "artifacts": ["harness/init.sh"]
+    },
+    {
+      "id": "dagger-battleppo",
+      "title": "Battle PPO on top of DAgger: does an outcome signal fix the 30/64 regression",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [],
+      "acceptance": {
+        "metric": "dev2_64",
+        "baseline": 36,
+        "pass": ">=40",
+        "fail": "<=33"
+      },
+      "artifacts": ["harness/experiments/dagger-battleppo-v1"],
+      "outcome": "tie: reached 36 at round 6, ended at 33. The outcome signal demonstrably trains (battle_ppo term grew to +3488) but 830 optimizer steps cannot show a gain."
+    },
+    {
+      "id": "dagger-scale",
+      "title": "Scale DAgger to a step count where the hypothesis is testable",
+      "status": "abandoned",
+      "owner": "generator",
+      "depends_on": ["harness-l2", "harness-l3"],
+      "acceptance": {
+        "metric": "dev2_256",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [],
+      "outcome": "abandoned before launch: the KL guard makes step count inert without also changing kl_limit, so the experiment cannot isolate its variable."
+    },
+    {
+      "id": "mod-tutor",
+      "title": "Native CPU decision tutor: Intuition and Coach modes",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [],
+      "acceptance": {
+        "metric": "intuition_p95_ms",
+        "pass": "<=30",
+        "fail": ">30"
+      },
+      "artifacts": ["mod/", "docs/mod-tutor/"],
+      "outcome": "pass: 8.1 ms end to end, MC_CHECKED by mod/tools/verify.sh. Coach path needs the snapshot bridge, which is shipped."
+    }
+  ]
+}
