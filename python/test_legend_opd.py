@@ -14,8 +14,8 @@ import numpy as np
 import torch
 
 from legend_tree_search import Inference, Root
-from train_legend_opd import (collect, masked_log_policy, parse_args, reverse_kl, root_deltas,
-                              seed_splits, teacher_log_policy)
+from train_legend_opd import (collect, collector_rng, masked_log_policy, parse_args, reverse_kl,
+                              root_deltas, seed_splits, teacher_log_policy)
 from train_legend_ppo import DynamicSeedGenerator, PPOPolicy, REGISTRY, last_checkpoint_path
 from train_offline import (ABI, CHECKPOINT_FORMAT, CONTRACT, PolicyAdapter, checkpoint_model,
                            feature_schema, load_checkpoint, metrics_path, save_checkpoint)
@@ -168,6 +168,60 @@ class LegendOPDTests(unittest.TestCase):
         self.assertGreater(first_stats["dagger_overrides"], 0)
         self.assertLess(first_stats["dagger_overrides"], first_stats["dagger_eligible"])
         self.assertFalse(np.array_equal(first.dagger, second.dagger))
+
+    def test_rollout_shard_round_trip(self):
+        """Saving and reloading a rollout must preserve every field training reads.
+
+        Collection and training are separate processes now, so the shard format is a
+        contract between them: a field that does not survive the round trip would train
+        silently on defaults.
+        """
+        model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True)
+        args = parse_args(["--init", "init.pt", "--out", "out.pt", "--batch-size", "4",
+                           "--workers", "1", "--sims", "4", "--max-decisions", "32",
+                           "--max-battle-actions", "16", "--tau", "1", "--dagger-beta", "0.5"])
+        rollout, _ = collect(model, [11, 12, 13, 14], args, np.random.default_rng(7))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "shard.npz"
+            rollout.save(path)
+            self.assertTrue(path.is_file())
+            loaded = type(rollout).load(path)
+        for name in ("obs", "legal", "behavior_logp", "root_actions", "root_adjustments",
+                     "actions", "sampled_logp", "searched", "battle", "override",
+                     "on_policy", "dagger", "returns", "advantages"):
+            with self.subTest(field=name):
+                np.testing.assert_array_equal(getattr(rollout, name), getattr(loaded, name))
+        self.assertEqual(rollout.preview_shape, loaded.preview_shape)
+        if rollout.previews is not None:
+            self.assertEqual(len(rollout.previews), len(loaded.previews))
+            for (ids, vals), (ids2, vals2) in zip(rollout.previews, loaded.previews):
+                np.testing.assert_array_equal(ids, ids2)
+                np.testing.assert_array_equal(vals, vals2)
+        # Dense previews must match, since that tensor is what the trainer feeds forward.
+        indices = list(range(len(rollout.actions)))
+        dense_a = rollout.dense_previews(indices)
+        dense_b = loaded.dense_previews(indices)
+        if dense_a is None:
+            self.assertIsNone(dense_b)
+        else:
+            np.testing.assert_array_equal(dense_a, dense_b)
+
+    def test_parallel_collectors_get_disjoint_seed_ranges(self):
+        """Two collectors sharing a directory must not generate the same campaign seeds.
+
+        `--reseed-base` is the whole mechanism; if it were ignored the shards would
+        duplicate campaigns and the extra data would be illusory.
+        """
+        base_a, _ = collector_rng(parse_args(["--init", "i.pt", "--out", "o.pt",
+                                              "--reseed-base", "1000", "--seed", "1"]))
+        base_b, _ = collector_rng(parse_args(["--init", "i.pt", "--out", "o.pt",
+                                              "--reseed-base", "2000", "--seed", "2"]))
+        self.assertNotEqual(base_a, base_b)
+        gen_a = DynamicSeedGenerator(base_a, excluded=set())
+        gen_b = DynamicSeedGenerator(base_b, excluded=set())
+        seeds_a = set(gen_a.next_batch(8))
+        seeds_b = set(gen_b.next_batch(8))
+        self.assertFalse(seeds_a & seeds_b, "collectors would collect the same seeds")
 
     def test_dagger_beta_validation(self):
         for bad in ("-0.1", "1.5"):
