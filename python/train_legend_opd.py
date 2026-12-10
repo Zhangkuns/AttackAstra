@@ -109,6 +109,11 @@ class Rollout:
     searched: np.ndarray
     battle: np.ndarray
     override: np.ndarray
+    # True where the executed action really was drawn from the behavior policy, i.e.
+    # a multi-legal sampled decision that DAgger did not hand to the teacher. PPO's
+    # importance ratio is only valid on these rows: a teacher-executed action was
+    # never sampled from the student, and a deterministic row has no ratio at all.
+    on_policy: np.ndarray
     dagger: np.ndarray  # True where the teacher's action was executed instead of the student's.
     returns: np.ndarray
     advantages: np.ndarray
@@ -126,6 +131,7 @@ class Rollout:
             actions=np.empty(count, dtype=np.int16), sampled_logp=np.empty(count, dtype=np.float32),
             searched=np.empty(count, dtype=bool), battle=np.empty(count, dtype=bool),
             override=np.empty(count, dtype=bool),
+            on_policy=np.zeros(count, dtype=bool),
             dagger=np.zeros(count, dtype=bool), returns=np.empty(count, dtype=np.float32),
             advantages=np.empty(count, dtype=np.float32),
         )
@@ -216,6 +222,11 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
             rollout.searched[pages], rollout.battle[pages] = uncertain, is_battle
             rollout.root_actions[pages], rollout.root_adjustments[pages] = -1, 0
             rollout.override[pages] = False
+            # Rows whose executed action came from the behavior policy: the student drew
+            # it by sampling, and DAgger did not hand it to the teacher. Determinstic
+            # single-legal rows have no ratio and are excluded. Teacher-executed rows
+            # are cleared below.
+            rollout.on_policy[pages] = legal_batch.sum(axis=1) > 1
             rollout.advantages[pages] = values[np.arange(len(slots)), (~is_battle).astype(np.intp)]
             if previews is not None:
                 rollout.preview_shape = previews.shape[1:]
@@ -251,6 +262,9 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
                     stats["dagger_overrides"] += len(executed)
                     for r in rows:
                         rollout.dagger[pages.start + r] = True
+                        # The teacher chose this action, not the student: an importance
+                        # ratio against the student's own probability is meaningless.
+                        rollout.on_policy[pages.start + r] = False
                 stats["dagger_eligible"] += len(searched_rows)
 
             decisions[slots] += 1
@@ -343,6 +357,25 @@ def update(model, optimizer, rollout, args, rng):
                                             transfer(rollout.returns[idx]), reduction="sum"),
                     "policy_kl": anchor.detach().sum(),
                 }
+                # Battle PPO (plan 1): drive battle decisions by the realised outcome,
+                # not only by imitating the search. Restricted to rows whose executed
+                # action the student really sampled; teacher-executed rows have no valid
+                # importance ratio. The advantage subtracts the critic's own prediction,
+                # so it is a baseline rather than the raw return.
+                if args.battle_ppo_weight:
+                    onp = transfer(rollout.on_policy[idx] & rollout.battle[idx])
+                    denominators["battle_ppo"] = max(1, int(onp.sum()))
+                    if onp.any():
+                        adv_b = (transfer(rollout.returns[idx])
+                                 - transfer(rollout.advantages[idx])).detach()
+                        adv_b = torch.where(onp, adv_b, torch.zeros_like(adv_b))
+                        chosen_b = transfer(rollout.actions[idx].astype(np.int64))
+                        log_b = log_p.gather(1, chosen_b[:, None]).squeeze(1)
+                        ratio_b = (log_b - transfer(rollout.sampled_logp[idx])).exp()
+                        terms["battle_ppo"] = -torch.minimum(
+                            ratio_b * adv_b,
+                            ratio_b.clamp(1 - CLIP, 1 + CLIP) * adv_b).sum()
+
                 camp = camp_train[idx]
                 if camp.any():
                     camp_mask = transfer(camp)
@@ -358,6 +391,8 @@ def update(model, optimizer, rollout, args, rng):
                     loss = loss + args.value_weight * terms["value_mse"] / denominators["value_mse"]
                 if "camp_ppo" in terms:
                     loss = loss + args.camp_ppo_weight * terms["camp_ppo"] / denominators["camp_ppo"]
+                if "battle_ppo" in terms:
+                    loss = loss + args.battle_ppo_weight * terms["battle_ppo"] / denominators["battle_ppo"]
                 values = torch.stack([term.detach() for term in terms.values()]).cpu().tolist()
                 if not np.isfinite(values).all():
                     raise RuntimeError("nonfinite OPD loss or KL")
@@ -419,6 +454,8 @@ def parse_args(argv=None):
     parser.add_argument("--anchor-weight", type=float, default=1.0)
     parser.add_argument("--camp-ppo-weight", type=float, default=0.25)
     parser.add_argument("--value-weight", type=float, default=0.5)
+    parser.add_argument("--battle-ppo-weight", type=float, default=0.0,
+                        help="weight of the battle PPO surrogate; 0 reproduces pure imitation of the search")
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--minibatch", type=int, default=512)

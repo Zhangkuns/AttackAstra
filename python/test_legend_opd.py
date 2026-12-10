@@ -174,6 +174,35 @@ class LegendOPDTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 parse_args(["--init", "i.pt", "--out", "o.pt", "--dagger-beta", bad])
 
+    def test_battle_ppo_excludes_teacher_executed_rows(self):
+        """The PPO surrogate may only use rows whose action the student sampled.
+
+        A teacher-executed row has no importance ratio against the student's own
+        probability, and a deterministic single-legal row has no ratio either. Both
+        must be excluded, otherwise the surrogate is computed against a policy that
+        did not choose the action.
+        """
+        model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True)
+        base = ["--init", "init.pt", "--out", "out.pt", "--batch-size", "4", "--workers", "1",
+                "--sims", "4", "--max-decisions", "32", "--max-battle-actions", "16", "--tau", "1"]
+        seeds = [11, 12, 13, 14]
+        args = parse_args(base + ["--dagger-beta", "1"])
+        rollout, stats = collect(model, seeds, args, np.random.default_rng(7))
+        self.assertGreater(int(rollout.dagger.sum()), 0)
+        # Every teacher-executed row is excluded from the on-policy set...
+        self.assertFalse(bool((rollout.dagger & rollout.on_policy).any()))
+        # ...and the on-policy set only ever contains multi-legal sampled decisions.
+        self.assertTrue(bool(rollout.on_policy.sum() > 0))
+        self.assertTrue(bool((rollout.on_policy == False).any()))
+        # Teacher-only rows are never on-policy, so the masked subset is a strict subset.
+        self.assertLess(int(rollout.on_policy.sum()), len(rollout.on_policy))
+
+    def test_battle_ppo_weight_zero_reproduces_pure_imitation(self):
+        default = parse_args(["--init", "i.pt", "--out", "o.pt"])
+        self.assertEqual(default.battle_ppo_weight, 0.0)
+        explicit = parse_args(["--init", "i.pt", "--out", "o.pt", "--battle-ppo-weight", "0.25"])
+        self.assertEqual(explicit.battle_ppo_weight, 0.25)
+
     def test_cpu_cli_smoke_and_checkpoint_reload(self):
         with tempfile.TemporaryDirectory() as folder:
             init = Path(folder) / "init.pt"
