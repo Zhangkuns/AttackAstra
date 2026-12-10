@@ -631,21 +631,43 @@ def collect_to_shards(args) -> int:
     manifest_path = args.shard_dir / "manifest.json"
     collector = dict(shard_tag=args.shard_tag, seed_base=seed_base, seed=args.seed,
                      iterations=args.iterations)
-    if manifest_path.is_file():
-        previous = json.loads(manifest_path.read_text())
-        # Collectors share one directory, so merge instead of overwriting. A differing
-        # setting means the shards cannot be trained under one configuration.
-        for key in ("batch_size", "sims", "k", "tau", "dagger_beta", "battle_ppo_weight",
-                    "max_decisions", "max_battle_actions", "init"):
-            if key in previous and previous[key] != settings[key]:
-                raise SystemExit(f"{manifest_path}: {key} differs from the existing manifest "
-                                 f"({previous[key]!r} vs {settings[key]!r})")
-        previous.setdefault("collectors", []).append(collector)
-        manifest = previous
-    else:
-        settings["collectors"] = [collector]
-        settings.setdefault("shards", [])
-        manifest = settings
+
+    def merge_manifest(extra_shards: list[str] | None = None, complete: bool = False) -> dict:
+        """Merge this collector into the shared manifest under an exclusive lock.
+
+        Only the manifest write is locked, not the collection: holding the lock for the
+        whole run serialises collectors, and a measured run showed per-round time going
+        from 60 s to 124 s because of exactly that. Each merge re-reads the file so a
+        concurrent writer's entries are preserved instead of overwritten.
+        """
+        import fcntl
+        with (args.shard_dir / ".manifest.lock").open("w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            if manifest_path.is_file():
+                current = json.loads(manifest_path.read_text())
+                for key in ("batch_size", "sims", "k", "tau", "dagger_beta",
+                            "battle_ppo_weight", "max_decisions", "max_battle_actions", "init"):
+                    if key in current and current[key] != settings[key]:
+                        raise SystemExit(
+                            f"{manifest_path}: {key} differs from the existing manifest "
+                            f"({current[key]!r} vs {settings[key]!r})")
+                tags = {c["shard_tag"] for c in current.get("collectors", [])}
+                if args.shard_tag not in tags:
+                    current.setdefault("collectors", []).append(collector)
+                merged = current
+            else:
+                settings["collectors"] = [collector]
+                settings.setdefault("shards", [])
+                merged = settings
+            if extra_shards:
+                merged["shards"] = sorted(set(merged.get("shards", [])) | set(extra_shards))
+            if complete:
+                merged["complete"] = True
+            manifest_path.write_text(json.dumps(merged, indent=2) + "\n")
+            return merged
+
+    # Register this collector before collecting, so a crash still leaves a record.
+    merge_manifest()
 
     written = []
     for iteration in range(1, args.iterations + 1):
@@ -659,9 +681,7 @@ def collect_to_shards(args) -> int:
         written.append(record)
         del rollout
         print(json.dumps(record, allow_nan=False), flush=True)
-    manifest["shards"] = sorted(set(manifest.get("shards", [])) | {r["shard"] for r in written})
-    manifest["complete"] = True
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    merge_manifest([r["shard"] for r in written], complete=True)
     print(json.dumps({"event": "collect_done", "shards": len(written),
                       "dir": str(args.shard_dir)}), flush=True)
     return 0

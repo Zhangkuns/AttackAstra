@@ -141,3 +141,19 @@ also: macOS arm64 dylib built on macmini (Mach-O arm64, 1.1 MB, gdext_rust_init 
 left: the parallel collectors are running now; throughput verdict is not in yet. macOS
       load-in-engine is unverified: the only "game" there is a Steam shortcut.
 next: read the shards/hour figure, then run training over the collected shards.
+
+## 2026-12-10T18:57Z  commit=(pending)
+did: OPD decoupled and used. Four collectors (two per card) produced 24 shards / 1,238,350 rows
+     in 745 s wall. Measured throughput 116 shards/hour and 1,662 rows/sec.
+     Verdict on the declared criteria (pass >=150 shards/hour): tie -- 116 is above the
+     60 shard/hour one-collector reference but below the pass bar.
+     Reason the gain is 1.54x and not 4x: two collectors on one card contend, so per-round
+     wall time doubled from 60 s to 124 s.
+found: the shared manifest lost entries because four collectors read-modify-wrote it
+     concurrently; the last writer left one collector named while all 24 shard files were on
+     disk. Repaired the file from the shards and the per-worker logs, and fixed the cause: the
+     manifest update now takes an exclusive lock around a re-read, and the collector only
+     registers before collecting and merges shards at the end, so the lock is never held for
+     the duration of collection (holding it there would serialise the collectors, which is the
+     same contention the timing above shows).
+next: training over those 24 shards is running; dev2 verdict pending.

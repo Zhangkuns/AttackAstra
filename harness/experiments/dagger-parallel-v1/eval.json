@@ -1,0 +1,11 @@
+{
+  "metric": "shards_per_hour",
+  "shards": 24,
+  "rows": 1238350,
+  "shards_per_hour": 116.0,
+  "rows_per_second": 1662,
+  "per_round_seconds_mean": 124,
+  "collectors": 4,
+  "iterations_each": 6,
+  "note": "Four collectors, two per card. Per-round wall time doubled from the single-collector 60 s to 124 s because they contend for the same card, so the aggregate gain is 1.54x rather than 4x."
+}
