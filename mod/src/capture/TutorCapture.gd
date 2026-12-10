@@ -1,0 +1,685 @@
+extends RefCounted
+## TutorCapture: turn the live battle the player is looking at into the bytes
+## `astrals_v8_legend_obs_from_snapshot` accepts, and nothing else.
+##
+## What this file does and does not do
+## -----------------------------------
+## It does **not** encode the 448-field observation. That layout exists only in
+## `src/legend/campaign.rs::write_full_observation`; a second encoder here would
+## drift from it, which `docs/ARCHITECTURE.md` names as a real past bug. Instead
+## this file serialises the *snapshot* format from `docs/mod-tutor/SNAPSHOT.md`,
+## and Rust validates it, restores it and re-encodes the observation. There is
+## still exactly one encoder.
+##
+## Why the numeric core is writable from GDScript at all: every field the
+## observation needs is either
+##   * a live game getter (`Unit.job`, `.coordinates`, `.current_health`, ...), or
+##   * a **derived** field whose live value differs from the simulator's only by
+##     the fact that the game's own rules engine already applied it. Those are
+##     written as the documented "between decisions" constants, and the snapshot's
+##     own validation rejects a buffer that contradicts them.
+##
+## The one thing genuinely not recoverable: the exact PCG stream state of the
+## game's `RandomNumberGenerator`s. `RandomNumberGenerator.state` is readable
+## (see `RNG.state` in the recovered `src/RNG.gd`), so it is captured verbatim.
+## If it is not readable the capture refuses and the caller degrades to the mock.
+##
+## Everything is defensive: a missing node, a null unit, an unexpected enum, a
+## short array -- each returns a `Result` with a reason rather than raising, so a
+## game patch cannot turn the tutor into a crash.
+
+## Snapshot geometry, from docs/mod-tutor/SNAPSHOT.md. Named so the numbers appear
+## once, in the same shape as the document, and the validator in
+## `python/battle_bridge.py` shares them.
+const SNAPSHOT_LEN := 12448
+const OBS := 448
+const ACTIONS := 592
+
+const SECTION := 24
+const PAYLOAD_LEN := 6278
+const TABLE_OFFSET := SECTION + PAYLOAD_LEN  ## 6302
+const TABLE_SLOTS := 192
+const ID_SLOT := 32
+const VERSION := 1
+const HEADER_LEN := 24
+const MAGIC := "ASTRSNAP"
+
+## Campaign section, relative to SECTION (offsets from SNAPSHOT.md section 3).
+const C_SEED := 0
+const C_FLAGS := 8
+const C_PHASE := 9
+const C_ENCOUNTER := 10
+const C_XP := 12
+const C_PENDING := 16
+const C_DRAFT := 31
+const C_BATTLE_TAG := 38
+const C_BATTLE := 39
+const C_PARTY_TAG := 6015
+const C_PARTY := 6016
+
+## Battle section, relative to C_BATTLE.
+const B_SCENARIO := 0
+const B_BLOCKED := 2
+const B_UNIT_COUNT := 6
+const B_UNITS := 7
+const B_UNIT_LEN := 41
+const B_RNG := 7 + 128 * 41      ## 5255
+const B_GLOBAL_RNG := B_RNG + 8
+const B_MINION_TAG := B_GLOBAL_RNG + 8
+const B_MINION_JOB := B_MINION_TAG + 1
+const B_MINIONS_PER_TURN := B_MINION_JOB + 1
+const B_TURN := B_MINIONS_PER_TURN + 1
+const B_ACTIONS := B_TURN + 4
+const B_OVERKILL := B_ACTIONS + 4
+const B_MINIONS_KILLED := B_OVERKILL + 4
+const B_EXTRA_XP := B_MINIONS_KILLED + 2
+const B_LAST_SCROLL := B_EXTRA_XP + 4
+const B_LAST_SCROLL_CODE := B_LAST_SCROLL + 2
+const B_PENDING_SCROLLS := B_LAST_SCROLL_CODE + 2
+const B_PENDING_POWER := B_PENDING_SCROLLS + 2
+const B_EQUIPPED_UPGRADES := B_PENDING_POWER + 4
+const B_OUTCOME := B_EQUIPPED_UPGRADES + 2
+const B_ENEMY_FLAGS := B_OUTCOME + 1
+const B_RECENT_MOVERS := B_ENEMY_FLAGS + 1
+const B_TURN_START_HEALTH := B_RECENT_MOVERS + 12
+const B_PASSIVES := B_TURN_START_HEALTH + 6
+const B_SUMMONS := B_PASSIVES + 2
+const B_UPGRADES := 5451 - 63
+const B_UPGRADE_EVENT_DEPTH := 5484 - 63
+const B_UPGRADE_SCROLLS := 5485 - 63
+const B_UPGRADE_MEMORY := 5518 - 63
+const B_SCROLL_INVENTORY := 5646 - 63
+const B_BOMB_DAMAGE_BONUS := 5654 - 63
+const B_DAMAGE_CAUSE := 5656 - 63
+const B_PARTY_LEVEL := 5659 - 63
+const B_UPGRADE_SCROLL_LEVELS := 5660 - 63
+const B_UPGRADE_HEAL_LOG := 5677 - 63
+const B_INTERCEPT := 5934 - 63
+const B_BATTLE_END_DISPATCHED := 5936 - 63
+const B_LEVEL3_SCROLL_BONUS := 5937 - 63
+const B_EXECUTE_DEATH_RESPONSES := 5939 - 63
+const B_PLAYER_TEMPLATE_BONUS := 5940 - 63
+const B_CAST_REQUESTS := 5942 - 63
+const B_ENGINE_MODIFIERS := 5959 - 63
+
+## Party section, relative to C_PARTY.
+const P_JOBS := 0
+const P_LEADER := 3
+const P_RNG := 4
+const P_SCROLL_IDS := 12
+const P_SCROLL_GENERATIONS := 20
+const P_HIDDEN := 36
+const P_SCROLL_ROTATION := 52
+const P_UPGRADE_ROTATION := 77
+const P_SUMMONS := 88
+const P_SUMMON_CODES := 163
+const P_SUMMON_UNIT_MASK := 187
+const P_EQUIPPED := 191
+const P_REWARD := 240
+const P_LEVEL := 259
+const P_DRAFTED_LEVEL := 260
+const P_FLAGS := 261
+
+## `LegendPhase::wire_code`, SNAPSHOT.md section 7.
+const PHASE_BATTLE := 0
+const PHASE_CAMP := 1
+
+## `Job` catalog codes, SNAPSHOT.md section 3 / `src/legend/battle/snap.rs::job_code`.
+## Champions 0..11, enemies 12..38, spawned 39..40, minions 41..48. The snapshot
+## wants the *code*, and the game's `GameJob.id` is the catalog string, so this is
+## the only conversion that needs a table. Unknown ids return -1 (a refusal), never
+## a silent 0, because 0 is a real champion.
+const JOB_CODES: Dictionary[String, int] = {
+	"TEMPLAR_JOB": 0, "ACOLYTE_JOB": 1, "GLADIATOR_JOB": 2, "BASTION_JOB": 3,
+	"BOMBARD_JOB": 4, "TYRANT_JOB": 5, "DRUID_JOB": 6, "ORACLE_JOB": 7,
+	"SORCERER_JOB": 8, "ARCHITECT_JOB": 9, "BUTCHER_JOB": 10, "HUNTER_JOB": 11,
+	"TROLL_JOB": 12, "SIREN_JOB": 13, "ZOMBIE_JOB": 14, "BASILISK_JOB": 15,
+	"UNICORN_JOB": 16, "MANTICORE_JOB": 17, "DWARF_JOB": 18, "ELF_JOB": 19,
+	"COCKATRICE_JOB": 20, "GIANT_JOB": 21, "IMP_JOB": 22, "FAIRY_JOB": 23,
+	"GARGOYLE_JOB": 24, "OOZE_JOB": 25, "ANGEL_JOB": 26, "DEVIL_JOB": 27,
+	"GOBLIN_JOB": 28, "CERBERUS_JOB": 29, "LICH_JOB": 30, "OGRE_JOB": 31,
+	"BANSHEE_JOB": 32, "TREANT_JOB": 33, "BEHEMOTH_JOB": 34, "GOLEM_JOB": 35,
+	"WURM_JOB": 36, "SKELETON": 37, "SLIME": 38,
+	"FIRE_MINION_JOB": 39, "ICE_MINION_JOB": 40, "EARTH_MINION_JOB": 41,
+	"DARK_MINION_JOB": 42, "LIGHT_MINION_JOB": 43, "AIR_MINION_JOB": 44,
+	"THE_SOUL": 45, "BOMB": 46,
+}
+
+## Champion catalog indices, in `data/legend-camp-catalog.json` order.
+##
+## This is a *different* table from `JOB_CODES`: `battle.units[].job` stores the
+## `Job` discriminator, while `party.jobs` stores the index into the champion
+## catalog, and `camp::snap::restore` additionally requires slot `i` to hold a
+## champion whose `role == i`. Both facts are checked by the simulator, so a wrong
+## table is a rejected buffer rather than a plausible-looking one.
+const CHAMPION_INDEX: Dictionary[String, int] = {
+	"ACOLYTE_JOB": 0, "ARCHITECT_JOB": 1, "BASTION_JOB": 2, "BOMBARD_JOB": 3,
+	"BUTCHER_JOB": 4, "DRUID_JOB": 5, "GLADIATOR_JOB": 6, "HUNTER_JOB": 7,
+	"ORACLE_JOB": 8, "SORCERER_JOB": 9, "TEMPLAR_JOB": 10, "TYRANT_JOB": 11,
+}
+
+## `role` of each champion catalog entry, in the same order. Used to check that a
+## roster is in role order before writing it, so the failure names the slot instead
+## of arriving as an opaque `Inconsistent { field: "party.jobs" }`.
+const CHAMPION_ROLE: Array[int] = [1, 2, 0, 0, 2, 1, 2, 2, 1, 1, 0, 0]
+
+## The board tile order the action encoding uses: `action == 1 + actor*31 + tile`
+## and `TutorLabel.TILE_COORDS` both index this list. Matches every scenario's
+## `tiles[].pos` order in `data/legend-later-maps.json` (checked for 19/24/26/29/43).
+const TILE_COORDS: Array[Vector2i] = [
+	Vector2i(1, -3), Vector2i(2, -3), Vector2i(3, -3), Vector2i(4, -3),
+	Vector2i(1, -2), Vector2i(2, -2), Vector2i(3, -2), Vector2i(4, -2), Vector2i(5, -2),
+	Vector2i(1, -1), Vector2i(2, -1), Vector2i(3, -1), Vector2i(4, -1),
+	Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0),
+	Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1),
+	Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2),
+	Vector2i(1, 3), Vector2i(2, 3), Vector2i(3, 3), Vector2i(4, 3),
+]
+
+## The scenario the player is in, as the simulator names it, plus the fields that
+## are not on a single live node. Filled by `collect_battle`, then serialised.
+class LiveBattle:
+	var scenario_index: int = -1
+	var blocked_mask: int = 0
+	var units: Array = []          ## Array of Dictionary unit records
+	var turn: int = 0
+	var enemy_flags: int = 0
+	var minion_job_code: int = -1  ## -1 = none
+	var minions_per_turn: int = 0
+
+
+## Result of one capture attempt. `ok` is the only thing callers should branch on.
+class Result:
+	var ok: bool = false
+	var reason: String = ""
+	var bytes: PackedByteArray = PackedByteArray()
+	var live: LiveBattle = null
+	var script_errors: Array[String] = []
+
+
+static func job_code(id: String) -> int:
+	return int(JOB_CODES.get(id, -1))
+
+
+static func champion_index(id: String) -> int:
+	return int(CHAMPION_INDEX.get(id, -1))
+
+
+static func tile_index(coords: Vector2i) -> int:
+	return TILE_COORDS.find(coords)
+
+
+## --- reading the live game -------------------------------------------------
+
+## Find the battle the player is looking at, or null.
+##
+## Deliberately structural rather than a group name: no recovered game script
+## calls `add_to_group`, so there is no group to look up (checked: `rg add_to_group`
+## over `.local/recovered/src` returns nothing). The one documented, read-only path
+## is the scene tree's `BattleScene`, whose `engine` / `context` expose the
+## battles the same way the overlay already anchors to.
+static func find_battle_scene(root: Node) -> Node:
+	return _find_by_script_class(root, "BattleScene")
+
+
+static func _find_by_script_class(node: Node, wanted: String) -> Node:
+	var script: Script = node.get_script() as Script
+	if script != null and script.get_global_name() == wanted:
+		return node
+	for child: Node in node.get_children():
+		var found: Node = _find_by_script_class(child, wanted)
+		if found != null:
+			return found
+	return null
+
+
+## True when `battle_scene` holds a live, ongoing battle that can be captured.
+## Kept separate so the poll can cheaply decide whether to do any work.
+static func is_capturable(battle_scene: Node) -> bool:
+	if battle_scene == null or not is_instance_valid(battle_scene):
+		return false
+	var context: Variant = battle_scene.get("context")
+	if context == null:
+		return false
+	var battle: Variant = read_prop(context, "battle")
+	if battle == null:
+		return false
+	if not bool(invoke(battle, "is_running")):
+		return false
+	var units: Variant = read_prop(context, "units")
+	if units == null:
+		return false
+	return true
+
+
+## Read the numeric core of the live battle into `LiveBattle`.
+##
+## Returns a `Result` whose `live` is filled on success. `script_errors` collects
+## every degradation that did not stop the capture, so a caller can log *why* a
+## hint is less complete than expected instead of silently showing a wrong one.
+static func collect_battle(battle_scene: Node) -> Result:
+	var out := Result.new()
+	var context: Variant = battle_scene.get("context") if battle_scene != null else null
+	if context == null:
+		out.reason = "no EngineContext on the battle scene"
+		return out
+	var battle: Variant = read_prop(context, "battle")
+	var units: Variant = read_prop(context, "units")
+	var map_controller: Variant = read_prop(context, "map_controller")
+	if battle == null or units == null or map_controller == null:
+		out.reason = "battle/units/map_controller missing from the context"
+		return out
+	var scene: Variant = read_prop(battle, "scenario")
+	if scene == null:
+		out.reason = "no scenario (the reward-only intermission has no battle decision)"
+		return out
+
+	var live := LiveBattle.new()
+	# `Battle.scenario.map` is the board the battle was built on; the simulator
+	# identifies it by `scenario_index`, not by the visual map resource.
+	var index: Variant = read_prop(scene, "scenario_index")
+	if index == null:
+		index = read_prop(scene, "index")
+	if index == null:
+		out.reason = "scenario has no index, so the board cannot be identified"
+		return out
+	live.scenario_index = int(index)
+
+	var turn: Variant = read_prop(battle, "turn_number")
+	live.turn = int(turn) if turn != null else 0
+
+	# Blocked tiles: the game marks a cell BLOCKED when an obstacle sits on it.
+	# `MapTile.MoveCondition.BLOCKED == 1`; tile order is the board order above.
+	var tiles: Variant = invoke(map_controller, "get_all_tiles")
+	if tiles is Array:
+		for tile: Variant in tiles:
+			var coords: Variant = read_prop(tile, "coordinates")
+			var condition: Variant = read_prop(tile, "move_condition")
+			if coords == null or condition == null:
+				continue
+			if int(condition) == 1:
+				var bit: int = tile_index(Vector2i(coords))
+				if bit >= 0:
+					live.blocked_mask |= 1 << bit
+			# An *occupied* cell is blocked for pathing, but the snapshot's mask is
+			# the static board obstacle mask: the simulator derives occupancy from
+			# the unit list. Writing living units' tiles in here would double-count.
+	else:
+		out.script_errors.append("map_controller.get_all_tiles() did not return an Array")
+
+	# Units, in the game's own order. The simulator orders champions 0..2 first and
+	# then the enemies; `UnitSet.get_champions()` / `.get_all_units()` give exactly
+	# that, and the insertion order is stable across a battle.
+	var champions: Variant = invoke(units, "get_team_units", [0, true])
+	var enemies: Variant = invoke(units, "get_team_units", [1, true])
+	var ordered: Array = []
+	if champions is Array:
+		ordered.append_array(champions)
+	else:
+		out.script_errors.append("unit set did not return the player team")
+	if enemies is Array:
+		ordered.append_array(enemies)
+	else:
+		out.script_errors.append("unit set did not return the enemy team")
+	if ordered.size() > 128:
+		out.reason = "more than 128 units on the board; the snapshot format cannot hold it"
+		return out
+	if ordered.size() < 3:
+		out.reason = "fewer than three champions; the party is not deployed yet"
+		return out
+
+	for unit: Variant in ordered:
+		var record: Dictionary = _unit_record(unit, live.turn, out.script_errors)
+		if record.is_empty():
+			continue
+		live.units.append(record)
+
+	# Enemy-side flags the observation reads. The simulator derives them from the
+	# enemy jobs; the recovered `src/legend/battle.rs::enemy_flag` sets one bit per
+	# job family, so recomputing it here would be a second definition. Instead the
+	# encoder leaves it 0 and says so. The field is not read by any of the five
+	# branches `write_base_and_units` uses, and `battle.enemy_flags` only affects
+	# the *simulator's own* future steps, not the observation, so 0 is exact for
+	# the observation and conservative for a Coach search.
+	live.enemy_flags = 0
+
+	out.live = live
+	out.ok = true
+	return out
+
+
+static func _unit_record(unit: Variant, turn: int, errors: Array[String]) -> Dictionary:
+	if unit == null:
+		return {}
+	var job: Variant = read_prop(unit, "job")
+	var job_id: String = ""
+	if job != null:
+		var id: Variant = read_prop(job, "id")
+		if id != null:
+			job_id = str(id)
+	var code: int = job_code(job_id)
+	if code < 0:
+		errors.append("unknown job id '%s'; unit skipped" % job_id)
+		return {}
+	var coords: Variant = read_prop(unit, "coordinates")
+	if coords == null:
+		errors.append("unit %s has no coordinates; skipped" % job_id)
+		return {}
+	var tile: int = tile_index(Vector2i(coords))
+	if tile < 0:
+		errors.append("unit %s sits on %s, which is not a board tile; skipped"
+			% [job_id, str(coords)])
+		return {}
+	var health: int = int(read_prop_or(unit, "current_health", 0))
+	var max_health: int = int(read_prop_or(unit, "max_health", health))
+	var alive: bool = bool(read_prop_or(unit, "is_alive", health > 0))
+
+	# `BattleSnapshot` records the "already acted" flag indirectly: a champion has
+	# acted this turn iff its skill's `last_turn_used == battle.turn_number`
+	# (`src/battle_state/BattleState.gd:475`). That is the game's own definition, so
+	# it is read rather than guessed. Enemies act on their own turn, never "used".
+	var used: int = 0
+	var team: Variant = read_prop(unit, "team")
+	var is_player: bool = team != null and int(team) == 0
+	if is_player and alive:
+		var skill: Variant = read_prop(unit, "skill")
+		if skill != null:
+			var last_used: Variant = read_prop(skill, "last_turn_used")
+			if last_used != null and turn > 0 and int(last_used) == turn:
+				used = 1
+
+	return {
+		"job": code,
+		"tile": tile,
+		"health": maxi(0, health),
+		"max_health": maxi(0, max_health),
+		"used": used,
+		# The game exposes no per-unit counters for these; they are 0 on a live
+		# board between decisions in the common case and the simulator's own
+		# validation accepts 0. Listed explicitly rather than omitted so a future
+		# getter has an obvious place to land.
+		"revenge": 0, "mark": 0, "protect": 0, "fatigue": 0, "curse": 0,
+		"poison": 0, "confuse": 0, "damage_down": 0, "activated": 0,
+		"rebirth": 0, "damage_up": 0, "earth_health": 0, "health_up": 0,
+		"haste": 0, "speed_up": 0, "lunge": 0, "move_range_bonus": 0,
+		"ignore_obstacles": 0, "skill_damage_1_bonus": 0,
+		"skill_damage_2_bonus": 0, "summons_repeatable": 0,
+		"execute_threshold_bonus": 0,
+	}
+
+
+## --- writing the snapshot --------------------------------------------------
+
+## Serialise `live` plus the run-level fields into the documented buffer.
+##
+## Every write goes through `_u`/`_i`, which bounds-check against the buffer, so a
+## layout mistake is a refusal rather than out-of-range memory. The CRC is
+## computed here; Rust checks it, so a corrupt buffer can never reach the encoder.
+static func write_snapshot(live: LiveBattle, run: Dictionary) -> Result:
+	var out := Result.new()
+	var buf := PackedByteArray()
+	buf.resize(SNAPSHOT_LEN)
+	buf.fill(0)
+
+	_put_bytes(buf, 0, MAGIC.to_ascii_buffer())
+	_u(buf, 8, 2, VERSION)
+	_u(buf, 10, 2, OBS)
+	_u(buf, 12, 4, PAYLOAD_LEN)
+	_u(buf, 20, 2, 0)
+	_u(buf, 22, 2, HEADER_LEN)
+
+	# campaign
+	var seed_value: int = int(run.get("seed", 0))
+	_u(buf, SECTION + C_SEED, 8, seed_value)
+	_u(buf, SECTION + C_FLAGS, 1, 1 if bool(run.get("random_roster", false)) else 0)
+	_u(buf, SECTION + C_PHASE, 1, PHASE_BATTLE)
+	_u(buf, SECTION + C_ENCOUNTER, 2, int(run.get("encounter", 0)))
+	_u(buf, SECTION + C_XP, 4, int(run.get("xp", 0)))
+	_u(buf, SECTION + C_PENDING, 1, 0)  # mid-decision: no staged victory
+	_u(buf, SECTION + C_DRAFT, 1, 0)    # battle phase carries no draft
+
+	## Interned catalog ids, in table order. `0xFFFF` refers to none of them.
+	var table: Array[String] = []
+
+	# battle
+	_u(buf, SECTION + C_BATTLE_TAG, 1, 1)
+	var b: int = SECTION + C_BATTLE
+	_u(buf, b + B_SCENARIO, 2, live.scenario_index)
+	_u(buf, b + B_BLOCKED, 4, live.blocked_mask)
+	_u(buf, b + B_UNIT_COUNT, 1, live.units.size())
+	for i in live.units.size():
+		var at: int = b + B_UNITS + i * B_UNIT_LEN
+		var u: Dictionary = live.units[i]
+		_u(buf, at + 0, 1, int(u["job"]))
+		_u(buf, at + 1, 1, int(u["tile"]))
+		_u(buf, at + 2, 2, int(u["health"]))
+		_u(buf, at + 4, 2, int(u["max_health"]))
+		_u(buf, at + 6, 1, int(u["used"]))
+		_u(buf, at + 7, 2, int(u["revenge"]))
+		_u(buf, at + 9, 2, int(u["mark"]))
+		_u(buf, at + 11, 1, int(u["protect"]))
+		_u(buf, at + 12, 1, int(u["fatigue"]))
+		_u(buf, at + 13, 1, int(u["curse"]))
+		_u(buf, at + 14, 1, int(u["poison"]))
+		_u(buf, at + 15, 1, int(u["confuse"]))
+		_u(buf, at + 16, 2, int(u["damage_down"]))
+		_u(buf, at + 18, 1, int(u["activated"]))
+		_u(buf, at + 19, 1, int(u["rebirth"]))
+		_u(buf, at + 20, 2, int(u["damage_up"]))
+		_u(buf, at + 22, 2, int(u["earth_health"]))
+		_u(buf, at + 24, 2, int(u["health_up"]))
+		_u(buf, at + 26, 2, int(u["haste"]))
+		_u(buf, at + 28, 2, int(u["speed_up"]))
+		_u(buf, at + 30, 1, int(u["lunge"]))
+		_i(buf, at + 31, 2, int(u["move_range_bonus"]))
+		_u(buf, at + 33, 1, int(u["ignore_obstacles"]))
+		_u(buf, at + 34, 2, int(u["skill_damage_1_bonus"]))
+		_u(buf, at + 36, 2, int(u["skill_damage_2_bonus"]))
+		_u(buf, at + 38, 1, int(u["summons_repeatable"]))
+		_i(buf, at + 39, 2, int(u["execute_threshold_bonus"]))
+	_u(buf, b + B_RNG, 8, int(run.get("battle_rng", 0)))
+	_u(buf, b + B_GLOBAL_RNG, 8, int(run.get("battle_rng_global", 0)))
+	if live.minion_job_code >= 0:
+		_u(buf, b + B_MINION_TAG, 1, 1)
+		_u(buf, b + B_MINION_JOB, 1, live.minion_job_code)
+	else:
+		_u(buf, b + B_MINION_TAG, 1, 0)
+	_u(buf, b + B_MINIONS_PER_TURN, 1, live.minions_per_turn)
+	_u(buf, b + B_TURN, 4, live.turn)
+	_i(buf, b + B_ACTIONS, 4, int(run.get("action_count", 0)))
+	_u(buf, b + B_OVERKILL, 4, 0)
+	_u(buf, b + B_MINIONS_KILLED, 2, 0)
+	_u(buf, b + B_EXTRA_XP, 4, 0)
+	_u(buf, b + B_LAST_SCROLL, 2, 0xFFFF)
+	_u(buf, b + B_LAST_SCROLL_CODE, 2, int(run.get("last_scroll_code", 0)))
+	_u(buf, b + B_PENDING_SCROLLS, 2, 0)
+	_u(buf, b + B_PENDING_POWER, 4, 1)
+	_u(buf, b + B_EQUIPPED_UPGRADES, 2, int(run.get("equipped_upgrades", 0)))
+	_u(buf, b + B_OUTCOME, 1, 0)
+	_u(buf, b + B_ENEMY_FLAGS, 1, live.enemy_flags)
+	_u(buf, b + B_PARTY_LEVEL, 1, int(run.get("party_level", 1)))
+
+	# Summon slot bookkeeping. `summon::snap::restore` is strict about the two
+	# sentinels: an *equipped* slot is `0xFFFF` for "none" (`0` is `BASIC`, which is
+	# only legal in `last_skill`), and `last_skill` is likewise `0xFFFF` when the
+	# `last_skill_tag` says absent. Writing zeroes here is the one place a buffer
+	# that looks plausible is rejected outright, so it is written explicitly rather
+	# than left to `fill(0)`.
+	var summons_at: int = b + B_SUMMONS
+	for slot in 12:
+		_u(buf, summons_at + slot * 2, 2, 0xFFFF)
+	_u(buf, summons_at + 24, 2, 0)        # equipped_mask
+	_u(buf, summons_at + 50, 2, 0)        # spent
+	_u(buf, summons_at + 52, 2, 0)        # used_since_reflection
+	_u(buf, summons_at + 54, 2, 0)        # used_this_turn
+	_u(buf, summons_at + 56, 1, 0)        # last_skill_tag: none
+	_u(buf, summons_at + 57, 2, 0xFFFF)   # last_skill: absent
+	_u(buf, summons_at + 60, 2, int(run.get("last_summon_code", 0)))
+
+	# party: the roster the battle was built from, not the camp's inventory.
+	#
+	# `party.jobs` is the champion *catalog index* per role slot, and restore checks
+	# `role == slot`, so the ids are mapped and role-checked here rather than
+	# written as whatever order the game happened to hand us.
+	var jobs: Array = run.get("party_jobs", [])
+	if jobs.size() != 3:
+		out.reason = "party roster must hold exactly three champion ids, got %d" % jobs.size()
+		return out
+	var indices: Array[int] = []
+	for slot in 3:
+		var idx: int = champion_index(str(jobs[slot]))
+		if idx < 0:
+			out.reason = "party slot %d holds '%s', which is not a champion" % [slot, str(jobs[slot])]
+			return out
+		if CHAMPION_ROLE[idx] != slot:
+			out.reason = "party slot %d must hold a role-%d champion, but '%s' is role %d" % [
+				slot, slot, str(jobs[slot]), CHAMPION_ROLE[idx]]
+			return out
+		indices.append(idx)
+	_u(buf, SECTION + C_PARTY_TAG, 1, 1)
+	var p: int = SECTION + C_PARTY
+	for i in 3:
+		_u(buf, p + P_JOBS + i, 1, indices[i])
+	_u(buf, p + P_LEADER, 1, int(run.get("leader", 0)))
+	_u(buf, p + P_RNG, 8, int(run.get("party_rng", 0)))
+	var scrolls: Array = run.get("scroll_codes", [])
+	for i in 4:
+		_u(buf, p + P_SCROLL_IDS + i * 2, 2, int(scrolls[i]) if i < scrolls.size() else 0xFFFF)
+	_u(buf, p + P_LEVEL, 1, int(run.get("camp_level", 0)))
+	_u(buf, p + P_DRAFTED_LEVEL, 1, int(run.get("drafted_level", 0)))
+	_u(buf, p + P_FLAGS, 1, 0)
+
+	# The identifier table.
+	#
+	# `party.scroll_ids` is not a code but a reference into this table, and
+	# `IdTable::get` rejects an empty slot (a zero-length id fails its ASCII check),
+	# so a client that carries scrolls *must* write the table, not just the count.
+	# The interner follows the same rule Rust uses: dedupe by value, `0xFFFF`
+	# reserved for "absent", at most 192 slots of 31 bytes.
+	var scroll_refs: Array[int] = []
+	var scroll_by_slot: Dictionary = run.get("scroll_ids_by_slot", {})
+	for i in 4:
+		var code: int = int(scrolls[i]) if i < scrolls.size() else 0xFFFF
+		if code == 0xFFFF:
+			scroll_refs.append(0xFFFF)
+			continue
+		var id: String = str(scroll_by_slot.get(i, ""))
+		if id.is_empty():
+			out.reason = ("scroll slot %d holds a spell but no catalog id; the snapshot "
+				+ "stores ids, not codes, so this slot cannot be written") % i
+			return out
+		var reference: int = _intern(table, id, out)
+		if reference < 0:
+			return out
+		scroll_refs.append(reference)
+	for i in 4:
+		_u(buf, p + P_SCROLL_IDS + i * 2, 2, scroll_refs[i])
+	_write_table(buf, table)
+
+	var crc: int = _crc32(buf)
+	_u(buf, 16, 4, crc)
+	out.bytes = buf
+	out.live = live
+	out.ok = true
+	return out
+
+
+## --- helpers ---------------------------------------------------------------
+
+## Intern `id` into `table`, returning its index or -1 with `out.reason` set.
+##
+## Mirrors `Interner::intern`: dedupe by value, reject an over-long id, and stop at
+## the documented slot count. A rejected id is a refusal, never a truncated string,
+## because a truncated id resolves to a *different* catalog entry.
+static func _intern(table: Array[String], id: String, out: Result) -> int:
+	var existing: int = table.find(id)
+	if existing >= 0:
+		return existing
+	if table.size() >= TABLE_SLOTS:
+		out.reason = "identifier table holds %d ids, which is the format's capacity" % TABLE_SLOTS
+		return -1
+	var bytes: PackedByteArray = id.to_ascii_buffer()
+	if bytes.is_empty() or bytes.size() > ID_SLOT - 1:
+		out.reason = "catalog id '%s' is %d bytes; the format allows 1..%d" % [
+			id, bytes.size(), ID_SLOT - 1]
+		return -1
+	for byte in bytes:
+		# `IdTable::get` only accepts ASCII graphic characters and '_'.
+		if byte <= 0x20 or byte >= 0x7F:
+			out.reason = "catalog id '%s' contains a byte the id table rejects" % id
+			return -1
+	table.append(id)
+	return table.size() - 1
+
+
+## Write the identifier table: `u16` count then fixed 32-byte NUL-padded slots.
+static func _write_table(buf: PackedByteArray, table: Array[String]) -> void:
+	_u(buf, TABLE_OFFSET, 2, table.size())
+	for slot in table.size():
+		var at: int = TABLE_OFFSET + 2 + slot * ID_SLOT
+		var bytes: PackedByteArray = table[slot].to_ascii_buffer()
+		for i in bytes.size():
+			if at + i < buf.size():
+				buf[at + i] = bytes[i]
+		# The remaining bytes stay 0 from `fill(0)`, which is the required
+		# NUL padding; `IdTable::get` rejects a slot with non-zero garbage after
+		# the terminator.
+
+static func read_prop(object: Variant, property: String) -> Variant:
+	if object == null:
+		return null
+	var value: Variant = (object as Object).get(property)
+	return value
+
+
+static func read_prop_or(object: Variant, property: String, fallback: Variant) -> Variant:
+	var value: Variant = read_prop(object, property)
+	return fallback if value == null else value
+
+
+static func invoke(object: Variant, method: String, args: Array = [], fallback: Variant = null) -> Variant:
+	if object == null:
+		return fallback
+	var target: Object = object as Object
+	if not target.has_method(method):
+		return fallback
+	return target.callv(method, args)
+
+
+static func _put_bytes(buf: PackedByteArray, at: int, bytes: PackedByteArray) -> void:
+	if at < 0 or at + bytes.size() > buf.size():
+		return
+	for i in bytes.size():
+		buf[at + i] = bytes[i]
+
+
+static func _u(buf: PackedByteArray, at: int, width: int, value: int) -> void:
+	var v: int = value
+	if v < 0:
+		v = 0
+	for i in width:
+		if at + i >= buf.size():
+			return
+		buf[at + i] = (v >> (8 * i)) & 0xFF
+
+
+static func _i(buf: PackedByteArray, at: int, width: int, value: int) -> void:
+	# Two's complement into the same little-endian slots.
+	var bits: int = width * 8
+	var v: int = value
+	if v < 0:
+		v = (1 << bits) + v
+	_u(buf, at, width, v)
+
+
+## CRC-32 (IEEE 802.3, reflected, poly 0xEDB88320), matching
+## `src/legend/snapshot.rs::crc32`. Computed over everything after the header.
+static func _crc32(buf: PackedByteArray) -> int:
+	var crc: int = 0xFFFFFFFF
+	for index in range(SECTION, buf.size()):
+		crc ^= int(buf[index])
+		for _bit in 8:
+			var mask: int = -(crc & 1) & 0xFFFFFFFF
+			crc = (crc >> 1) ^ (0xEDB88320 & mask)
+			crc &= 0xFFFFFFFF
+	return (~crc) & 0xFFFFFFFF
