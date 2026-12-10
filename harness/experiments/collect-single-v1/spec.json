@@ -1,0 +1,28 @@
+{
+  "id": "collect-single-v1",
+  "title": "One collector, the reference shape for the parallel comparison",
+  "commit": "8212a73d",
+  "single_variable": "collection_processes",
+  "config": {
+    "collection_processes": 1,
+    "batch_size": 256,
+    "workers": 8,
+    "iterations": 24,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "epochs": 2,
+    "kl_limit": 0.05,
+    "lr": 2e-05,
+    "minibatch": 256,
+    "rollout_temp": 0.7
+  },
+  "acceptance": {
+    "metric": "shards_per_hour",
+    "baseline": null,
+    "pass": "records the baseline",
+    "fail": "n/a"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/collect-single-v1"
+}
