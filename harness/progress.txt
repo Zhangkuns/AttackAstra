@@ -248,3 +248,28 @@ next: one short in-game session with the user to enter a campaign and confirm th
 next: Coach is still unavailable (needs the critic graph wired and a search over a
       restored handle, which the live path deliberately does not provide). Intuition is
       the shipped v1 default per CONTRACT section 1.
+
+## 2026-12-10T21:17Z  commit=a48baaf
+did: the mod shows real hints in the running game. From godot.log on a real campaign battle:
+       [AstraTutor] live battle found; capturing positions
+       [AstraTutor] decision #1  native  scenario=17 turn=1 units=4 legal=40
+                    top3=[40:0.993, 21:0.007, 43:0.000]  14.6 ms
+       [AstraTutor] drew 3 rings, 3 labels
+     Four decisions, four draws, zero crashes, zero script errors. 12-14 ms against the 30 ms gate.
+why this needed new Rust: the game's route RNG differs from the simulator's. For seed 1702159361 the
+     game plays [17,22,13] while LegendSetup::from_seed gives [24,22,10], and a live tutorial run
+     reported scenario 13 which appears nowhere in that seed's setup. restore recomputes setup from
+     the seed and refused every live position. Relaxing that check would have been wrong because
+     write_base_and_units writes obs[3] from the setup and the policy reads it as a real map index,
+     so the "fix" would have fed the model a lie in the one field it needs truthful. Instead
+     LegendCampaign::from_live synthesises a setup whose scenario_indices hold the live scenario;
+     restore is untouched and a test pins that it stays strict.
+found: three capture bugs that would have read as "the model is bad" rather than "the capture is
+     wrong": GameData is a class with static members, not an autoload node; battle.scroll_inventory
+     defaulting to 0 meant empty id-table slot 0 (BadId), not "no scroll"; battle.summons.equipped
+     needs 0xFFFF, not 0. Plus revenge is game-visible and the observation reads it.
+left: Coach stays unavailable (it needs a restored handle to search plus the critic graph), and a
+      live position is not replayable in the simulator because the game has its own RNG. Both are
+      inherent, documented, and out of v1 scope.
+next: nothing pending on the mod. The remaining product decision is whether to build Coach on top,
+      which needs a different constructor that permits stepping.
