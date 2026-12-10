@@ -1,0 +1,30 @@
+{
+  "id": "dagger-kl-raise-v1",
+  "title": "DAgger with a KL limit that lets the shards be used",
+  "hypothesis": "dagger-training-v1 stalled from iteration 19 because max_policy_kl 0.053-0.057 exceeded kl_limit 0.05, leaving 0-2 optimizer steps per round. Raising the limit to 0.15 should let all 24 shards train.",
+  "commit": "629e8161720a48e8b65b9ed9e8d9a0ebf18b8dc7",
+  "baseline_spec": "harness/experiments/dagger-training-v1/spec.json",
+  "single_variable": "kl_limit",
+  "config": {
+    "training_shards": 24,
+    "batch_size": 64,
+    "workers": 8,
+    "epochs": 2,
+    "minibatch": 256,
+    "kl_limit": 0.15,
+    "lr": 2e-05,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "eval_every": 4,
+    "eval_episodes": 256
+  },
+  "acceptance": {
+    "metric": "dev2_wins",
+    "baseline": 135,
+    "pass": ">=145",
+    "fail": "<=130"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/dagger-kl-raise-v1"
+}
