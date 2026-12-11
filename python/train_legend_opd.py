@@ -415,6 +415,8 @@ def update(model, optimizer, rollout, args, rng):
 
     battle_enabled = not args.disable_ppo and args.battle_ppo_weight
     battle_train = rollout.on_policy & rollout.battle if battle_enabled else None
+    if battle_enabled:
+        totals["battle_ppo"] = 0.0
     amp_bf16 = getattr(args, "amp_bf16", False) and torch.device(args.device).type == "cuda"
 
     def transfer(array):
@@ -430,6 +432,8 @@ def update(model, optimizer, rollout, args, rng):
                 "camp_ppo": max(1, int(camp_train[minibatch].sum())),
                 "value_mse": len(minibatch), "policy_kl": len(minibatch),
             }
+            if battle_train is not None:
+                denominators["battle_ppo"] = max(1, int(battle_train[minibatch].sum()))
             optimizer.zero_grad(set_to_none=True)
             detached = {}
             for offset in range(0, len(minibatch), args.microbatch):
@@ -474,7 +478,6 @@ def update(model, optimizer, rollout, args, rng):
                 # so it is a baseline rather than the raw return.
                 if battle_train is not None:
                     onp_cpu = battle_train[idx]
-                    denominators["battle_ppo"] = max(1, int(onp_cpu.sum()))
                     if onp_cpu.any():
                         onp = transfer(onp_cpu)
                         adv_b = (transfer(rollout.returns[idx])
@@ -528,6 +531,8 @@ def update(model, optimizer, rollout, args, rng):
                                anchor_kl=int((~rollout.searched[minibatch]).sum()),
                                camp_ppo=int(camp_train[minibatch].sum()),
                                value_mse=len(minibatch), policy_kl=len(minibatch)))
+            if battle_train is not None:
+                counts["battle_ppo"] += int(battle_train[minibatch].sum())
         if stopped:
             break
     counts["distill_kl"] = counts["rev_kl"]

@@ -138,10 +138,18 @@ def check_variable_is_free(spec: dict) -> list[Problem]:
                 "raise --kl-limit as well and declare that as a second run, or pick a "
                 "variable that is free to move"))
     if variable == "dagger_beta":
-        if cfg.get("dagger_beta") in (None, 0, 0.0):
+        beta = cfg.get("dagger_beta")
+        baseline_beta = None
+        if beta is not None and beta == 0 and spec.get("baseline_spec"):
+            baseline_path = REPO / spec["baseline_spec"]
+            if baseline_path.is_file():
+                baseline_beta = json.loads(baseline_path.read_text()).get("config", {}).get("dagger_beta")
+        pure_student_ablation = (type(beta) in (int, float) and beta == 0
+                                 and type(baseline_beta) in (int, float) and 0 < baseline_beta <= 1)
+        if beta in (None, 0, 0.0) and not pure_student_ablation:
             problems.append(Problem(
                 "dagger_beta=0 means the teacher never executes, so DAgger is off",
-                "set dagger_beta in (0, 1] for a DAgger experiment"))
+                "set dagger_beta in (0, 1] or name a positive-beta baseline for a pure-student ablation"))
     if variable == "battle_ppo_weight":
         if cfg.get("battle_ppo_weight") in (0, 0.0):
             problems.append(Problem(

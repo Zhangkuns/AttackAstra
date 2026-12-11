@@ -18,6 +18,11 @@ cpu_threads=4
 cpu_workers=4
 max_shards=0
 stagger=10
+distill_loss=reverse_kl
+minibatch=256
+microbatch=256
+replay_window=0
+dagger_beta=0.5
 stop=0
 
 usage() {
@@ -25,6 +30,8 @@ usage() {
 Usage: harness/run_gpu1_loop.sh [--mode gpu|cpu|all] [--out DIR]
     [--gpu-collectors 3] [--cpu-collectors 0] [--cpu-torch-threads 4]
     [--cpu-workers 4] [--max-shards 0] [--stagger-s 10] [--stop]
+    [--distill-loss reverse_kl|forward_kl] [--minibatch 256] [--microbatch 256]
+    [--replay-window 0] [--dagger-beta 0.5]
 
 GPU and all modes require a fresh output directory. CPU mode attaches to that run
 and needs a positive --cpu-collectors count. --max-shards bounds the trainer. A
@@ -37,7 +44,7 @@ while (($#)); do
     case $1 in
         --help|-h) usage; exit 0 ;;
         --stop) stop=1; shift; continue ;;
-        --mode|--out|--gpu-collectors|--cpu-collectors|--cpu-torch-threads|--cpu-workers|--max-shards|--stagger-s)
+        --mode|--out|--gpu-collectors|--cpu-collectors|--cpu-torch-threads|--cpu-workers|--max-shards|--stagger-s|--distill-loss|--minibatch|--microbatch|--replay-window|--dagger-beta)
             (($# >= 2)) || fail "$1 needs a value" ;;
         *) fail "unknown option: $1" ;;
     esac
@@ -50,13 +57,29 @@ while (($#)); do
         --cpu-workers) cpu_workers=$2 ;;
         --max-shards) max_shards=$2 ;;
         --stagger-s) stagger=$2 ;;
+        --distill-loss) distill_loss=$2 ;;
+        --minibatch) minibatch=$2 ;;
+        --microbatch) microbatch=$2 ;;
+        --replay-window) replay_window=$2 ;;
+        --dagger-beta) dagger_beta=$2 ;;
     esac
     shift 2
 done
 [[ $mode == gpu || $mode == cpu || $mode == all ]] || fail "--mode must be gpu, cpu, or all"
-for value in "$ng" "$nc" "$cpu_threads" "$cpu_workers" "$max_shards" "$stagger"; do
+[[ $distill_loss == reverse_kl || $distill_loss == forward_kl ]] || fail "--distill-loss must be reverse_kl or forward_kl"
+for value in "$ng" "$nc" "$cpu_threads" "$cpu_workers" "$max_shards" "$stagger" "$minibatch" "$microbatch" "$replay_window"; do
     [[ $value =~ ^(0|[1-9][0-9]{0,8})$ ]] || fail "expected a nonnegative integer, got $value"
 done
+((minibatch > 0 && microbatch > 0)) || fail "--minibatch and --microbatch must be positive"
+/usr/bin/python3 - "$dagger_beta" <<'PY' || fail "--dagger-beta must be a finite number in [0, 1]"
+import sys
+
+try:
+    beta = float(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+sys.exit(not 0 <= beta <= 1)
+PY
 [[ -n $out ]] || fail "--out must be nonempty"
 if [[ $out != /* ]]; then out="$repo/$out"; fi
 out=$(realpath -m -- "$out")
@@ -261,11 +284,12 @@ if [[ $mode != cpu ]]; then
     spawn gpu trainer 1 '' --init "$init" --out "$out/best.pt" --device cuda:0 \
         --train-from "$out/shards" --follow-shards --max-shards "$max_shards" \
         --publish-weights "$out/latest.pt" --publish-every 1 --amp-bf16 --fused-adam \
-        --epochs 2 --minibatch 256 --microbatch 256 --lr 2e-05 --kl-limit 0.05 \
+        --distill-loss "$distill_loss" --replay-window "$replay_window" \
+        --epochs 2 --minibatch "$minibatch" --microbatch "$microbatch" --lr 2e-05 --kl-limit 0.05 \
         --battle-ppo-weight 0.25 --eval-every 4 --eval-baseline --workers 8 --torch-threads 1
 fi
 collect=(--init "$init" --collect-only --forever --shard-dir "$out/shards" --watch-weights "$out/latest.pt"
-    --batch-size 256 --sims 16 --tau 0.9 --frozen-teacher --dagger-beta 0.5 --battle-ppo-weight 0.25)
+    --batch-size 256 --sims 16 --tau 0.9 --frozen-teacher --dagger-beta "$dagger_beta" --battle-ppo-weight 0.25)
 if [[ $mode != cpu ]]; then
     for ((i=0; i<ng; i++)); do
         if ((i > 0)); then pause_between_children; fi

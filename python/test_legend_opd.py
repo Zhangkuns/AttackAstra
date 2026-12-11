@@ -1,6 +1,7 @@
 """Legend OPD tests with the simulator library and optional CUDA coverage."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -330,6 +331,41 @@ class LegendOPDTests(unittest.TestCase):
         self.assertTrue(bool((rollout.on_policy == False).any()))
         # Teacher-only rows are never on-policy, so the masked subset is a strict subset.
         self.assertLess(int(rollout.on_policy.sum()), len(rollout.on_policy))
+
+    def test_battle_ppo_microbatch_accumulation_matches_full_minibatch(self):
+        initial = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True).eval()
+        fixture = synthetic_rollout(initial)
+        rollout = Rollout.allocate(16, fixture.obs, fixture.legal, k=1, uses_preview=False, frozen_teacher=False)
+        for field in ("obs", "legal", "root_actions", "root_adjustments", "actions", "searched", "battle",
+                      "override", "on_policy", "returns", "advantages", "behavior_logp", "sampled_logp"):
+            getattr(rollout, field)[:] = np.concatenate([getattr(fixture, field)] * 4)
+        # Give the four microbatches 0, 1, 2, and 3 eligible battle rows respectively.
+        order = np.random.default_rng(8).permutation(16)
+        rollout.battle[:] = True
+        rollout.on_policy[:] = False
+        eligible = np.concatenate([order[4 * index:4 * index + index] for index in range(1, 4)])
+        rollout.on_policy[eligible] = True
+        rollout.returns[eligible] = 1.
+        rollout.searched[order[::2]] = True
+        rollout.root_actions[order[::2], 0] = 1
+        rollout.root_adjustments[order[::2], 0] = .5
+        argv = ["--init", "i.pt", "--out", "o.pt", "--epochs", "1", "--minibatch", "16",
+                "--distill-loss", "forward_kl", "--battle-ppo-weight", ".25", "--kl-limit", "0"]
+
+        def run(microbatch):
+            model = copy.deepcopy(initial)
+            args = parse_args(argv + ["--microbatch", str(microbatch)])
+            metrics = update(model, torch.optim.SGD(model.parameters(), lr=.05), rollout, args,
+                             np.random.default_rng(8))
+            return model, metrics
+
+        full, full_metrics = run(16)
+        split, split_metrics = run(4)
+        self.assertAlmostEqual(full_metrics["battle_ppo"], -.5, places=5)
+        for key in ("battle_ppo", "distill_kl", "policy_kl"):
+            self.assertAlmostEqual(full_metrics[key], split_metrics[key], places=6)
+        for expected, actual in zip(full.parameters(), split.parameters()):
+            torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-4)
 
     def test_battle_ppo_weight_zero_reproduces_pure_imitation(self):
         default = parse_args(["--init", "i.pt", "--out", "o.pt"])
