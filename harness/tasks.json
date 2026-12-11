@@ -1155,7 +1155,7 @@
     {
       "id": "dagger-kaggle-t4x2-sims128-rust-v1",
       "title": "Bounded 5-hour dual-T4 Rust tree-search sims=128 collection",
-      "status": "in_progress",
+      "status": "cancelled",
       "owner": "generator",
       "depends_on": [
         "native-search-cpu-rust-v1"
@@ -1167,6 +1167,24 @@
       },
       "artifacts": [
         "harness/experiments/dagger-kaggle-t4x2-sims128-rust-v1"
+      ],
+      "outcome": "Superseded before submission by user request to run 4 hours (dagger-kaggle-t4x2-sims128-rust-4h-v1)."
+    },
+    {
+      "id": "dagger-kaggle-t4x2-sims128-rust-4h-v1",
+      "title": "Bounded 4-hour dual-T4 Rust tree-search sims=128 collection",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "pass": ">=280000",
+        "fail": "<280000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-kaggle-t4x2-sims128-rust-4h-v1"
       ],
       "outcome": "Preregistered. Private dataset v3 ready. Kernel submission pending."
     }
