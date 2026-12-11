@@ -542,7 +542,7 @@
     {
       "id": "dagger-colab-t4-hf-fp16-v1",
       "title": "Compare eager CUDA FP16 against the standalone Colab T4 FP32 reference",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-colab-t4-hf-probe-v1"
@@ -555,7 +555,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-t4-hf-fp16-v1"
       ],
-      "outcome": "Collector 0ce947a. Local GPU 1 suite: 334 tests passed in 117.451s. T4 comparison preregistered with the same warmup and formal workload as the FP32 reference."
+      "outcome": "Independent PASS against unchanged prose criteria; numeric harness cannot parse them. Runtime 0ce947a, spec 80a83be, HF a82e9124e1715755b0e81baaf448744d22f2ec79. Two verified shards, owned T4 released. FP32 to FP16 collect-only 154.57 to 168.39 rows/s (+8.94%), including writes 151.81 to 165.37 (+8.93%); shards/hour incl writes 10.35 to 11.46. One observed pair. Defer dual collectors; median maximum process CPU was 99.2% of one core on a 2-vCPU host."
     },
     {
       "id": "late-battle-probe-v1",

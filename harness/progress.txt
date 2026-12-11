@@ -746,3 +746,19 @@ patch. The 15 original delayed roots had 0 switches in all three arms. This patc
 direction and dose do not validate the causal test. The two readout experiments
 remain tie. A follow-up can calibrate a patch on a trusted consequence with a
 known downstream policy effect before collecting a larger fresh cohort.
+
+2026-12-11 — FP16 collector `0ce947a`, spec `80a83be`, run
+`run-20261211T091224Z` finished and evidence was generated. The mechanical
+verdict tool could not parse the original prose acceptance rule. Independent
+review against that unchanged rule is in progress.
+
+2026-12-11 — FP16 T4 probe independent verdict PASS (runtime `0ce947a`,
+spec `80a83be`, private HF revision `a82e9124e1715755b0e81baaf448744d22f2ec79`).
+Both arms passed the two-shard transfer and release criterion. Numeric verdict
+parser could not parse its prose, which remains as preregistered. FP32 -> FP16:
+105601 -> 103898 rows, 683.197 -> 617.022 collect seconds, 154.57 -> 168.39
+rows/s (+8.94%), 151.81 -> 165.37 rows/s with writes (+8.93%), 10.35 -> 11.46
+shards/hour with writes. One transient FP16 exec timeout. CU debit 0.22 -> 0.27.
+FP16 owned T4 released and remote credential removed. One paired observation.
+Defer two collectors: max-process CPU median was 99.2% of one core for both
+2-vCPU sessions. This telemetry does not isolate the bottleneck.

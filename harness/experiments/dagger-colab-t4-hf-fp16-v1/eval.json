@@ -1,0 +1,74 @@
+{
+  "t4_shards_collected_and_verified": 2,
+  "status": "pass",
+  "commit": "0ce947af0d060cd53620eaa8eb383aea78dd8942",
+  "spec_commit": "80a83be",
+  "run_id": "run-20261211T091224Z",
+  "simulator_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "hf_revision": "a82e9124e1715755b0e81baaf448744d22f2ec79",
+  "formal_aggregate": {
+    "rollout_rows": 103898,
+    "collect_seconds": 617.0221080059999,
+    "write_seconds": 11.260382025000013,
+    "searched_rows": 40820,
+    "rows_per_second_collect": 168.38618689978884,
+    "shards_per_hour_collect": 11.668949793821628,
+    "rows_per_second_collect_write": 165.3682883870814,
+    "shards_per_hour_collect_write": 11.459813243633045,
+    "collector_wall_seconds": 668.4023085669614,
+    "wall_seconds_excluding_input_upload": 898.2975573099684
+  },
+  "comparison_vs_fp32_baseline": {
+    "id": "dagger-colab-t4-hf-probe-v1",
+    "commit": "cdbc8816b5cc080fea0b0829523c3e42cd5028bd",
+    "spec_commit": "3273fb1",
+    "hf_revision": "6f283ac67a423392d25c9b324b7e04da9060cae4",
+    "delta_pct": {
+      "rollout_rows": -1.6126741224041452,
+      "collect_seconds": -9.686089323611514,
+      "write_seconds": -9.167027945383143,
+      "searched_rows": -1.5626507186264127,
+      "rows_per_second_collect": 8.93928204497303,
+      "shards_per_hour_collect": 10.72491408141827,
+      "rows_per_second_collect_write": 8.928124776888291,
+      "shards_per_hour_collect_write": 10.713573933705934,
+      "collector_wall_seconds": -6.4211111882871545,
+      "wall_seconds_excluding_input_upload": -6.624404671177075
+    },
+    "fp32": {
+      "override_rate": [
+        0.1481947536540509,
+        0.14491012208016918
+      ],
+      "gpu_util_pct_min_median_max": [
+        0,
+        28,
+        65
+      ],
+      "max_process_cpu_pct_median": 99.2,
+      "cu_debit": 0.22,
+      "formal_exec_timeouts": 0
+    },
+    "fp16": {
+      "override_rate": [
+        0.14493614493614493,
+        0.14695896789213309
+      ],
+      "gpu_util_pct_min_median_max": [
+        0,
+        31,
+        47
+      ],
+      "max_process_cpu_pct_median": 99.2,
+      "cu_debit": 0.27,
+      "formal_exec_timeouts": 1
+    }
+  },
+  "cleanup": {
+    "owned_runtime_absent_after": true,
+    "remote_credential_cleanup": true,
+    "active_assignments_before": 0,
+    "active_assignments_after": 0
+  }
+}
