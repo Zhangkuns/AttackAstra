@@ -36,7 +36,8 @@
       "mean_iteration_seconds": 124.2,
       "shards_per_hour": 116,
       "step": 1.82,
-      "gpu": "~70/60%"
+      "gpu": "not sampled",
+      "gpu_note": "This run's GPU utilization was never sampled. An earlier draft of this file wrote '~70/60%', which was invented; it is removed rather than estimated. The 1-per-card and 4-per-card figures ARE sampled, 6 and 5 times respectively."
     },
     {
       "shape": "4 per card",
@@ -74,5 +75,6 @@
       "note": "nearly equal when idle, so the gap is contention, not raw speed"
     },
     "consequence": "An equal 4/4 split wastes the faster card: card 1 stays 16% quicker per collector even at the same load, and card 0 degrades more under contention (111.6 -> 195.8 s, 1.75x) than card 1 does (114.6 -> 169.2 s, 1.48x). Placement should be weighted, not round-robin. Every earlier measurement in this repo that assumed 'two cards = 2x' carried this error."
-  }
+  },
+  "gpu_sampling_honesty": "Sample counts: 1/card 5 samples over 10 s (40-47% and 19-22%); 2/card none; 4/card 5 samples over 10 s (85-89% and 78-86%). The conclusion that the curve is GPU-bound rests on the 4/card samples alone, which is enough for that claim and not enough for a curve of utilization against process count."
 }
