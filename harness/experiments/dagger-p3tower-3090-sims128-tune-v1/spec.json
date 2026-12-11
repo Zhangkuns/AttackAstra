@@ -55,7 +55,7 @@
     "fast_inference": true,
     "fast_precision": "bf16",
     "torch_threads": 1,
-    "round_timeout_s": 900,
+    "round_timeout_s": 3600,
     "telemetry_interval_s": 10
   },
   "acceptance": {
