@@ -837,6 +837,22 @@
       "artifacts": [
         "harness/experiments/dagger-colab-l4-hf-sims128-probe-v1"
       ]
+    },
+    {
+      "id": "entity-v2-pytorch-xla",
+      "title": "Add single-device PyTorch/XLA training and search collection",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [],
+      "artifacts": [
+        "python/xla_runtime.py",
+        "python/test_xla_runtime.py"
+      ],
+      "verification": {
+        "commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+        "python_tests_passed": 337,
+        "tpu_hardware_verified": false
+      }
     }
   ]
 }

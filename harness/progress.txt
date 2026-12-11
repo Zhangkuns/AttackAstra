@@ -945,3 +945,5 @@ The HP positive control, four intervention arms, and effect-size thresholds
 carry over. Both protocols passed the experiment preflight before execution.
 
 2026-12-11 — Preregistered `dagger-colab-l4-hf-sims128-probe-v1` on pinned collector code `0ce947a`. Single L4, BF16 packed CUDA Graph inference, frozen Reverse KL weights, sims=128, and two fresh 64-campaign shards for cold and steady-state timing.
+
+2026-12-11 — Added single-device PyTorch/XLA training and collection at `ae411f0`. All 337 Python tests passed after fixing two TPU test fixtures. TPU runtime integration has CPU parity and mocked runtime coverage. A hardware run remains unverified.
