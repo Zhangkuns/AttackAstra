@@ -132,5 +132,76 @@ check.
   every shipped configuration.
 * It does not drive gameplay after deployment: it starts a run and advances the
   deployment, then stops. Deciding actions in a battle is not scripted.
-* It proves nothing about Coach. Coach needs a restored handle to search and the
-  critic graph; the live path deliberately provides neither.
+
+## Coach, and why this README used to end the paragraph above
+
+The last line of this section used to read "It proves nothing about Coach. Coach needs a
+restored handle to search and the critic graph; the live path deliberately provides
+neither." Both halves of that were wrong, and `docs/mod-tutor/COACH-BLOCKERS.md` records
+the measurement that showed it:
+
+* **The critic is not needed.** v1 Coach's value comes from the search's own hand-written
+  leaf (`src/legend/deep_search.rs:365`: victory +1000, defeat -1000, else `score()/10`
+  inside ±200). A critic graph would change what `q` means, not whether the search runs.
+* **A restored handle is not needed either.** The live path is read-only for the *encoder*
+  because `restore` recomputes the route from the seed; but
+  `astrals_v8_legend_coach_from_live` builds its own campaign from the same description
+  and searches it directly. `from_live` was never the obstacle to searching — "nobody
+  wrote the stepping entry point" was (COACH-BLOCKERS §4).
+
+So the same run reaches a Coach decision. After step 4 above, with the battle on screen
+and at least one Intuition decision logged:
+
+```sh
+# 5. Fire Coach on the decision the overlay is showing. F7 is the contract's key;
+#    `keysym F7` is not accepted by `xinput.py`'s XStringToKeysym wrapper as "F7" on
+#    this layout, so use the cycle-mode key F8 first and then F7, or bind F7's keycode.
+python3 .local/scratch-archive/xinput.py :1 key F7
+sleep 3
+
+# 6. Read the two Coach lines.
+grep -E "coach coach|coach unavailable|coach refused" \
+  ~/.local/share/attack_of_the_astrals/logs/godot.log | tail -4
+```
+
+Expected shape (measured values from the headless equivalent, `mod/tests/live_path_test.gd`):
+
+```text
+[AstraTutor] coach coach  path=live  sims=88  pv=[80, 2, 216]  8.0 ms  top3=[80:visits=0.023,q=-0.006,prob=0.988; 75:visits=0.023,q=-0.009,prob=0.012; 2:visits=0.023,q=-0.013,prob=0.000]
+```
+
+Three things in that line are worth knowing before reading it as a bug:
+
+1. **The three `visits` are equal, and that is the truth.** `SearchConfig::LIGHT` samples
+   every legal root action exactly once per sample, so at this position each root action
+   has the same visit count. CONTRACT 2.2 ranks Coach by `visits` with `prob` as the
+   tie-break, and the tie-break is what orders the rows — which is why rank 1 is the
+   action with `prob=0.988` and not the middle one.
+2. **`sims` is much larger than the `32` the caller asked for.** The number is the search's
+   own root sample total (88 here), not an echo of the request. CONTRACT 2.2's `sims=32`
+   gate is a budget for a *different* search configuration; the live path runs LIGHT and
+   reports what it actually spent.
+3. **`pv` starts at rank 1 or it is one ply.** If the contract's visit/prob ordering puts a
+   different action first than the search's own best-scoring move, the emitter reports the
+   single move rather than splicing a continuation onto a move the search did not choose.
+   A one-entry PV is explicitly legal under CONTRACT 2.2.
+
+## The `[done]` evidence for Coach
+
+The headless proof is `mod/tests/live_path_test.gd`, which runs the *whole* path on a fake
+battle (capture → encode → Intuition → Coach → F7 rerun) and asserts each contract rule
+separately:
+
+```sh
+.local/godot/Godot_v4.7-stable_linux.x86_64 --headless --path mod \
+  --script res://tests/live_path_test.gd -- \
+  $PWD/target/coach-mod-bridge/release/libastrals_sim.so \
+  $PWD/.local/godot/astra_tutor/tutor.onnx
+# RESULT: PASS  (32 checks)
+```
+
+The in-game proof is the two grep lines in step 6 above. It is weaker than the headless
+test in one specific way: it shows that Coach ran on a live board, not that every contract
+rule held, because the game does not print the masks. Report both, and do not present the
+log line as a substitute for the test.
+
