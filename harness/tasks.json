@@ -452,7 +452,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-t4-drive-probe"
       ],
-      "outcome": "Code 9b56279. gwscli uploaded runtime.tar.gz (1,360,527 bytes in 4.388s) and init.pt (85,827,459 bytes in 151.125s). Owned T4 allocation succeeded. Colab Drive mount requested account-holder authorization (drive_auth_needed), so no collector launched. Owned session released and verified absent. Before and after snapshots show 0 active assignments and 998.20 CU. No T4 throughput or shard round trip measured."
+      "outcome": "Code 9b56279. gwscli uploaded runtime.tar.gz (1,360,527 bytes in 4.388s) and init.pt (85,827,459 bytes in 151.125s). Owned T4 allocation succeeded. Colab Drive mount requested account-holder authorization (drive_auth_needed), so no collector launched. Owned session released and verified absent. Before and after snapshots show 0 active assignments and 998.20 CU. No T4 throughput or shard round trip measured. Follow-up on user-mounted session astra-t4-drive-manual (run-manual) verified Tesla T4 (14.56 GiB, 2 vCPUs, PyTorch 2.14.1+cu130), Drive-to-local copies (runtime.tar.gz 0.328s, init.pt 2.827s), and simulator ABI (1,448)/(1,592). A collector status poll timed out at 436.29s (colab exec: timeout). The retrieved log contained one torch._inductor warning and no shard completion records. Drive out/ was empty and 0 of 2 shards were verified. Dedicated T4 stopped cleanly (active assignments 1 to 0, CU 997.65 to 997.54)."
     },
     {
       "id": "dagger-fwdkl-scaled-minibatches",

@@ -622,3 +622,32 @@ evaluator scored each checkpoint selected by trainer-side dev2. Trainer-side
 dev2 at shards 4/8/12/16/20/24 was 127/122/133/138/152/129 for window 1 and
 127/136/128/120/123/114 for window 4. Shard 5 advanced from 13/396 to 396/396
 updates and shard 16 advanced from 1/386 to 373/386.
+
+## Colab T4 Drive manual-mount probe (2026-12-11 UTC)
+
+Follow-up on user-mounted dedicated session `astra-t4-drive-manual`
+(`gpu-t4-s-usc1a0-1g1bqih7bu07s`) under spec `58510ab`
+(`harness/experiments/dagger-colab-t4-drive-probe/spec.json`) and runtime code
+`9b56279deabf57a92033ea29a2e60d1462ab204b`. Evidence saved to
+`.local/offline-training/p7-p2-ablation/dagger-colab-t4-drive-probe-evidence/run-manual/summary.json`.
+Simulator SHA-256
+`13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b`.
+
+Tesla T4 (14.56 GiB VRAM), 2 vCPUs, PyTorch 2.14.1+cu130, CUDA 13.0,
+Triton 3.8.0. Drive-to-local input copies on T4 passed SHA-256 checks
+(`runtime.tar.gz` 1,360,527 bytes in 0.328s and `init.pt` 85,827,459 bytes
+in 2.827s). `Batch.observe` passed ABI shapes `(1, 448)` and `(1, 592)`.
+Local `gwscli drive download_file_content` on `runtime.tar.gz` returned
+matching size and SHA-256.
+
+The standalone FP32 collector used `--fast-inference --workers 4
+--torch-threads 1 --batch-size 256 --sims 16 --iterations 2`. A status poll
+with a 60s remote timeout returned `colab exec: timeout`. The probe aborted
+at 436.29s in the collector phase (455.22s total excluding input uploads).
+The retrieved log contained only the Inductor warning `Not enough SMs to use
+max_autotune_gemm mode`. No shard completion record was recovered. Drive
+`out/` was empty and 0 of 2 shards were verified. T4 throughput is unknown.
+
+The dedicated runtime stopped successfully and was verified absent. Account
+snapshots moved from 1 active assignment (997.65 CU, 1.32 CU/hr) to 0
+(997.54 CU, 0.00 CU/hr).
