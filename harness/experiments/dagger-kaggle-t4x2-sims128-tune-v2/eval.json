@@ -268,5 +268,13 @@
     "complete_rounds_and_cleanup": false,
     "verified_shards_and_seed_isolation": false,
     "throughput_and_telemetry": false
+  },
+  "independent_review": {
+    "verdict": "fail",
+    "checks_passed": 1,
+    "checks_total": 4,
+    "review_conversation": "65eceb21-ceea-44af-9406-88d3060efcde",
+    "reviewed_eval_commit": "370d28a",
+    "notes": "Two T4s, four effective vCPUs, input pins and compiled FP16 parity agreed with the raw records. The runner reached the R1 2400s deadline while GPU0 still had a shard outstanding. GPU0 exited -9 and GPU1 exited 0. Independently verified three recovered NPZs, 43,480 rows, 17,549 searched rows, 192 disjoint campaign seeds, telemetry, and all 11 archived digests. Recovery digests identify the local files. Source archive and runner SHA-256 were corroborated as recorded pins. The reason GPU0 took longer and descendant process cleanup remain unverified."
   }
 }

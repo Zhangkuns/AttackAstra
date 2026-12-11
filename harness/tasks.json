@@ -1059,7 +1059,7 @@
     {
       "id": "dagger-kaggle-t4x2-sims128-tune-v2",
       "title": "Benchmark duplicate-independent sims=128 collectors on Kaggle dual T4 with FP16 inference (catalog archive retest)",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-exiter-revkl-ctrl-v1"
@@ -1074,7 +1074,8 @@
       ],
       "launch_status": "submitted",
       "dataset_version": 2,
-      "kernel_version": 1
+      "kernel_version": 1,
+      "outcome": "fail (1/4): compiled FP16 parity passed. R1 timed out at 2400s with exits -9/0 and 3/4 verified partial shards (43,480 rows). R2 did not run. Independent review confirmed this at evidence commit 370d28a."
     },
     {
       "id": "dagger-local-dual6000-sims128-v1",
