@@ -392,7 +392,10 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
 
 def make_optimizer(model, args):
     fused = getattr(args, "fused_adam", False) and torch.device(args.device).type == "cuda"
-    return torch.optim.Adam(model.parameters(), lr=args.lr, foreach=False, fused=fused or None)
+    betas = (getattr(args, "adam_beta1", 0.9), getattr(args, "adam_beta2", 0.999))
+    eps = getattr(args, "adam_eps", 1e-8)
+    return torch.optim.Adam(model.parameters(), lr=args.lr, betas=betas, eps=eps,
+                            foreach=False, fused=fused or None)
 
 
 def update(model, optimizer, rollout, args, rng):
@@ -605,6 +608,9 @@ def parse_args(argv=None):
     parser.add_argument("--battle-ppo-weight", type=float, default=0.0,
                         help="weight of the battle PPO surrogate; 0 reproduces pure imitation of the search")
     parser.add_argument("--lr", type=float, default=2e-5)
+    parser.add_argument("--adam-beta1", type=float, default=0.9)
+    parser.add_argument("--adam-beta2", type=float, default=0.999)
+    parser.add_argument("--adam-eps", type=float, default=1e-8)
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--minibatch", type=int, default=512)
     parser.add_argument("--microbatch", type=int, default=64, help="gradient accumulation to bound CUDA memory")
@@ -624,7 +630,9 @@ def parse_args(argv=None):
            args.min_visits, args.max_decisions, args.max_battle_actions, args.epochs, args.minibatch,
            args.microbatch, args.eval_every, args.eval_episodes, args.eval_batch_size) < 1:
         parser.error("counts, action limits and intervals must be positive")
-    positive = (args.strength, args.lr, args.cuda_memory_gib, args.teacher_delta_clamp)
+    positive = (args.strength, args.lr, args.cuda_memory_gib, args.teacher_delta_clamp, args.adam_eps)
+    if not all(np.isfinite(beta) and 0 <= beta < 1 for beta in (args.adam_beta1, args.adam_beta2)):
+        parser.error("--adam-beta1 and --adam-beta2 must be in [0, 1)")
     nonnegative = (args.rollout_temp, args.camp_rollout_temp, args.override_weight, args.anchor_weight,
                    args.camp_ppo_weight, args.value_weight, args.dagger_beta, args.kl_limit)
     if not 0 <= args.dagger_beta <= 1:
@@ -1076,7 +1084,8 @@ def _train_from_shards(args, stopping, fresh_outputs):
 
     replay = RolloutReplay(args.replay_window, args.seed) if args.replay_window else None
     training = dict(distill_loss=args.distill_loss, disable_ppo=args.disable_ppo,
-                    replay_window=args.replay_window, kl_limit=args.kl_limit)
+                    replay_window=args.replay_window, kl_limit=args.kl_limit,
+                    adam_betas=list(optimizer.defaults["betas"]), adam_eps=optimizer.defaults["eps"])
     iteration, version, published_mtime_ns = 0, 0, None
     with metrics_path(args.out).open("x" if fresh_outputs else "w") as metrics_file:
         def emit(record):
@@ -1183,7 +1192,8 @@ def main(argv=None):
                     battle_timeout_penalty=REWARD.timeout_penalty, dev_seeds=dev_seeds,
                     max_battle_actions=args.max_battle_actions, eval_max_battle_actions=args.max_battle_actions,
                     epochs=args.epochs, kl_limit=args.kl_limit, clip=CLIP, grad_clip=1.0,
-                    value_loss_weight=args.value_weight, adam_eps=optimizer.defaults["eps"])
+                    value_loss_weight=args.value_weight, adam_betas=list(optimizer.defaults["betas"]),
+                    adam_eps=optimizer.defaults["eps"])
     def greedy_dev2():
         summary, _ = evaluate_campaigns(
             model.policy, dev_seeds, mode="model", workers=args.workers, device=args.device,

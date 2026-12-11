@@ -58,6 +58,27 @@ def synthetic_rollout(model, device="cpu"):
 
 
 class LegendOPDTests(unittest.TestCase):
+    def test_adam_cli_settings_reach_optimizer(self):
+        argv = ["--init", "i.pt", "--out", "o.pt", "--device", "cpu"]
+        model = torch.nn.Linear(2, 1)
+        cases = (
+            ([], (0.9, 0.999), 1e-8),
+            (["--adam-beta1", "0.81", "--adam-beta2", "0.998", "--adam-eps", "7.071e-9"],
+             (0.81, 0.998), 7.071e-9),
+        )
+        for flags, betas, eps in cases:
+            with self.subTest(flags=flags):
+                args = parse_args(argv + flags)
+                self.assertEqual((args.adam_beta1, args.adam_beta2), betas)
+                self.assertEqual(args.adam_eps, eps)
+                group = make_optimizer(model, args).param_groups[0]
+                self.assertEqual(group["betas"], betas)
+                self.assertEqual(group["eps"], eps)
+        for flag, value in (("--adam-beta1", "-0.1"), ("--adam-beta1", "1.0"),
+                            ("--adam-beta2", "1.0"), ("--adam-eps", "0")):
+            with self.subTest(flag=flag, value=value), self.assertRaises(SystemExit):
+                parse_args(argv + [flag, value])
+
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
