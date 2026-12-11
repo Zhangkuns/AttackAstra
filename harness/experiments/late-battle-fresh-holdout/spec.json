@@ -1,0 +1,72 @@
+{
+  "id": "late-battle-fresh-holdout",
+  "single_variable": "campaign_seeds",
+  "output": ".local/late-timing-new/holdout",
+  "gpu_memory_gib": 4,
+  "checkpoint": ".local/late-computation-runtime/assets/annealed-best.pt",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library": ".local/late-computation-runtime/assets/libastrals_sim.so",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry": "harness/experiments/late-battle-fresh-holdout/seeds.json",
+  "seed_registry_sha256": "100067af8f23ec985d250d70314fcabf19b2425643bf03a50eee7b4b372f4a3f",
+  "config": {
+    "fit_split": "dev2",
+    "eval_split": "final",
+    "episodes": 256,
+    "batch_size": 128,
+    "workers": 12,
+    "threads": 2,
+    "root_steps": [
+      2,
+      6,
+      14,
+      30
+    ],
+    "max_decisions": 512,
+    "max_battle_actions": 128,
+    "sims": 32,
+    "k": 4,
+    "tau": 0.9,
+    "min_visits": 4,
+    "strength": 0.06,
+    "leaf_critic": "battle",
+    "search_seed": 217,
+    "branch_worlds": 4,
+    "branch_batch": 32,
+    "branch_limit": 128,
+    "intermediate_step": 4,
+    "layers": [
+      0,
+      2,
+      4,
+      6
+    ],
+    "early_layer": 2,
+    "late_layer": 6,
+    "ridge_l2": 0.01,
+    "immediate_tolerance": 0.01,
+    "material_threshold": 0.05,
+    "battle_win_threshold": 0.5,
+    "patch_clip_quantile": 0.9,
+    "bootstrap": 4000,
+    "analysis_seed": 20261211,
+    "min_delayed_roots": 40,
+    "min_delayed_campaigns": 25,
+    "min_mae_gain_pp": 0.25,
+    "min_margin_gain": 0.05
+  },
+  "acceptance": {
+    "metric": "shards_verified",
+    "pass": ">=4",
+    "fail": "<4"
+  },
+  "commit": "b7a2a79eec531396ff48ff5c476c15d451c3cf37",
+  "title": "Collect fresh held-out campaigns for computation timing study",
+  "notes": "Reuse the frozen v1 rollout procedure, checkpoint and battle-state sampler on four disjoint sets of 256 previously unused campaign seeds. For each set, cache observations, candidate actions and paired simulator outcomes. The collection gate verifies all four artifacts and their coverage. The activation experiment has its own spec.",
+  "shards": [
+    "fresh0",
+    "fresh1",
+    "fresh2",
+    "fresh3"
+  ]
+}

@@ -791,3 +791,7 @@ disjoint. The trainer published v2 and exited 0 after exactly two updates.
 Elapsed 1127.45s, 0.29 CU debit, zero assigned runtimes before/after.
 Remote credential removed. Two plus three transient polling timeouts
 recovered. Trainer dev2 is diagnostic only.
+
+2026-12-11 — Preregistered four fresh held-out shards for the delayed-consequence
+study (`b7a2a79`). Reuse frozen v1 collection on 1,024 new campaign seeds.
+Calibration uses the cached dev2 cohort while the held-out shards are collected.
