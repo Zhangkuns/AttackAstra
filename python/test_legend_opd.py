@@ -1,21 +1,27 @@
-"""CPU tests for Legend OPD. Build the Rust shared library before running."""
+"""Legend OPD tests with the simulator library and optional CUDA coverage."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+from threading import Event
+import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
+from astrals import Batch
 from legend_tree_search import Inference, Root
-from train_legend_opd import (collect, collector_rng, masked_log_policy, parse_args, reverse_kl,
-                              root_deltas, seed_splits, teacher_log_policy)
+from train_legend_opd import (Rollout, StudentWeights, collect, collect_to_shards, collector_rng,
+                              make_optimizer, masked_log_policy, parse_args, publish_student, reverse_kl,
+                              root_deltas, seed_splits, stop_after_shard, teacher_log_policy, train_from_shards, update)
 from train_legend_ppo import DynamicSeedGenerator, PPOPolicy, REGISTRY, last_checkpoint_path
 from train_offline import (ABI, CHECKPOINT_FORMAT, CONTRACT, PolicyAdapter, checkpoint_model,
                            feature_schema, load_checkpoint, metrics_path, save_checkpoint)
@@ -25,6 +31,29 @@ def tiny_checkpoint():
     model = PolicyAdapter("tiny", {"width": 16, "hidden": 32}, obs_fields=448, action_count=592)
     return dict(format=CHECKPOINT_FORMAT, abi=ABI, contract=CONTRACT, feature_schema=feature_schema(),
                 model=dict(module="tiny", config=model.spec(), state_dict=model.state_dict()))
+
+
+def synthetic_rollout(model, device="cpu"):
+    obs = np.zeros((4, 448), dtype=np.int16)
+    legal = np.zeros((4, 592), dtype=bool)
+    legal[:, :2] = True
+    rollout = Rollout.allocate(4, obs, legal, k=1, uses_preview=False, frozen_teacher=False)
+    rollout.obs[:] = obs
+    rollout.legal[:] = legal
+    rollout.root_actions.fill(-1)
+    rollout.root_adjustments.fill(0)
+    rollout.actions.fill(0)
+    rollout.searched.fill(False)
+    rollout.battle[:] = [True, False, True, False]
+    rollout.override.fill(False)
+    rollout.on_policy[:] = True
+    rollout.returns[:] = [1., -1., 0., 1.]
+    rollout.advantages.fill(.5)
+    with torch.no_grad():
+        logits, _ = model(torch.from_numpy(obs).to(device), torch.from_numpy(legal).to(device))
+        rollout.behavior_logp[:] = logits.float().log_softmax(dim=-1).cpu().numpy()
+        rollout.sampled_logp[:] = rollout.behavior_logp[:, 0]
+    return rollout
 
 
 class LegendOPDTests(unittest.TestCase):
@@ -256,6 +285,215 @@ class LegendOPDTests(unittest.TestCase):
         self.assertEqual(default.battle_ppo_weight, 0.0)
         explicit = parse_args(["--init", "i.pt", "--out", "o.pt", "--battle-ppo-weight", "0.25"])
         self.assertEqual(explicit.battle_ppo_weight, 0.25)
+
+    def test_live_trainer_waits_for_manifests_and_processes_each_final_shard_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            initial = tiny_checkpoint()
+            init = save_checkpoint(root / "init.pt", initial)
+            out, weights = root / "best.pt", root / "latest.pt"
+            directory = root / "shards"
+            directory.mkdir()
+            (directory / "partial.tmp.npz").write_text("incomplete")
+            model = PPOPolicy(checkpoint_model(initial), dual_critic=True)
+            rollout = synthetic_rollout(model)
+            rollout.provenance = {"weights_version": 0, "weights_mtime_ns": 1234}
+            rollout.save(directory / "z-first.npz")
+            oldest = 1_000_000_000
+            os.utime(directory / "z-first.npz", ns=(oldest, oldest))
+            args = parse_args(["--init", str(init), "--out", str(out), "--train-from", str(directory),
+                               "--train-from", str(directory / ".." / "shards"), "--follow-shards",
+                               "--publish-weights", str(weights), "--max-shards", "3", "--eval-episodes", "1",
+                               "--minibatch", "4", "--microbatch", "2", "--epochs", "1"])
+            stopping = Event()
+            waits = 0
+
+            def arrival(_):
+                nonlocal waits
+                waits += 1
+                if waits == 1:
+                    self.assertFalse(weights.exists())
+                    manifest_tmp = directory / "manifest.tmp"
+                    manifest_tmp.write_text(json.dumps({"kind": "rollout_shards"}))
+                    manifest_tmp.replace(directory / "manifest.json")
+                else:
+                    self.assertEqual(waits, 2)
+                    self.assertEqual(load_checkpoint(weights)["source_shard"], "z-first.npz")
+                    for name in ("b-later.npz", "a-later.npz"):
+                        file = directory / name
+                        rollout.save(file)
+                        os.utime(file, ns=(2 * oldest, 2 * oldest))
+
+            with patch.object(stopping, "wait", side_effect=arrival), \
+                 patch("train_legend_opd.evaluate_campaigns", return_value=({"wins": 1, "total_cleared": 12}, None)):
+                self.assertEqual(train_from_shards(args, stopping), 0)
+            self.assertEqual(waits, 2)
+            records = [json.loads(line) for line in metrics_path(out).read_text().splitlines()]
+            rows = [row for row in records if "shard" in row]
+            self.assertEqual([row["shard"] for row in rows], ["z-first.npz", "a-later.npz", "b-later.npz"])
+            self.assertEqual([row["queue_depth"] for row in rows], [1, 2, 1])
+            self.assertEqual([row["weights_version"] for row in rows], [1, 2, 3])
+            self.assertEqual(rows[0]["shard_weights_mtime_ns"], 1234)
+            latest = load_checkpoint(weights)
+            self.assertEqual(latest["source_shard"], "b-later.npz")
+            self.assertEqual(latest["weights_version"], 3)
+            checkpoint_model(latest)
+            self.assertTrue({"ppo_battle_critic", "ppo_outside_critic"} <= latest.keys())
+            self.assertFalse({"ppo_optimizer", "history"} & latest.keys())
+            self.assertFalse(weights.with_name(weights.name + ".tmp").exists())
+            for full in (out, last_checkpoint_path(out)):
+                self.assertIn("ppo_optimizer", load_checkpoint(full))
+            with self.assertRaisesRegex(SystemExit, "fresh trainer output"):
+                train_from_shards(args, Event())
+
+    def test_collector_reloads_between_shards_and_restarts_without_reuse(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            initial = tiny_checkpoint()
+            init = save_checkpoint(root / "init.pt", initial)
+            weights = root / "latest.pt"
+            shards = root / "shards"
+            args = parse_args(["--init", str(init), "--out", str(root / "unused.pt"), "--collect-only",
+                               "--shard-dir", str(shards), "--forever", "--watch-weights", str(weights),
+                               "--batch-size", "4", "--reseed-base", "45000000000000", "--frozen-teacher",
+                               "--cpu-bf16", "--eval-episodes", "1"])
+            student_outputs, teacher_outputs, used_seeds = [], [], []
+
+            def collect_fixture(model, seeds, args, rng, *, infer, teacher_infer):
+                rollout = synthetic_rollout(model)
+                slots = np.arange(len(seeds))
+                autocast = []
+                hook = model.policy.register_forward_pre_hook(
+                    lambda *unused: autocast.append(torch.is_autocast_enabled("cpu")))
+                try:
+                    logits, values = infer(None, rollout.obs, rollout.legal, slots)
+                finally:
+                    hook.remove()
+                self.assertEqual(autocast, [True])
+                teacher_logits, teacher_values = teacher_infer(None, rollout.obs, rollout.legal, slots)
+                self.assertEqual(logits.dtype, np.float32)
+                self.assertEqual(values.dtype, np.float32)
+                self.assertTrue(np.isneginf(logits[~rollout.legal]).all())
+                student_outputs.append((logits[:, :2], values))
+                teacher_outputs.append((teacher_logits[:, :2], teacher_values))
+                used_seeds.extend(seeds)
+                if len(student_outputs) == 1:
+                    updated = PPOPolicy(checkpoint_model(initial), dual_critic=True)
+                    with torch.no_grad():
+                        for parameter in updated.policy.parameters():
+                            parameter.zero_()
+                        for head, bias in ((updated.battle_critic, 2), (updated.outside_critic, 4)):
+                            for parameter in head.parameters():
+                                parameter.zero_()
+                            head.bias.fill_(bias)
+                    publish_student(weights, initial, updated, 1, "previous.npz")
+                    np.testing.assert_array_equal(infer(None, rollout.obs, rollout.legal, slots)[0], logits)
+                else:
+                    signal.raise_signal(signal.SIGTERM)
+                return rollout, {}
+
+            with stop_after_shard() as stopping, patch("train_legend_opd.collect", side_effect=collect_fixture):
+                collect_to_shards(args, stopping)
+                stopping.clear()
+                collect_to_shards(args, stopping)
+            self.assertEqual(len(used_seeds), len(set(used_seeds)))
+            self.assertFalse(np.array_equal(student_outputs[0][0], student_outputs[1][0]))
+            self.assertFalse(np.array_equal(student_outputs[0][1], student_outputs[1][1]))
+            for pair in teacher_outputs[1:]:
+                for first, later in zip(teacher_outputs[0], pair):
+                    np.testing.assert_array_equal(first, later)
+            files = sorted(shards.glob("*.npz"))
+            self.assertEqual([p.name for p in files], ["w0-00001.npz", "w0-00002.npz", "w0-00003.npz"])
+            self.assertEqual([Rollout.load(p).provenance["weights_version"] for p in files], [0, 1, 1])
+            self.assertEqual(json.loads((shards / "manifest.json").read_text())["shards"], [p.name for p in files])
+
+    def test_weights_version_is_tied_to_the_opened_inode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            initial = tiny_checkpoint()
+            init = save_checkpoint(root / "init.pt", initial)
+            model = PPOPolicy(checkpoint_model(initial), dual_critic=True)
+            latest = root / "latest.pt"
+            publish_student(latest, initial, model, 1, "one.npz")
+            publish_student(root / "next.pt", initial, model, 2, "two.npz")
+            old_stat = latest.stat()
+            watcher = StudentWeights(init, latest)
+            load_open_checkpoint = torch.load
+
+            def replace_then_load(handle, **kwargs):
+                (root / "next.pt").replace(latest)
+                return load_open_checkpoint(handle, **kwargs)
+
+            with patch("train_legend_opd.torch.load", side_effect=replace_then_load):
+                first = watcher.reload(model, "cpu")
+            self.assertEqual(first["weights_version"], 1)
+            self.assertEqual(first["weights_mtime_ns"], old_stat.st_mtime_ns)
+            self.assertEqual(watcher.reload(model, "cpu")["weights_version"], 2)
+            self.assertIsNone(watcher.reload(model, "cpu"))
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA unavailable")
+    def test_bf16_captured_graph_observes_in_place_policy_and_both_critics(self):
+        adapter = PolicyAdapter("entity_v2", {"d_model": 32, "layers": 1, "heads": 4, "ffn_width": 64})
+        initial = dict(tiny_checkpoint(), model=dict(module="entity_v2", config=adapter.spec(),
+                                                      state_dict=adapter.state_dict()))
+        model = PPOPolicy(adapter, dual_critic=True).eval().to("cuda:0")
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.dict(os.environ, {"ASTRA_FAST_PRECISION": "bf16", "ASTRA_DISABLE_FAST_GPU": "0"}), \
+             Batch(np.asarray([11, 12], dtype=np.uint64), workers=1, scenario="legend-full-random") as env:
+            init = save_checkpoint(Path(temp) / "init.pt", initial)
+            weights = Path(temp) / "latest.pt"
+            infer = Inference(model, "cuda:0", 2, use_fast=True)
+            obs, legal = env.observe()
+            capture_started = time.monotonic()
+            logits, values = infer(env, obs, legal, np.arange(2))
+            print(f"BF16 graph first capture: {time.monotonic() - capture_started:.2f}s", flush=True)
+            self.assertEqual(infer.runner.amp_dtype, torch.bfloat16)
+            graph = infer.runner._graphs[2]["graph"]
+            self.assertIsInstance(graph, torch.cuda.CUDAGraph)
+            pointers = [tensor.data_ptr() for tensor in model.state_dict().values()]
+            replacement = PPOPolicy(checkpoint_model(initial), dual_critic=True)
+            with torch.no_grad():
+                for parameter in replacement.policy.parameters():
+                    parameter.zero_()
+                for head, bias in ((replacement.battle_critic, 2), (replacement.outside_critic, 4)):
+                    for parameter in head.parameters():
+                        parameter.zero_()
+                    head.bias.fill_(bias)
+            publish_student(weights, initial, replacement, 1, "updated.npz")
+            watcher = StudentWeights(init, weights)
+            self.assertEqual(watcher.reload(model, "cuda:0")["weights_version"], 1)
+            self.assertIsNone(watcher.reload(model, "cuda:0"))
+            self.assertEqual(pointers, [tensor.data_ptr() for tensor in model.state_dict().values()])
+            new_logits, new_values = infer(env, obs, legal, np.arange(2))
+            self.assertIs(infer.runner._graphs[2]["graph"], graph)
+            self.assertFalse(np.array_equal(logits[legal], new_logits[legal]))
+            self.assertTrue(np.all(values != new_values))
+            np.testing.assert_allclose(new_values, [[2, 4], [2, 4]])
+
+    def _check_amp_and_fused_update(self, device):
+        model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True).eval().to(device)
+        args = parse_args(["--init", "i.pt", "--out", "o.pt", "--device", device, "--amp-bf16", "--fused-adam",
+                           "--minibatch", "4", "--microbatch", "2", "--epochs", "1", "--battle-ppo-weight", ".25"])
+        rollout = synthetic_rollout(model, device)
+        optimizer = make_optimizer(model, args)
+        cuda = device.startswith("cuda")
+        active_amp = []
+        handle = model.register_forward_pre_hook(lambda *unused: active_amp.append(torch.is_autocast_enabled("cuda")))
+        try:
+            stats = update(model, optimizer, rollout, args, np.random.default_rng(1))
+        finally:
+            handle.remove()
+        self.assertEqual(bool(optimizer.defaults["fused"]), cuda)
+        self.assertEqual(active_amp, [cuda, cuda])
+        self.assertEqual(stats["optimizer_steps"], 1)
+        self.assertTrue(np.isfinite(stats["value_mse"]))
+
+    def test_amp_and_fused_flags_have_cpu_fallback(self):
+        self._check_amp_and_fused_update("cpu")
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA unavailable")
+    def test_bf16_and_fused_adam_cuda_update(self):
+        self._check_amp_and_fused_update("cuda:0")
 
     def test_cpu_cli_smoke_and_checkpoint_reload(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -162,9 +162,10 @@ class Reward:
 
 
 class Inference:
-    def __init__(self, model, device, batch_size, *, use_fast=True):
+    def __init__(self, model, device, batch_size, *, use_fast=True, cpu_bf16=False):
         self.model = model
-        self.device = device
+        self.device = torch.device(device)
+        self.cpu_bf16 = cpu_bf16 and self.device.type == "cpu"
         bb = unwrap_entity_v2(model)
         self.preview = bb is not None and bb.config.preview_dim > 0
         self.runner = (FastEvalRunner(model, batch_size, device,
@@ -173,22 +174,29 @@ class Inference:
 
     @torch.inference_mode()
     def __call__(self, env, obs, legal, slots, *, return_previews=False):
+        selected_legal = legal[slots]
+        if not selected_legal.any(axis=1).all():
+            raise RuntimeError("search inference row without legal actions")
         preview = None
         if self.preview:
             selected = np.zeros(len(obs), dtype=bool)
             selected[slots] = True
             preview = env.battle_previews(active_mask=selected)[slots]
         if self.runner is not None:
-            logits, values = self.runner.policy_values(obs[slots], legal[slots], preview)
+            logits, values = self.runner.policy_values(obs[slots], selected_legal, preview)
         else:
             obs_t = torch.as_tensor(obs[slots], device=self.device)
-            legal_t = torch.as_tensor(legal[slots], device=self.device)
+            legal_t = torch.as_tensor(selected_legal, device=self.device)
             prev_t = None if preview is None else torch.as_tensor(preview, device=self.device)
-            output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)
-            logits = output.logits.masked_fill(~legal_t, -torch.inf).cpu().numpy()
+            if self.cpu_bf16:
+                with torch.autocast("cpu", dtype=torch.bfloat16):
+                    output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)
+            else:
+                output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)
+            logits = output.logits.float().masked_fill(~legal_t, -torch.inf).cpu().numpy()
             values = torch.cat((self.model.battle_critic(output.hidden.float()),
                                 self.model.outside_critic(output.hidden.float())), dim=1).cpu().numpy()
-        if not np.isfinite(values).all() or not np.isfinite(logits[legal[slots]]).all():
+        if not np.isfinite(values).all() or not np.isfinite(logits[selected_legal]).all():
             raise RuntimeError("nonfinite search policy or critic output")
         if return_previews:
             return logits, values, preview

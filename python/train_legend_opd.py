@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager, nullcontext
 import copy
 from dataclasses import dataclass
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import signal
+from threading import Event
 import time
 
 import numpy as np
@@ -20,7 +26,8 @@ from eval_legend_model import BATTLE, CAMP, DRAFT, MAX_BATTLE_ACTIONS, MAX_DECIS
 from legend_tree_search import Advisor, Inference, Reward, Root
 from train_legend_ppo import (CLIP, DEFAULT_SEED_BASE, REGISTRY, DynamicSeedGenerator, PPOPolicy,
                               _snapshot_ppo_payload, last_checkpoint_path)
-from train_offline import checkpoint_model, load_checkpoint, metrics_path, save_checkpoint
+from train_offline import (ABI, CHECKPOINT_FORMAT, _check_checkpoint_compat, checkpoint_model,
+                           load_checkpoint, metrics_path, save_checkpoint)
 
 
 REWARD = Reward(clear=0.1, xp_scale=0.0005, xp_cap=100.0, timeout_as_defeat=True, timeout_penalty=-1.0)
@@ -118,6 +125,7 @@ class Rollout:
     dagger: np.ndarray  # True where the teacher's action was executed instead of the student's.
     returns: np.ndarray
     advantages: np.ndarray
+    provenance: dict | None = None
 
     @classmethod
     def allocate(cls, count, obs, legal, k, uses_preview, frozen_teacher):
@@ -166,6 +174,8 @@ class Rollout:
         for name, data in vars(self).items():
             if isinstance(data, np.ndarray):
                 arrays[name] = data
+        if self.provenance is not None:
+            arrays["provenance"] = np.asarray(json.dumps(self.provenance, allow_nan=False))
         arrays["preview_shape"] = np.asarray(self.preview_shape or (), dtype=np.int64)
         counts = np.zeros(len(arrays.get("actions", [])), dtype=np.int32)
         flat_ids, flat_vals = [], []
@@ -216,6 +226,7 @@ class Rollout:
                 dagger=data["dagger"] if "dagger" in data
                 else np.zeros(len(data["actions"]), dtype=bool),
                 returns=data["returns"], advantages=data["advantages"],
+                provenance=json.loads(data["provenance"].item()) if "provenance" in data else None,
             )
         return rollout
 
@@ -226,7 +237,8 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
     n = len(seeds)
     capacity = min(n * min(args.k, args.sims), args.batch_size)
     if infer is None:
-        infer = Inference(model, args.device, args.batch_size, use_fast=args.fast_inference)
+        infer = Inference(model, args.device, args.batch_size, use_fast=args.fast_inference,
+                          cpu_bf16=getattr(args, "cpu_bf16", False))
     if args.frozen_teacher and teacher_infer is None:
         raise ValueError("frozen teacher requires a separate inference model")
     active = np.ones(n, dtype=bool)
@@ -370,6 +382,11 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
     )
 
 
+def make_optimizer(model, args):
+    fused = getattr(args, "fused_adam", False) and torch.device(args.device).type == "cuda"
+    return torch.optim.Adam(model.parameters(), lr=args.lr, foreach=False, fused=fused or None)
+
+
 def update(model, optimizer, rollout, args, rng):
     # eval() disables stochastic layers while autograd remains enabled.
     model.eval()
@@ -380,6 +397,9 @@ def update(model, optimizer, rollout, args, rng):
     max_kl = 0.0
     count = len(rollout.obs)
     camp_train = ~rollout.battle if args.camp_rollout_temp > 0 and args.camp_ppo_weight else np.zeros(count, bool)
+
+    battle_train = rollout.on_policy & rollout.battle if args.battle_ppo_weight else None
+    amp_bf16 = getattr(args, "amp_bf16", False) and torch.device(args.device).type == "cuda"
 
     def transfer(array):
         return torch.as_tensor(array, device=args.device)
@@ -395,12 +415,14 @@ def update(model, optimizer, rollout, args, rng):
                 "value_mse": len(minibatch), "policy_kl": len(minibatch),
             }
             optimizer.zero_grad(set_to_none=True)
-            summed = Counter()
+            detached = {}
             for offset in range(0, len(minibatch), args.microbatch):
                 idx = minibatch[offset:offset + args.microbatch]
                 obs, legal = transfer(rollout.obs[idx]), transfer(rollout.legal[idx])
                 preview = rollout.dense_previews(idx)
-                logits, value = model(obs, legal, None if preview is None else transfer(preview))
+                with torch.autocast("cuda", dtype=torch.bfloat16) if amp_bf16 else nullcontext():
+                    logits, value = model(obs, legal, None if preview is None else transfer(preview))
+                logits, value = logits.float(), value.float()
                 reference = transfer(rollout.behavior_logp[idx])
                 log_p = masked_log_policy(logits, legal)
                 anchor = reverse_kl(log_p, reference, legal)
@@ -427,10 +449,11 @@ def update(model, optimizer, rollout, args, rng):
                 # action the student really sampled; teacher-executed rows have no valid
                 # importance ratio. The advantage subtracts the critic's own prediction,
                 # so it is a baseline rather than the raw return.
-                if args.battle_ppo_weight:
-                    onp = transfer(rollout.on_policy[idx] & rollout.battle[idx])
-                    denominators["battle_ppo"] = max(1, int(onp.sum()))
-                    if onp.any():
+                if battle_train is not None:
+                    onp_cpu = battle_train[idx]
+                    denominators["battle_ppo"] = max(1, int(onp_cpu.sum()))
+                    if onp_cpu.any():
+                        onp = transfer(onp_cpu)
                         adv_b = (transfer(rollout.returns[idx])
                                  - transfer(rollout.advantages[idx])).detach()
                         adv_b = torch.where(onp, adv_b, torch.zeros_like(adv_b))
@@ -458,17 +481,22 @@ def update(model, optimizer, rollout, args, rng):
                     loss = loss + args.camp_ppo_weight * terms["camp_ppo"] / denominators["camp_ppo"]
                 if "battle_ppo" in terms:
                     loss = loss + args.battle_ppo_weight * terms["battle_ppo"] / denominators["battle_ppo"]
-                values = torch.stack([term.detach() for term in terms.values()]).cpu().tolist()
-                if not np.isfinite(values).all():
-                    raise RuntimeError("nonfinite OPD loss or KL")
-                summed.update(dict(zip(terms, values)))
+                for name, term in terms.items():
+                    value_detached = term.detach().to(torch.float64)
+                    detached[name] = detached[name] + value_detached if name in detached else value_detached
                 loss.backward()
+            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            *values, norm = torch.stack([*detached.values(), grad_norm]).cpu().tolist()
+            if not np.isfinite(values).all():
+                raise RuntimeError("nonfinite OPD loss or KL")
+            summed = dict(zip(detached, values))
             max_kl = max(max_kl, summed["policy_kl"] / len(minibatch))
             if summed["policy_kl"] / len(minibatch) > args.kl_limit:
                 optimizer.zero_grad(set_to_none=True)
                 stopped = True
                 break
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+            if not np.isfinite(norm):
+                raise RuntimeError("nonfinite OPD gradient norm")
             optimizer.step()
             steps += 1
             totals.update(summed)
@@ -500,6 +528,16 @@ def parse_args(argv=None):
     parser.add_argument("--reseed-base", type=int, default=None,
                         help="override the dynamic seed base, so parallel collectors "
                              "never generate the same campaign seeds")
+    parser.add_argument("--forever", action="store_true", help="collect until SIGINT or SIGTERM")
+    parser.add_argument("--watch-weights", type=Path, help="reload student weights between collection shards")
+    parser.add_argument("--cpu-bf16", action="store_true", help="autocast CPU collection policy forwards")
+    parser.add_argument("--follow-shards", action="store_true", help="wait for new --train-from shards")
+    parser.add_argument("--poll-interval", type=float, default=2.0)
+    parser.add_argument("--max-shards", type=int, default=0, help="trainer shard limit (0 is unlimited)")
+    parser.add_argument("--publish-weights", type=Path, help="atomically publish lightweight student weights")
+    parser.add_argument("--publish-every", type=int, default=1)
+    parser.add_argument("--amp-bf16", action="store_true", help="autocast CUDA update forwards")
+    parser.add_argument("--fused-adam", action="store_true", help="use fused CUDA Adam")
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--workers", type=int, default=4, help="total workers across native rollouts and search")
     parser.add_argument("--torch-threads", "--threads", type=int, default=1)
@@ -555,12 +593,27 @@ def parse_args(argv=None):
     if (not all(np.isfinite(x) and x > 0 for x in positive)
             or not all(np.isfinite(x) and x >= 0 for x in nonnegative) or not 0 <= args.tau <= 1):
         parser.error("invalid temperature, weight, search, optimizer or memory setting")
-    if any(not 0 <= seed < 2**64 for seed in (args.seed_base, args.seed, args.search_seed)):
+    if any(seed is not None and not 0 <= seed < 2**64
+           for seed in (args.seed_base, args.reseed_base, args.seed, args.search_seed)):
         parser.error("seeds must be uint64")
     if args.early_stop_dev2_drop is not None and (not args.eval_baseline or args.early_stop_dev2_drop < 0):
         parser.error("--early-stop-dev2-drop requires --eval-baseline and a nonnegative threshold")
     if args.init.resolve() in {args.out.resolve(), last_checkpoint_path(args.out).resolve()}:
         parser.error("output checkpoints must differ from --init")
+    if not np.isfinite(args.poll_interval) or args.poll_interval <= 0 or args.max_shards < 0 or args.publish_every < 1:
+        parser.error("--poll-interval and --publish-every must be positive, --max-shards nonnegative")
+    if args.collect_only and args.train_from:
+        parser.error("--collect-only and --train-from are mutually exclusive")
+    if (args.forever or args.watch_weights) and not args.collect_only:
+        parser.error("--forever and --watch-weights require --collect-only")
+    if (args.follow_shards or args.publish_weights or args.max_shards) and not args.train_from:
+        parser.error("--follow-shards, --max-shards and --publish-weights require --train-from")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.shard_tag):
+        parser.error("invalid --shard-tag")
+    if args.publish_weights and args.publish_weights.resolve() in {
+        args.init.resolve(), args.out.resolve(), last_checkpoint_path(args.out).resolve(), metrics_path(args.out).resolve(),
+    }:
+        parser.error("--publish-weights must be separate from init, best, last and metrics")
     return args
 
 
@@ -596,128 +649,325 @@ def git_commit() -> str:
         return "unknown"
 
 
-def collect_to_shards(args) -> int:
-    """Collect rollouts into shard files and exit.
+@contextmanager
+def stop_after_shard():
+    stopping = Event()
+    def request_stop(signum, frame):
+        stopping.set()
+    previous = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        yield stopping
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
-    This is the half of the loop that needs a GPU and the simulator; training only needs
-    the shards. Splitting them lets several collectors run in parallel, which measured
-    1.70x aggregate on one card against a single process.
-    """
+
+@contextmanager
+def exclusive_lock(path, *, blocking=True):
+    with path.open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise SystemExit(f"already running: {path}") from None
+        yield
+
+
+class StudentWeights:
+    """Read the opened inode and update existing tensors used by captured graphs."""
+
+    def __init__(self, init, path):
+        self.path = path
+        self.signature = None
+        self.version = 0
+        self.mtime_ns = init.stat().st_mtime_ns
+
+    def reload(self, model, device):
+        if self.path is None:
+            return None
+        try:
+            handle = self.path.open("rb")
+        except FileNotFoundError:
+            return None
+        with handle:
+            stat = os.fstat(handle.fileno())
+            signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            if signature == self.signature:
+                return None
+            started = time.monotonic()
+            payload = torch.load(handle, map_location="cpu", weights_only=False)
+        if (not isinstance(payload, dict) or payload.get("format") != CHECKPOINT_FORMAT
+                or payload.get("abi") != ABI):
+            raise ValueError(f"{self.path}: invalid offline weights format or ABI")
+        _check_checkpoint_compat(payload)
+        version = payload.get("weights_version")
+        if type(version) is not int or version <= self.version:
+            raise ValueError(f"{self.path}: expected weights_version > {self.version}, got {version!r}")
+        if payload["model"]["config"] != model.policy.spec():
+            raise ValueError(f"{self.path}: student policy architecture changed")
+        model.policy.load_state_dict(payload["model"]["state_dict"], strict=True)
+        model.battle_critic.load_state_dict(payload["ppo_battle_critic"], strict=True)
+        model.outside_critic.load_state_dict(payload["ppo_outside_critic"], strict=True)
+        if torch.device(device).type == "cuda":
+            torch.cuda.synchronize(device)
+        self.signature, self.version, self.mtime_ns = signature, version, stat.st_mtime_ns
+        return dict(event="weights_reloaded", weights_version=version, weights_mtime_ns=self.mtime_ns,
+                    source_shard=payload.get("source_shard"), reload_seconds=time.monotonic() - started)
+
+
+def publish_student(path, payload, model, version, shard):
+    def state(module):
+        return {name: tensor.detach().cpu() for name, tensor in module.state_dict().items()}
+
+    weights = {key: payload[key] for key in ("format", "abi", "contract", "feature_schema")}
+    weights.update(
+        model=dict(module=payload["model"]["module"], config=model.policy.spec(), state_dict=state(model.policy)),
+        ppo_dual_critic=True, ppo_battle_critic=state(model.battle_critic),
+        ppo_outside_critic=state(model.outside_critic), objective="ppo", created_unix=int(time.time()),
+        weights_version=version, source_shard=shard,
+    )
+    save_checkpoint(path, weights)
+    return path.stat().st_mtime_ns
+
+
+class CollectorManifest:
+    """Share a data contract and reserve disjoint shard names and campaign seeds."""
+
+    def __init__(self, args, seed_base, held_out):
+        self.directory = args.shard_dir
+        self.path = self.directory / "manifest.json"
+        self.held_out = held_out
+        self.tag = args.shard_tag
+        with args.init.open("rb") as handle:
+            init_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+        with args.preregistration.open("rb") as handle:
+            preregistration_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+        self.settings = dict(
+            method="on_policy_reverse_kl", kind="rollout_shards", commit=git_commit(),
+            seed_base=seed_base, seed=args.seed, batch_size=args.batch_size, sims=args.sims,
+            k=args.k, tau=args.tau, dagger_beta=args.dagger_beta, frozen_teacher=args.frozen_teacher,
+            strength=args.strength, min_visits=args.min_visits, teacher_delta_clamp=args.teacher_delta_clamp,
+            battle_ppo_weight=args.battle_ppo_weight, rollout_temp=args.rollout_temp,
+            camp_rollout_temp=args.camp_rollout_temp, max_decisions=args.max_decisions,
+            max_battle_actions=args.max_battle_actions, init=str(args.init.resolve()), init_sha256=init_sha256,
+            preregistration_sha256=preregistration_sha256)
+        self.provenance = dict(
+            shard_tag=self.tag, seed_base=seed_base, seed=args.seed, search_seed=args.search_seed,
+            iterations=None if args.forever else args.iterations, device=args.device, cpu_bf16=args.cpu_bf16,
+            fast_inference=args.fast_inference, fast_precision=os.environ.get("ASTRA_FAST_PRECISION", "bf16"),
+            workers=args.workers, torch_threads=args.torch_threads, commit=self.settings["commit"],
+            watch_weights=str(args.watch_weights.resolve()) if args.watch_weights else None,
+        )
+        self.batch_size = args.batch_size
+
+    @contextmanager
+    def edit(self):
+        # Only metadata and reservations are locked. Collection stays parallel.
+        with exclusive_lock(self.directory / ".manifest.lock"):
+            if self.path.is_file():
+                current = json.loads(self.path.read_text())
+                for key in self.settings.keys() - {"commit", "seed_base", "seed"}:
+                    previous = current.get(key, self.settings[key])
+                    if key == "init":
+                        previous = str(Path(previous).resolve())
+                    if previous != self.settings[key]:
+                        raise SystemExit(f"{self.path}: {key} differs ({previous!r} vs {self.settings[key]!r})")
+                    current.setdefault(key, self.settings[key])
+            else:
+                current = dict(self.settings, collectors=[], shards=[])
+            yield current
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(current, indent=2, allow_nan=False) + "\n")
+            os.replace(tmp, self.path)
+
+    def register(self):
+        with self.edit() as current:
+            collectors = current.setdefault("collectors", [])
+            for collector in collectors:
+                if "seed_next" in collector:
+                    continue
+                # Legacy manifests only registered the intended count before writing shards.
+                # Reserve the intended legacy range, including any interrupted shard.
+                tag = collector["shard_tag"]
+                pattern = re.compile(rf"{re.escape(tag)}-(\d+)\.npz")
+                last = max((int(match[1]) for path in self.directory.glob("*.npz")
+                            if (match := pattern.fullmatch(path.name))), default=0)
+                last = max(last, collector["iterations"])
+                generator = DynamicSeedGenerator(collector["seed_base"], excluded=self.held_out)
+                for _ in range(last):
+                    seeds = generator.next_batch(self.batch_size)
+                collector.update(last_reserved=last, seed_next=seeds[-1] + 1 if last else collector["seed_base"])
+            entry = next((c for c in collectors if c["shard_tag"] == self.tag), None)
+            if entry is None:
+                if any(c["seed_base"] == self.provenance["seed_base"] for c in collectors):
+                    raise SystemExit(f"{self.path}: collector seed base already in use")
+                entry = dict(last_reserved=0, seed_next=self.provenance["seed_base"])
+                collectors.append(entry)
+            else:
+                for key in ("seed_base", "seed"):
+                    if entry[key] != self.provenance[key]:
+                        raise SystemExit(f"{self.path}: {self.tag} cannot change its {key}")
+            entry.update(self.provenance, complete=False)
+            current["complete"] = False
+
+    def reserve(self):
+        with self.edit() as current:
+            entry = next(c for c in current["collectors"] if c["shard_tag"] == self.tag)
+            iteration = entry["last_reserved"] + 1
+            path = self.directory / f"{self.tag}-{iteration:05d}.npz"
+            if path.exists():
+                raise SystemExit(f"{path}: refusing to overwrite an existing shard")
+            seeds = DynamicSeedGenerator(entry["seed_next"], excluded=self.held_out).next_batch(self.batch_size)
+            for other in current["collectors"]:
+                if other is entry:
+                    continue
+                other_limit = other["seed_next"]
+                if entry["seed_next"] < max(other_limit, other["seed_base"] + 1) and seeds[-1] >= other["seed_base"]:
+                    raise SystemExit(f"{self.path}: seed reservation for {self.tag} overlaps {other['shard_tag']}")
+            entry.update(last_reserved=iteration, seed_next=seeds[-1] + 1)
+        return iteration, path, seeds
+
+    def record(self, name=None, complete=False):
+        with self.edit() as current:
+            if name is not None:
+                current.setdefault("shards", []).append(name)
+            if complete:
+                entry = next(c for c in current["collectors"] if c["shard_tag"] == self.tag)
+                entry["complete"] = True
+                current["complete"] = all(c.get("complete", True) for c in current["collectors"])
+
+
+def collect_to_shards(args, stopping) -> int:
+    """Collect independent shards, swapping student weights only at boundaries."""
     if args.shard_dir is None:
         raise SystemExit("--collect-only requires --shard-dir")
     torch.set_num_threads(args.torch_threads)
     device = torch.device(args.device)
     if device.type == "cuda":
         total = torch.cuda.get_device_properties(device).total_memory
-        torch.cuda.set_per_process_memory_fraction(
-            min(1.0, args.cuda_memory_gib * 2**30 / total), device)
+        torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_memory_gib * 2**30 / total), device)
     torch.manual_seed(args.seed)
     _, held_out = seed_splits(args.preregistration, args.eval_episodes)
     seed_base, rng = collector_rng(args)
-    seed_generator = DynamicSeedGenerator(seed_base, excluded=held_out)
-    _, model, teacher = build_model_and_teacher(args, device)
-    infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference)
-    teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference)
-                     if teacher is not None else None)
-
     args.shard_dir.mkdir(parents=True, exist_ok=True)
-    settings = dict(
-        method="on_policy_reverse_kl", kind="rollout_shards", commit=git_commit(),
-        seed_base=seed_base, seed=args.seed, batch_size=args.batch_size, sims=args.sims,
-        k=args.k, tau=args.tau, dagger_beta=args.dagger_beta,
-        battle_ppo_weight=args.battle_ppo_weight, rollout_temp=args.rollout_temp,
-        camp_rollout_temp=args.camp_rollout_temp, max_decisions=args.max_decisions,
-        max_battle_actions=args.max_battle_actions, init=str(args.init))
-    manifest_path = args.shard_dir / "manifest.json"
-    collector = dict(shard_tag=args.shard_tag, seed_base=seed_base, seed=args.seed,
-                     iterations=args.iterations)
-
-    def merge_manifest(extra_shards: list[str] | None = None, complete: bool = False) -> dict:
-        """Merge this collector into the shared manifest under an exclusive lock.
-
-        Only the manifest write is locked, not the collection: holding the lock for the
-        whole run serialises collectors, and a measured run showed per-round time going
-        from 60 s to 124 s because of exactly that. Each merge re-reads the file so a
-        concurrent writer's entries are preserved instead of overwritten.
-        """
-        import fcntl
-        with (args.shard_dir / ".manifest.lock").open("w") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            if manifest_path.is_file():
-                current = json.loads(manifest_path.read_text())
-                for key in ("batch_size", "sims", "k", "tau", "dagger_beta",
-                            "battle_ppo_weight", "max_decisions", "max_battle_actions", "init"):
-                    if key in current and current[key] != settings[key]:
-                        raise SystemExit(
-                            f"{manifest_path}: {key} differs from the existing manifest "
-                            f"({current[key]!r} vs {settings[key]!r})")
-                tags = {c["shard_tag"] for c in current.get("collectors", [])}
-                if args.shard_tag not in tags:
-                    current.setdefault("collectors", []).append(collector)
-                merged = current
-            else:
-                settings["collectors"] = [collector]
-                settings.setdefault("shards", [])
-                merged = settings
-            if extra_shards:
-                merged["shards"] = sorted(set(merged.get("shards", [])) | set(extra_shards))
-            if complete:
-                merged["complete"] = True
-            manifest_path.write_text(json.dumps(merged, indent=2) + "\n")
-            return merged
-
-    # Register this collector before collecting, so a crash still leaves a record.
-    merge_manifest()
-
-    written = []
-    for iteration in range(1, args.iterations + 1):
-        started = time.monotonic()
-        seeds = seed_generator.next_batch(args.batch_size)
-        rollout, metrics = collect(model, seeds, args, rng, infer=infer, teacher_infer=teacher_infer)
-        path = args.shard_dir / f"{args.shard_tag}-{iteration:05d}.npz"
-        rollout.save(path)
-        record = dict(shard=str(path.name), iteration=iteration, seed_first=seeds[0],
-                      seed_last=seeds[-1], seconds=time.monotonic() - started, **metrics)
-        written.append(record)
-        del rollout
-        print(json.dumps(record, allow_nan=False), flush=True)
-    merge_manifest([r["shard"] for r in written], complete=True)
-    print(json.dumps({"event": "collect_done", "shards": len(written),
-                      "dir": str(args.shard_dir)}), flush=True)
+    with exclusive_lock(args.shard_dir / f".collector-{args.shard_tag}.lock", blocking=False):
+        manifest = CollectorManifest(args, seed_base, held_out)
+        manifest.register()
+        _, model, teacher = build_model_and_teacher(args, device)
+        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference, cpu_bf16=args.cpu_bf16)
+        teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference,
+                                   cpu_bf16=args.cpu_bf16) if teacher is not None else None)
+        weights = StudentWeights(args.init, args.watch_weights)
+        written = 0
+        while not stopping.is_set() and (args.forever or written < args.iterations):
+            started = time.monotonic()
+            reloaded = weights.reload(model, device)
+            if reloaded:
+                print(json.dumps(reloaded, allow_nan=False), flush=True)
+            if stopping.is_set():
+                break
+            iteration, path, seeds = manifest.reserve()
+            # Including the reserved index gives each shard its own sampling stream even on restart.
+            if args.forever or args.watch_weights or iteration != written + 1:
+                rng = np.random.default_rng([args.seed, seed_base & 0xFFFFFFFF, iteration - 1])
+            rollout, metrics = collect(model, seeds, args, rng, infer=infer, teacher_infer=teacher_infer)
+            collected = time.monotonic()
+            provenance = dict(shard_tag=args.shard_tag, seed_first=seeds[0], seed_last=seeds[-1],
+                              weights_version=weights.version, weights_mtime_ns=weights.mtime_ns)
+            rollout.provenance = provenance
+            rollout.save(path)
+            manifest.record(path.name)
+            written += 1
+            del rollout
+            record = dict(shard=path.name, iteration=iteration, **provenance, **metrics,
+                          collect_seconds=collected - started, write_seconds=time.monotonic() - collected,
+                          seconds=time.monotonic() - started)
+            print(json.dumps(record, allow_nan=False), flush=True)
+        manifest.record(complete=True)
+    print(json.dumps(dict(event="collect_done", shards=written, dir=str(args.shard_dir),
+                          interrupted=stopping.is_set())), flush=True)
     return 0
 
 
-def train_from_shards(args) -> int:
-    """Train from shard directories written by --collect-only.
+class ShardQueue:
+    def __init__(self, directories, follow):
+        self.directories = tuple(dict.fromkeys(directory.resolve() for directory in directories))
+        self.follow = follow
+        self.validated = set()
+        self.seen = set()
 
-    No simulator and no search here: this half needs only the shards, a GPU for the
-    forwards, and the dev2 evaluator.
-    """
+    def scan(self):
+        ready = []
+        for directory in self.directories:
+            if directory not in self.validated:
+                manifest = directory / "manifest.json"
+                try:
+                    kind = json.loads(manifest.read_text()).get("kind")
+                except FileNotFoundError:
+                    if self.follow:
+                        continue
+                    raise SystemExit(f"{manifest} missing; was this collected with --collect-only?") from None
+                if kind != "rollout_shards":
+                    raise SystemExit(f"{manifest}: not a rollout shard manifest")
+                self.validated.add(directory)
+            for shard in directory.glob("*.npz"):
+                if shard in self.seen or shard.name.startswith(".") or shard.name.endswith(".tmp.npz"):
+                    continue
+                try:
+                    stat = shard.stat()
+                except FileNotFoundError:
+                    continue
+                if shard.is_file():
+                    ready.append((shard, stat.st_mtime_ns))
+        if self.follow and len(self.validated) != len(self.directories):
+            return []
+        # Retain the legacy lexical order for offline training.
+        if self.follow:
+            ready.sort(key=lambda item: (item[1], item[0].name, item[0]))
+        else:
+            ready.sort(key=lambda item: (self.directories.index(item[0].parent), item[0].name))
+        return ready
+
+
+def train_from_shards(args, stopping) -> int:
+    """Train from a finite snapshot or follow a live, atomically published shard queue."""
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    resident = args.follow_shards or args.publish_weights is not None
+    lock = args.out.with_name(args.out.name + ".trainer.lock")
+    with exclusive_lock(lock, blocking=False) if resident else nullcontext():
+        if resident:
+            outputs = [args.out, last_checkpoint_path(args.out), metrics_path(args.out)]
+            if args.publish_weights:
+                args.publish_weights.parent.mkdir(parents=True, exist_ok=True)
+                # Also claim the publication path, even if another trainer picks a different --out.
+                with exclusive_lock(args.publish_weights.with_name(args.publish_weights.name + ".publisher.lock"),
+                                    blocking=False):
+                    outputs.append(args.publish_weights)
+                    return _train_from_shards(args, stopping, outputs)
+            return _train_from_shards(args, stopping, outputs)
+        return _train_from_shards(args, stopping, [])
+
+
+def _train_from_shards(args, stopping, fresh_outputs):
+    if existing := next((path for path in fresh_outputs if path.exists()), None):
+        raise SystemExit(f"{existing} already exists; use a fresh trainer output directory")
+    queue = ShardQueue(args.train_from, args.follow_shards)
+    ready = queue.scan()
+    if not ready and not args.follow_shards:
+        raise SystemExit("no shards found; nothing to train on")
+    limit = args.max_shards or None
+    if not args.follow_shards:
+        limit = min(limit, len(ready)) if limit else len(ready)
+
     torch.set_num_threads(args.torch_threads)
     device = torch.device(args.device)
     if device.type == "cuda":
         total = torch.cuda.get_device_properties(device).total_memory
-        torch.cuda.set_per_process_memory_fraction(
-            min(1.0, args.cuda_memory_gib * 2**30 / total), device)
+        torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_memory_gib * 2**30 / total), device)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
-
-    shards: list[Path] = []
-    for directory in args.train_from:
-        manifest_path = Path(directory) / "manifest.json"
-        if not manifest_path.is_file():
-            raise SystemExit(f"{manifest_path} missing; was this collected with --collect-only?")
-        manifest = json.loads(manifest_path.read_text())
-        if manifest.get("kind") != "rollout_shards":
-            raise SystemExit(f"{manifest_path}: not a rollout shard manifest")
-        shards.extend(sorted(Path(directory).glob("*.npz")))
-    if not shards:
-        raise SystemExit("no shards found; nothing to train on")
-
     dev_seeds, _ = seed_splits(args.preregistration, args.eval_episodes)
     payload, model, _ = build_model_and_teacher(args, device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, foreach=False)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    optimizer = make_optimizer(model, args)
     best = (-1, -1)
     history: list[dict] = []
 
@@ -726,50 +976,85 @@ def train_from_shards(args) -> int:
             model.policy, dev_seeds, mode="model", workers=args.workers, device=args.device,
             batch_size=args.eval_batch_size, max_decisions=args.max_decisions,
             max_battle_actions=args.max_battle_actions)
-        return dict(dev2_wins=summary["wins"],
-                    dev2_mean_clears=summary["total_cleared"] / len(dev_seeds))
+        return dict(dev2_wins=summary["wins"], dev2_mean_clears=summary["total_cleared"] / len(dev_seeds))
 
-    with metrics_path(args.out).open("w") as metrics_file:
+    iteration, version, published_mtime_ns = 0, 0, None
+    with metrics_path(args.out).open("x" if fresh_outputs else "w") as metrics_file:
         def emit(record):
             line = json.dumps(record, allow_nan=False)
             print(line, flush=True)
             metrics_file.write(line + "\n")
             metrics_file.flush()
 
-        if args.eval_baseline:
+        if args.eval_baseline and not stopping.is_set():
             emit(dict(iteration=0, **greedy_dev2()))
-        for iteration, shard in enumerate(shards, start=1):
+        idle_since = None
+        while not stopping.is_set() and (limit is None or iteration < limit):
+            if args.follow_shards:
+                ready = queue.scan()
+            if not ready:
+                if idle_since is None:
+                    idle_since = time.monotonic()
+                    emit(dict(event="trainer_idle", queue_depth=0, waiting_manifests=
+                              len(queue.directories) - len(queue.validated), weights_version=version))
+                stopping.wait(args.poll_interval)
+                continue
+            idle_seconds = 0.0 if idle_since is None else time.monotonic() - idle_since
+            idle_since = None
+            shard, mtime_ns = ready[0]
+            queue_depth = len(ready)
+            if not args.follow_shards:
+                ready = ready[1:]
+            if stopping.is_set():
+                break
             started = time.monotonic()
+            shard_age = max(0.0, (time.time_ns() - mtime_ns) / 1e9)
+            iteration += 1
             rollout = Rollout.load(shard)
-            record = dict(iteration=iteration, shard=shard.name,
-                          rows=int(len(rollout.actions)),
+            provenance = rollout.provenance or {}
+            loaded = time.monotonic()
+            record = dict(iteration=iteration, shard=shard.name, source_path=str(shard),
+                          rows=int(len(rollout.actions)), queue_depth=queue_depth, shard_age_seconds=shard_age,
+                          load_seconds=loaded - started, idle_seconds=idle_seconds,
+                          shard_weights_version=provenance.get("weights_version"),
+                          shard_weights_mtime_ns=provenance.get("weights_mtime_ns"),
                           **update(model, optimizer, rollout, args, rng))
             del rollout
-            if iteration % args.eval_every == 0 or iteration == len(shards):
+            queue.seen.add(shard)
+            record["update_seconds"] = time.monotonic() - loaded
+            if args.publish_weights and iteration % args.publish_every == 0:
+                publish_started = time.monotonic()
+                version = iteration
+                published_mtime_ns = publish_student(args.publish_weights, payload, model, version, shard.name)
+                record["publish_seconds"] = time.monotonic() - publish_started
+            record.update(weights_version=version, weights_mtime_ns=published_mtime_ns)
+            if iteration % args.eval_every == 0 or iteration == limit:
+                eval_started = time.monotonic()
                 record.update(greedy_dev2())
+                record["eval_seconds"] = time.monotonic() - eval_started
             record["seconds_per_iter"] = time.monotonic() - started
-            history.append(record)
             if record.get("dev2_wins") is not None:
-                snapshot = _snapshot_ppo_payload(payload, model, optimizer, {}, iteration,
-                                                 record, history)
+                history.append(record)
+                snapshot = _snapshot_ppo_payload(payload, model, optimizer, {}, iteration, record, history)
                 save_checkpoint(last_checkpoint_path(args.out), snapshot)
                 score = (record["dev2_wins"], record["dev2_mean_clears"])
                 if score > best:
                     save_checkpoint(args.out, snapshot)
                     best = score
                 del snapshot
+            elif not args.follow_shards:
+                history.append(record)
             emit(record)
-    print(json.dumps({"event": "train_done", "shards": len(shards),
-                      "best_dev2": best[0]}), flush=True)
+    print(json.dumps(dict(event="train_done", shards=iteration, best_dev2=best[0],
+                          weights_version=version, interrupted=stopping.is_set())), flush=True)
     return 0
 
 
 def main(argv=None):
     args = parse_args(argv)
-    if args.collect_only:
-        return collect_to_shards(args)
-    if args.train_from:
-        return train_from_shards(args)
+    if args.collect_only or args.train_from:
+        with stop_after_shard() as stopping:
+            return collect_to_shards(args, stopping) if args.collect_only else train_from_shards(args, stopping)
     torch.set_num_threads(args.torch_threads)
     device = torch.device(args.device)
     if device.type == "cuda":
@@ -784,7 +1069,7 @@ def main(argv=None):
                       battle_critic_state=payload.get("ppo_battle_critic"),
                       outside_critic_state=payload.get("ppo_outside_critic")).to(device)
     teacher = copy.deepcopy(model).eval().requires_grad_(False) if args.frozen_teacher else None
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, foreach=False)
+    optimizer = make_optimizer(model, args)
     settings = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     settings["clear_reward"] = REWARD.clear
     training = dict(method="on_policy_reverse_kl", settings=settings, gamma=1.0, single_battle=False,
@@ -815,8 +1100,8 @@ def main(argv=None):
         baseline = greedy_dev2() if args.eval_baseline else None
         if baseline is not None:
             emit(metrics_file, dict(iteration=0, **baseline))
-        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference)
-        teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference)
+        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference, cpu_bf16=args.cpu_bf16)
+        teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference, cpu_bf16=args.cpu_bf16)
                          if teacher is not None else None)
         for iteration in range(1, args.iterations + 1):
             started = time.monotonic()
@@ -850,4 +1135,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
