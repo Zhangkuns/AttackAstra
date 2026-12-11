@@ -75,6 +75,8 @@ def _amp_dtype() -> torch.dtype:
     mode = os.environ.get("ASTRA_FAST_PRECISION", "bf16").strip().lower()
     if mode in ("fp32", "float32"):
         return torch.float32
+    if mode in ("fp16", "float16"):
+        return torch.float16
     return torch.bfloat16
 
 
@@ -146,8 +148,10 @@ class FastEvalRunner:
         use_amp = amp_dtype != torch.float32
 
         heads = self.value_heads
+        use_compile = os.environ.get("ASTRA_FAST_NO_COMPILE", "").strip().lower() not in ("1", "true", "yes")
 
         def format_output(scores, hidden, legal, counters):
+            scores = scores.float()
             overflow = ((counters[0] > cap_b) | (counters[1] > cap_c)).to(torch.int32).unsqueeze(0)
             nonfinite = ((~torch.isfinite(scores)) & legal).any().to(torch.int32).unsqueeze(0)
             if heads is not None:
@@ -158,7 +162,6 @@ class FastEvalRunner:
             return torch.cat((actions, overflow, nonfinite), dim=0)
 
         if s_prev is not None:
-            @torch.compile(mode="default")
             def infer_fn(obs: torch.Tensor, legal: torch.Tensor, prev: torch.Tensor) -> torch.Tensor:
                 if use_amp:
                     with torch.amp.autocast("cuda", dtype=amp_dtype):
@@ -183,7 +186,6 @@ class FastEvalRunner:
                     )
                 return format_output(scores, hidden, legal, counters)
         else:
-            @torch.compile(mode="default")
             def infer_fn(obs: torch.Tensor, legal: torch.Tensor) -> torch.Tensor:
                 if use_amp:
                     with torch.amp.autocast("cuda", dtype=amp_dtype):
@@ -195,6 +197,9 @@ class FastEvalRunner:
                         obs, legal, cap_b=cap_b, cap_c=cap_c, packed_bits=False, canonical_board=True
                     )
                 return format_output(scores, hidden, legal, counters)
+
+        if use_compile:
+            infer_fn = torch.compile(infer_fn, mode="default")
 
         bb.eval()
         with torch.inference_mode():
@@ -310,7 +315,7 @@ class FastEvalRunner:
                     raise RuntimeError("nonfinite policy score for a legal action")
                 if self.value_heads is not None:
                     values = torch.cat([head(hidden.float()) for head in self.value_heads], dim=1)
-                    return scores.cpu().numpy(), values.cpu().numpy()
+                    return scores.float().cpu().numpy(), values.cpu().numpy()
                 return scores.argmax(dim=1).to(torch.int32).cpu().numpy()
 
         if nonfinite:
