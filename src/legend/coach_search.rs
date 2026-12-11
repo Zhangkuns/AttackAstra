@@ -8,6 +8,7 @@
 use super::campaign::{LegendBatch, LegendCampaign};
 use super::deep_search::SearchConfig;
 use super::teacher::{BattleTeacher, legend_teacher_decision};
+use super::LegendPhase;
 
 /// One root candidate as the Coach contract needs it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -29,6 +30,15 @@ pub struct CoachSearch {
     pub expansions: u32,
     pub truncated: bool,
     pub depth: u8,
+    /// The searched principal variation, starting with `action`.
+    ///
+    /// Each entry is itself the best searched action at that decision, produced by
+    /// stepping a clone of the position and searching again. It is *not* a replay of the
+    /// game's own future: the search resamples the tactical RNG at every root, so this is
+    /// the line the search believes strongest over plausible futures. `coach_search_slot`
+    /// leaves it empty, because a caller that asked for one decision should not pay for
+    /// three.
+    pub line: Vec<i32>,
 }
 
 /// Fixed output width so the FFI can write into a caller buffer.
@@ -45,6 +55,18 @@ pub fn coach_search_slot(
     decision_seed: u64,
 ) -> Option<CoachSearch> {
     let campaign = envs.get(slot)?;
+    // CONTRACT 1: Coach covers battle decisions only; draft and camp stay Intuition-only.
+    //
+    // This guard is load-bearing, not documentation. `legend_teacher_decision`'s draft arm
+    // evaluates a pick by stepping a clone and playing the resulting battle, which is
+    // correct for the *leader* pick (it reaches a battle) but not for the three champion
+    // picks, which do not. Reaching that arm with a partial draft dereferences a battle
+    // that does not exist yet. The old Coach entry point could not hit it because it
+    // required a restored snapshot, and a restored snapshot is always mid-battle; a live
+    // description can be any phase, so the phase is checked here.
+    if campaign.phase() != super::LegendPhase::Battle {
+        return None;
+    }
     let decision = legend_teacher_decision(campaign, BattleTeacher::Deep(config), decision_seed, 0)?;
     let mut out = CoachSearch {
         action: i32::from(decision.action),
@@ -69,6 +91,57 @@ pub fn coach_search_slot(
             score: c.score,
         })
         .collect();
+    Some(out)
+}
+
+/// Search one position and continue the line for up to `line_len` decisions.
+///
+/// Why a separate function rather than a flag on [`coach_search_slot`]: the line costs an
+/// extra search per move (roughly 3x at `line_len = 3`), and the training and archive
+/// paths call the slot form in a tight loop where that would be pure waste.
+///
+/// The line stops early -- rather than reporting a shorter one as if it were complete --
+/// when a step is illegal, when the phase leaves the battle (victory, defeat, camp), or
+/// when a later search produces no decision. `line.len() == 1` is a legitimate answer and
+/// means "one move was all this position gave me".
+pub fn coach_search_line(
+    campaign: &LegendCampaign,
+    config: SearchConfig,
+    decision_seed: u64,
+    line_len: usize,
+) -> Option<CoachSearch> {
+    let mut current = campaign.clone();
+    if current.phase() != LegendPhase::Battle {
+        return None;
+    }
+    let mut first: Option<CoachSearch> = None;
+    let mut line: Vec<i32> = Vec::with_capacity(line_len.max(1));
+    for step in 0..line_len.max(1) {
+        // A distinct decision seed per ply: reusing one would make the second search a
+        // rerun of the first search's sampled futures against a changed board, which is
+        // biased rather than merely correlated.
+        let seed = decision_seed ^ (step as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let Some(searched) = coach_search_slot(std::slice::from_ref(&current), 0, config, seed)
+        else {
+            break;
+        };
+        if searched.action < 0 {
+            break;
+        }
+        let action = searched.action;
+        if first.is_none() {
+            first = Some(searched);
+        }
+        line.push(action);
+        let Ok(action) = u16::try_from(action) else {
+            break;
+        };
+        if current.step(action).is_err() || current.phase() != LegendPhase::Battle {
+            break;
+        }
+    }
+    let mut out = first?;
+    out.line = line;
     Some(out)
 }
 

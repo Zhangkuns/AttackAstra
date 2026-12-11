@@ -79,9 +79,17 @@ fn play_first_battle(campaign: &mut LegendCampaign, planner_seed: u64) -> i32 {
     }
     match campaign.phase() {
         LegendPhase::Camp | LegendPhase::Victory => {
+            // `battle()` panics when the campaign is still in Draft, and reaching here in
+            // Draft is possible: a champion pick that fails to leave the draft lands in
+            // this arm. Reading the score off a battle that does not exist would abort the
+            // process, and an abort inside the simulator FFI takes the whole game down. A
+            // pick that cannot be evaluated is scored as a losing one instead, which is
+            // what it is: the draft did not progress.
+            let Some(battle) = campaign.battle_opt() else {
+                return -100_000 - steps as i32;
+            };
             100_000
-                + campaign
-                    .battle()
+                + battle
                     .units()
                     .iter()
                     .take(3)
@@ -90,8 +98,10 @@ fn play_first_battle(campaign: &mut LegendCampaign, planner_seed: u64) -> i32 {
                 - steps as i32
         }
         _ => {
-            let enemies_left = campaign
-                .battle()
+            let Some(battle) = campaign.battle_opt() else {
+                return -100_000 - steps as i32;
+            };
+            let enemies_left = battle
                 .units()
                 .iter()
                 .skip(3)

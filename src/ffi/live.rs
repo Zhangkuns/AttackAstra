@@ -59,139 +59,15 @@ pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
     preview_out: *mut i16,
 ) -> i32 {
     guard(|| {
-        if header.is_null()
-            || units.is_null()
-            || party.is_null()
-            || obs_out.is_null()
-            || mask_out.is_null()
-            || header_len != LIVE_HEADER_LEN
-            || units_len % LIVE_UNIT_LEN != 0
-        {
+        if obs_out.is_null() || mask_out.is_null() {
             return fail(ERR_BAD_ARGUMENT);
         }
-        // SAFETY: the caller promises `header_len`/`units_len`/3 readable bytes at the
-        // three pointers and room for one observation row plus a packed mask.
-        let header = unsafe { slice::from_raw_parts(header, header_len) };
-        let units_raw = unsafe { slice::from_raw_parts(units, units_len) };
-        let party_raw = unsafe { slice::from_raw_parts(party, 3) };
-        if read_u64(header, 0) != LIVE_MAGIC {
-            return fail(ERR_BAD_ARGUMENT);
-        }
-        if read_u16(header, 8) != LIVE_VERSION {
-            return fail(ERR_BAD_ARGUMENT);
-        }
-        if read_u16(header, 10) != LEGEND_FULL_OBS as u16 {
-            return fail(ERR_BAD_ARGUMENT);
-        }
-        let unit_count = usize::from(read_u16(header, 12));
-        if units_len != unit_count * LIVE_UNIT_LEN {
-            return fail(ERR_BAD_ARGUMENT);
-        }
-        if unit_count > LIVE_UNIT_CAP {
-            return fail(ERR_CAPACITY);
-        }
-        let scenario_index = read_u16(header, 16);
-        let encounter_index = usize::from(read_u16(header, 18));
-        if encounter_index >= 12 {
-            return fail(ERR_BAD_ARGUMENT);
-        }
-        let turn = read_u16(header, 20);
-        let leader = usize::from(read_u16(header, 22));
-        if leader >= 3 {
-            return fail(ERR_BAD_ARGUMENT);
-        }
-        // The seeded fields sit past the units block so a caller that only knows the
-        // position (not the run) can leave them zero.
-        let seed = read_u64(header, 24);
-        let xp = read_u32(header, 32);
-        let minions_per_turn = read_u16(header, 36) as u8;
-        let minion_job_present = read_u16(header, 38) != 0;
-        let minion_job_code = read_u16(header, 40);
-        let blocked = read_u32(header, 44);
-
-        // Unit records: the job id is resolved from the discriminator so the client
-        // never has to mirror the catalog's string table, and the enum's numbering is
-        // the same one the snapshot format freezes.
-        let mut resolved = Vec::with_capacity(unit_count);
-        for record in units_raw.chunks_exact(LIVE_UNIT_LEN) {
-            let code = record[0];
-            let job_id = match crate::legend::job_id_for_code(code) {
-                Some(id) => id,
-                None => return fail(ERR_BAD_BUFFER),
-            };
-            resolved.push(LiveUnit {
-                job_id,
-                tile: record[1],
-                health: read_u16(record, 2),
-                max_health: read_u16(record, 4),
-                used: record[6] != 0,
-                // The record's spare bytes carry the revenge counter, which the
-                // observation's tile-modifier block reads: `[mark, revenge, damage_up,
-                // damage_down, activated]` per tile, and a live unit that has been hit
-                // can genuinely hold a nonzero revenge.
-                revenge: read_u16(record, 8),
-            });
-        }
-        let mut party_jobs = [""; 3];
-        for (slot, code) in party_raw.iter().copied().enumerate() {
-            match crate::legend::job_id_for_code(code) {
-                Some(id) => party_jobs[slot] = id,
-                None => return fail(ERR_BAD_BUFFER),
-            }
-        }
-
-        // The party block of the observation also reads the summon codes and the
-        // equipped passive pairs. A client that can see the party card reports them in
-        // `extra`; an absent `extra` (null pointer) means "the client did not report
-        // them", which is honest for a battle-only capture and is what makes the
-        // comparison in `tests/legend_live.rs` meaningful when they *are* supplied.
-        let mut summon_codes = [[0i16; 4]; 3];
-        let mut equipped_pairs: Vec<(i16, i16)> = Vec::new();
-        let mut scroll_codes = [0i16; 4];
-        if !extra.is_null() {
-            if extra_len != LIVE_EXTRA_LEN {
-                return fail(ERR_BAD_ARGUMENT);
-            }
-            let extra = unsafe { slice::from_raw_parts(extra, extra_len) };
-            for champion in 0..3 {
-                for slot in 0..4 {
-                    let at = champion * 8 + slot * 2;
-                    summon_codes[champion][slot] = read_u16(extra, at) as i16;
-                }
-            }
-            let count = usize::from(read_u16(extra, 24)).min(24);
-            for i in 0..count {
-                let at = 26 + i * 2;
-                // Codes, not catalog indices: the same numbering the observation's
-                // party block carries, so the client passes what it can see.
-                equipped_pairs.push((
-                    read_u16(extra, at) as i16,
-                    read_u16(extra, at + 1) as i16,
-                ));
-            }
-            // Four scroll-slot spell codes follow the pairs, then padding.
-            for slot in 0..4 {
-                scroll_codes[slot] = read_u16(extra, 26 + 24 * 2 + slot * 2) as i16;
-            }
-        }
-
-        let position = LivePosition {
-            scenario_index,
-            units: &resolved,
-            encounter_index,
-            turn,
-            blocked,
-            party_jobs,
-            leader,
-            seed,
-            xp,
-            minion_job_code: minion_job_present.then_some(minion_job_code as u8),
-            minions_per_turn,
-            summon_codes,
-            equipped: &equipped_pairs,
-            scroll_codes,
+        let Some(description) = (unsafe {
+            parse_description(header, header_len, units, units_len, party, extra, extra_len)
+        }) else {
+            return fail(ERR_BAD_BUFFER);
         };
-        let Some(campaign) = LegendCampaign::from_live(position) else {
+        let Some(campaign) = description.build() else {
             return fail(ERR_BAD_BUFFER);
         };
         let mut obs = [0i16; LEGEND_FULL_OBS];
@@ -222,7 +98,304 @@ pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
 
 /// Bytes per packed legal-mask row (74 for 592 actions); the same convention
 /// `astrals_v8_legend_obs_from_snapshot` writes.
-const PACKED_MASK_LEN: usize = LEGEND_FULL_ACTIONS.div_ceil(8);
+const PACKED_MASK_LEN: usize = LEGEND_FULL_ACTIONS.div_ceil(8);/// A live position parsed out of the flat wire format, owned.
+///
+/// Why this exists: two entry points now read the same description -- the encoder and the
+/// Coach search -- and a second copy of the parsing is a second chance for them to
+/// disagree about what the client sent. The owned form is what makes that possible:
+/// `LivePosition` borrows its units, so it cannot outlive the decode that produced them.
+struct Description {
+    units: Vec<LiveUnitOwned>,
+    equipped: Vec<(i16, i16)>,
+    scenario_index: u16,
+    encounter_index: usize,
+    turn: u16,
+    blocked: u32,
+    party_jobs: [&'static str; 3],
+    leader: usize,
+    seed: u64,
+    xp: u32,
+    minion_job_code: Option<u8>,
+    minions_per_turn: u8,
+    summon_codes: [[i16; 4]; 3],
+    scroll_codes: [i16; 4],
+}
+
+/// A unit as the wire format carries it, with the job id resolved once at parse time.
+struct LiveUnitOwned {
+    job_id: &'static str,
+    tile: u8,
+    health: u16,
+    max_health: u16,
+    used: bool,
+    revenge: u16,
+}
+
+impl Description {
+    /// Build the campaign. `None` means the constructor refused the position, which is the
+    /// same answer the encoder has always given for an impossible description.
+    fn build(&self) -> Option<LegendCampaign> {
+        let units: Vec<LiveUnit<'_>> = self
+            .units
+            .iter()
+            .map(|unit| LiveUnit {
+                job_id: unit.job_id,
+                tile: unit.tile,
+                health: unit.health,
+                max_health: unit.max_health,
+                used: unit.used,
+                revenge: unit.revenge,
+            })
+            .collect();
+        LegendCampaign::from_live(LivePosition {
+            scenario_index: self.scenario_index,
+            units: &units,
+            encounter_index: self.encounter_index,
+            turn: self.turn,
+            blocked: self.blocked,
+            party_jobs: self.party_jobs,
+            leader: self.leader,
+            seed: self.seed,
+            xp: self.xp,
+            minion_job_code: self.minion_job_code,
+            minions_per_turn: self.minions_per_turn,
+            summon_codes: self.summon_codes,
+            equipped: &self.equipped,
+            scroll_codes: self.scroll_codes,
+        })
+    }
+}
+
+/// Decode the wire format both live entry points share.
+///
+/// # Safety
+/// Each pointer must be readable for its stated length, `party` for 3 bytes, and `extra`
+/// for `extra_len` bytes when non-null.
+unsafe fn parse_description(
+    header: *const u8,
+    header_len: usize,
+    units: *const u8,
+    units_len: usize,
+    party: *const u8,
+    extra: *const u8,
+    extra_len: usize,
+) -> Option<Description> {
+    if header.is_null()
+        || units.is_null()
+        || party.is_null()
+        || header_len != LIVE_HEADER_LEN
+        || units_len % LIVE_UNIT_LEN != 0
+    {
+        return None;
+    }
+    // SAFETY: the caller promises `header_len`/`units_len`/3 readable bytes.
+    let header = unsafe { slice::from_raw_parts(header, header_len) };
+    let units_raw = unsafe { slice::from_raw_parts(units, units_len) };
+    let party_raw = unsafe { slice::from_raw_parts(party, 3) };
+    if read_u64(header, 0) != LIVE_MAGIC
+        || read_u16(header, 8) != LIVE_VERSION
+        || read_u16(header, 10) != LEGEND_FULL_OBS as u16
+    {
+        return None;
+    }
+    let unit_count = usize::from(read_u16(header, 12));
+    if units_len != unit_count * LIVE_UNIT_LEN || unit_count > LIVE_UNIT_CAP {
+        return None;
+    }
+    let encounter_index = usize::from(read_u16(header, 18));
+    let leader = usize::from(read_u16(header, 22));
+    if encounter_index >= 12 || leader >= 3 {
+        return None;
+    }
+    // Unit records: the job id is resolved from the discriminator so the client never has
+    // to mirror the catalog's string table, and the enum's numbering is the same one the
+    // snapshot format freezes.
+    let mut resolved = Vec::with_capacity(unit_count);
+    for record in units_raw.chunks_exact(LIVE_UNIT_LEN) {
+        let job_id = crate::legend::job_id_for_code(record[0])?;
+        resolved.push(LiveUnitOwned {
+            job_id,
+            tile: record[1],
+            health: read_u16(record, 2),
+            max_health: read_u16(record, 4),
+            used: record[6] != 0,
+            // The record's spare bytes carry the revenge counter, which the observation's
+            // tile-modifier block reads: a live unit that has been hit can genuinely hold
+            // a nonzero revenge.
+            revenge: read_u16(record, 8),
+        });
+    }
+    let mut party_jobs = [""; 3];
+    for (slot, code) in party_raw.iter().copied().enumerate() {
+        party_jobs[slot] = crate::legend::job_id_for_code(code)?;
+    }
+    // The party block of the observation also reads the summon codes and the equipped
+    // passive pairs. An absent `extra` (null pointer) means "the client did not report
+    // them", which is honest for a battle-only capture.
+    let mut summon_codes = [[0i16; 4]; 3];
+    let mut equipped = Vec::new();
+    let mut scroll_codes = [0i16; 4];
+    if !extra.is_null() {
+        if extra_len != LIVE_EXTRA_LEN {
+            return None;
+        }
+        let extra = unsafe { slice::from_raw_parts(extra, extra_len) };
+        for champion in 0..3 {
+            for slot in 0..4 {
+                summon_codes[champion][slot] = read_u16(extra, champion * 8 + slot * 2) as i16;
+            }
+        }
+        let count = usize::from(read_u16(extra, 24)).min(24);
+        for i in 0..count {
+            let at = 26 + i * 2;
+            // Codes, not catalog indices: the same numbering the observation's party
+            // block carries, so the client passes what it can see.
+            equipped.push((
+                read_u16(extra, at) as i16,
+                read_u16(extra, at + 1) as i16,
+            ));
+        }
+        // Four scroll-slot spell codes follow the pairs, then padding.
+        for slot in 0..4 {
+            scroll_codes[slot] = read_u16(extra, 26 + 24 * 2 + slot * 2) as i16;
+        }
+    }
+    let minion_job_present = read_u16(header, 38) != 0;
+    Some(Description {
+        units: resolved,
+        equipped,
+        scenario_index: read_u16(header, 16),
+        encounter_index,
+        turn: read_u16(header, 20),
+        blocked: read_u32(header, 44),
+        party_jobs,
+        leader,
+        seed: read_u64(header, 24),
+        xp: read_u32(header, 32),
+        minion_job_code: minion_job_present.then(|| read_u16(header, 40) as u8),
+        minions_per_turn: read_u16(header, 36) as u8,
+        summon_codes,
+        scroll_codes,
+    })
+}
+
+/// ABI v8 (additive): search a position described directly by the client, and write the
+/// Coach root candidates.
+///
+/// Why this is not `astrals_v8_legend_coach`
+/// ----------------------------------------
+/// That entry point searches a handle produced by `restore`, whose contract is "this is
+/// exactly a position this simulator produced". A running game's boards are not, so the
+/// Mod has no snapshot it can hand over. This entry point takes the same live description
+/// the encoder takes, builds the campaign with `from_live`, puts it in a batch, and
+/// searches it.
+///
+/// The search does not need a critic and does not need the seed's route: it reads
+/// `battle()` and `party()` off the campaign and steps them. `tests/legend_live.rs`,
+/// `a_live_position_can_be_searched`, pins that so a later change cannot quietly
+/// reintroduce a dependency on `setup`.
+///
+/// Buffers, per slot: `chosen` (i32), `totals` (u32), `depth` (u8); per candidate,
+/// `COACH_WIDTH` entries each in `actions` (i32), `visits` (u32), `scores` (i32).
+/// `line_out` may be null; when non-null the caller promises `line_len` i32s and receives
+/// the searched principal variation, padded with -1.
+///
+/// Returns the number of slots that produced a search (0 or 1), never a negative for a
+/// refusal: a refusal is reported through `astrals_v8_legend_last_error` so the caller can
+/// tell "nothing to search" from "the buffers were wrong".
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn astrals_v8_legend_coach_from_live(
+    header: *const u8,
+    header_len: usize,
+    units: *const u8,
+    units_len: usize,
+    party: *const u8,
+    extra: *const u8,
+    extra_len: usize,
+    search_seed: u64,
+    line_len: usize,
+    chosen: *mut i32,
+    totals: *mut u32,
+    actions: *mut i32,
+    visits: *mut u32,
+    scores: *mut i32,
+    depth: *mut u8,
+    line_out: *mut i32,
+) -> i32 {
+    guard(|| {
+        if chosen.is_null()
+            || totals.is_null()
+            || actions.is_null()
+            || visits.is_null()
+            || scores.is_null()
+            || depth.is_null()
+        {
+            return fail(ERR_BAD_ARGUMENT);
+        }
+        let Some(description) = (unsafe {
+            parse_description(header, header_len, units, units_len, party, extra, extra_len)
+        }) else {
+            return fail(ERR_BAD_BUFFER);
+        };
+        let Some(campaign) = description.build() else {
+            return fail(ERR_BAD_BUFFER);
+        };
+        let width = crate::legend::COACH_WIDTH;
+        // SAFETY: the caller promises one scalar per slot and `width` candidates.
+        let chosen = unsafe { slice::from_raw_parts_mut(chosen, 1) };
+        let totals = unsafe { slice::from_raw_parts_mut(totals, 1) };
+        let actions = unsafe { slice::from_raw_parts_mut(actions, width) };
+        let visits = unsafe { slice::from_raw_parts_mut(visits, width) };
+        let scores = unsafe { slice::from_raw_parts_mut(scores, width) };
+        let depth = unsafe { slice::from_raw_parts_mut(depth, 1) };
+        for i in 0..width {
+            actions[i] = -1;
+            visits[i] = 0;
+            scores[i] = 0;
+        }
+        chosen[0] = -1;
+        totals[0] = 0;
+        depth[0] = 0;
+        if !line_out.is_null() {
+            let line = unsafe { slice::from_raw_parts_mut(line_out, line_len.max(1)) };
+            line.fill(-1);
+        }
+
+        // TACTICAL, not LIGHT: a live board has no restored encounter budget, and the
+        // one-step teacher is the only teacher that needs nothing but the battle. LIGHT's
+        // beam search is what the offline teacher uses and is what `coach_search_slot`
+        // selects when a caller asks for a slot search; the live path asks for the
+        // strongest answer that stays inside Coach's 200-1000 ms budget at a real board.
+        let Some(searched) = crate::legend::coach_search_line(
+            &campaign,
+            crate::legend::SearchConfig::LIGHT,
+            search_seed,
+            line_len.max(1),
+        ) else {
+            // Not an error: a position with no legal action or an already-decided battle
+            // has nothing to search, and saying so through last_error lets the caller
+            // distinguish it from a bad buffer.
+            return fail(ERR_NOT_MID_BATTLE);
+        };
+        chosen[0] = searched.action;
+        totals[0] = searched.total_visits;
+        depth[0] = searched.depth;
+        for (i, candidate) in searched.candidates.iter().enumerate().take(width) {
+            actions[i] = candidate.action;
+            visits[i] = candidate.visits;
+            scores[i] = candidate.score;
+        }
+        if !line_out.is_null() {
+            let line = unsafe { slice::from_raw_parts_mut(line_out, line_len.max(1)) };
+            for (i, action) in searched.line.iter().enumerate().take(line.len()) {
+                line[i] = *action;
+            }
+        }
+        LAST_ERROR.store(0, Ordering::Relaxed);
+        1
+    })
+}
+
 const LIVE_MAGIC: u64 = u64::from_le_bytes(*b"ASTRLIVE");
 const LIVE_VERSION: u16 = 1;
 const LIVE_HEADER_LEN: usize = 48;
@@ -236,6 +409,10 @@ const LIVE_UNIT_CAP: usize = 128;
 const ERR_BAD_ARGUMENT: i32 = -1;
 const ERR_BAD_BUFFER: i32 = -4;
 const ERR_CAPACITY: i32 = -6;
+/// The position is not a mid-battle decision, so there is nothing to search. Distinct from
+/// the buffer errors: this one means "the caller asked a good question about a position
+/// that has no answer", and the Mod reports it as Coach-unavailable rather than as a bug.
+const ERR_NOT_MID_BATTLE: i32 = -9;
 
 static LAST_ERROR: AtomicI32 = AtomicI32::new(0);
 

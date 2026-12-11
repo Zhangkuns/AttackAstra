@@ -23,7 +23,9 @@ pub use campaign::{
 };
 pub(crate) use campaign::{LEGEND_OBS, LEGEND_V2_OBS, LEGEND_V3_OBS, LEGEND_V5_OBS};
 pub use deep_search::{CandidateScore, SearchConfig, SearchResult, legend_deep_search};
-pub use coach_search::{COACH_WIDTH, CoachCandidate, CoachSearch, coach_search_slot};
+pub use coach_search::{
+    COACH_WIDTH, CoachCandidate, CoachSearch, coach_search_line, coach_search_slot,
+};
 pub use campaign::{TOTAL_LEN as LEGEND_SNAPSHOT_LEN, layout_rows};
 
 /// Catalog id for a `Job` discriminator, for callers that speak the wire numbering

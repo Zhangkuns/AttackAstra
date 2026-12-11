@@ -246,6 +246,17 @@ impl LegendCampaign {
             .as_ref()
             .expect("battle requested before roster selection")
     }
+
+    /// The battle, or `None` in Draft.
+    ///
+    /// Use this wherever the caller can legitimately be in another phase: a panic inside
+    /// the simulator FFI is an abort, and `panic = "abort"` in the Mod's native crate means
+    /// it takes the game down with it. `battle()` stays panicking for the places that have
+    /// already established the phase, because there a `None` would be a silent wrong answer
+    /// rather than a loud one.
+    pub fn battle_opt(&self) -> Option<&LegendBattle> {
+        self.battle.as_ref()
+    }
     #[cfg(test)]
     pub(super) fn set_abattoir_fixture(&mut self) {
         self.battle.as_mut().unwrap().set_abattoir_fixture();
