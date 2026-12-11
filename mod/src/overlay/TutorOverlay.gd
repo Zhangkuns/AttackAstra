@@ -189,11 +189,18 @@ func _run_coach() -> void:
 	# inputs of the last request precisely so this can re-run the *same* position;
 	# building a fresh request here from stale or partial state would report a result
 	# for a board that has already moved on. If there is no decision yet there is
-	# nothing to coach, and `set_mode` would have nothing to rerun.
-	_tutor.set_mode("coach")
+	# nothing to coach.
 	if not _tutor.has_decision():
 		return
-	_tutor.rerun_as_coach()
+	# `set_mode` already reruns the last decision when the mode actually changes
+	# (`AstraTutor.set_mode` -> `rerun_as_coach`), so calling `rerun_as_coach` here
+	# unconditionally searched the same board twice and printed two identical Coach
+	# lines per keypress. Switching first and only rerunning when the mode did *not*
+	# change keeps one keypress = one search.
+	var was_coach: bool = str(_tutor.get("mode")) == "coach"
+	_tutor.set_mode("coach")
+	if was_coach:
+		_tutor.rerun_as_coach()
 
 
 ## --- drawing ----------------------------------------------------------------

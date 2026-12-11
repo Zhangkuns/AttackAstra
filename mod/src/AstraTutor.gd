@@ -60,6 +60,21 @@ const DEFAULT_THREADS := 4
 const DEFAULT_POLICY_RELATIVE := "astra_tutor/tutor.onnx"
 const DEFAULT_CRITIC_RELATIVE := "astra_tutor/tutor_critic.onnx"
 
+## Coach's search budget. CONTRACT 2.2 targets 200-1000 ms and its ship gate is
+## `sims=32` p95 <= 400 ms.
+##
+## The live search runs `SearchConfig::LIGHT` (2 samples, beam 8), whose root pass
+## expands every legal action once per sample. So the search spends roughly
+## `2 x legal_actions` root samples -- 80 at the measured 40-legal board -- and the
+## `sims` field reports that *measured* total rather than echoing this number. 32 is what
+## the contract asks a caller to request; it is not a cap the LIGHT search can honour
+## without a different search configuration on the FFI.
+const DEFAULT_COACH_SIMS := 32
+
+## Plies of principal variation requested for a live decision. CONTRACT 2.2 asks for
+## 2-3; each ply is a full search, so 3 is the honest upper bound for the budget.
+const COACH_LINE := 3
+
 signal decision_ready(result: Dictionary)
 signal decision_failed(errors: Array)
 signal backend_changed(backend_kind: String)
@@ -249,22 +264,144 @@ func get_native() -> Object:
 ## `legal_bits` may be given in either the packed 74-byte form or the raw 592-byte
 ## form `observe()` writes; `TutorContract.pack_bits` normalises it, so the
 ## conversion lives in one tested place instead of at every call site.
+##
+## `description` is the live position dictionary the caller encoded, when there is
+## one. It is stored, not used: Coach needs the *description* rather than a snapshot,
+## because `restore` rejects a client-written board (see `request_coach`). Optional so
+## every existing caller keeps working, and empty for a snapshot-only session.
 func request_intuition(obs: PackedInt32Array, legal_bits: PackedByteArray,
-		preview: PackedInt32Array, labels: Dictionary = {}) -> Dictionary:
-	return _request("policy", obs, legal_bits, preview, labels)
+		preview: PackedInt32Array, labels: Dictionary = {},
+		description: Dictionary = {}) -> Dictionary:
+	return _request("policy", obs, legal_bits, preview, labels, PackedByteArray(), 0,
+		description)
 
 
-## One Coach decision. Degrades to a policy-only result flagged
-## `coach_unavailable` when the snapshot bridge is absent, which is the contract's
-## documented behaviour rather than an error.
+## One Coach decision.
+##
+## Two search paths, chosen by what the caller has, because they are not
+## interchangeable:
+##
+##   * `description` non-empty -> `tutor_coach_live`, which builds the campaign from
+##     the position the game is in and searches it. This is the only path that works
+##     in a running game: the game builds its encounter route with its own RNG, so its
+##     boards are not the simulator's seed-derived route and `restore` -- correctly --
+##     rejects every snapshot a client can write.
+##   * otherwise `tutor_coach` on a restored snapshot, gated on `tutor_snapshot_ok()`.
+##
+## A refusal on either path degrades to a policy-only answer flagged
+## `coach_unavailable`, which is the contract's documented behaviour rather than an
+## error. `coach_unavailable` stays reachable for every genuine refusal; what it must
+## not do is stand in for a working search, which is what it did when the live path
+## handed `tutor_coach` an empty snapshot.
 func request_coach(obs: PackedInt32Array, legal_bits: PackedByteArray,
 		preview: PackedInt32Array, snapshot: PackedByteArray,
-		sims: int, labels: Dictionary = {}) -> Dictionary:
+		sims: int, labels: Dictionary = {},
+		description: Dictionary = {}) -> Dictionary:
 	if _native == null:
 		return _degraded_coach(obs, legal_bits, preview, labels)
+	if not description.is_empty() and _native.has_method("tutor_coach_live"):
+		return _request_coach_live(description, obs, legal_bits, preview, labels, sims)
 	if _native.has_method("tutor_snapshot_ok") and not bool(_native.call("tutor_snapshot_ok")):
 		return _degraded_coach(obs, legal_bits, preview, labels)
-	return _request("coach", obs, legal_bits, preview, labels, snapshot, sims)
+	var snap: Dictionary = _request("coach", obs, legal_bits, preview, labels, snapshot,
+		sims, description)
+	return _report_coach(snap, "snapshot")
+
+
+## Coach on a live description.
+##
+## Deliberately *not* `_request("coach_live", ...)`: that path validates a caller-supplied
+## mask, and for a live position there is none to supply. `rerun_as_coach` replays a
+## decision the poll already stored, and the poll only kept the observation's own bits
+## for the length of that decision -- so requiring them turns F7 into
+## `error.bad_actions` before the search ever runs, which is exactly what the first
+## version of this path did in the test.
+##
+## The mask is not skipped, it moves: the native live search filters every candidate
+## against the mask its own encode wrote (`LegalMass` in the native crate), so an action
+## outside it cannot reach this response at all. The GDScript check stays for the
+## snapshot path, where the mask and the search come from two different buffers.
+func _request_coach_live(description: Dictionary, obs: PackedInt32Array,
+		legal_bits: PackedByteArray, preview: PackedInt32Array,
+		labels: Dictionary, sims: int) -> Dictionary:
+	var packed: Dictionary = Contract.pack_bits(legal_bits)
+	var bits: PackedByteArray = packed["bits"] if packed["ok"] else PackedByteArray()
+	_last_inputs = {
+		"obs": obs, "bits": bits, "preview": preview, "labels": labels,
+		"snapshot": PackedByteArray(), "sims": sims, "description": description,
+	}
+	var started: int = Time.get_ticks_usec()
+	var raw: Variant = _native.call("tutor_coach_live", description, COACH_LINE)
+	last_latency_ms = (Time.get_ticks_usec() - started) / 1000.0
+	if raw is Dictionary and bool((raw as Dictionary).get("stub", false)):
+		return _fail(["error.stub_backend"])
+	# A native refusal is a *degradation*, not a malformed response. `unavailable()`
+	# carries `coach_unavailable: true`, `unavailable_reason` and no `actions` -- so
+	# handing it to `validate_coach` hits the degraded branch, which re-validates it as a
+	# policy result and rejects it as `error.bad_actions`. That is how a real refusal
+	# ("no simulator", "not a battle") was being reported as a schema bug and the
+	# documented `coach_unavailable` path became unreachable. The contract says degrade to
+	# the policy answer with that flag, so that is what happens here.
+	if raw is Dictionary and bool((raw as Dictionary).get("coach_unavailable", false)):
+		return _degraded_coach(obs, legal_bits, preview, labels,
+			str((raw as Dictionary).get("unavailable_reason", "")))
+	var checked: Dictionary = Contract.validate_coach(raw)
+	if not checked["ok"]:
+		return _fail(checked["errors"])
+	var data: Dictionary = checked["data"]
+	for entry: Dictionary in data.get("actions", []):
+		if str(entry.get("label", "")).is_empty():
+			entry["label"] = TutorLabel.action_label(int(entry["action"]), _locale, labels)
+	for step: Dictionary in data.get("pv", []):
+		if str(step.get("label", "")).is_empty():
+			step["label"] = TutorLabel.action_label(int(step["action"]), _locale, labels)
+	_finish(data)
+	return _report_coach({"ok": true, "errors": [], "data": data}, "live")
+
+
+## One line per Coach attempt, on the same surface as the Intuition decision lines.
+##
+## Both outcomes are printed, and with different words: a search that ran and a search
+## that refused look identical in `last_result` (`kind` is `coach` vs
+## `coach_unavailable`, but a log reader should not have to know the schema). Refusals
+## name the backend's reason, because "no snapshot supplied" and "not a mid-battle
+## decision" call for different fixes.
+func _report_coach(result: Dictionary, path: String) -> Dictionary:
+	if not bool(result.get("ok", false)):
+		print("[AstraTutor] coach refused (%s): %s" % [path, str(result.get("errors", []))])
+		return result
+	var data: Dictionary = result.get("data", {})
+	var kind: String = str(data.get("kind", ""))
+	var rows: PackedStringArray = []
+	for entry: Dictionary in (data.get("actions", []) as Array):
+		rows.append("%d:visits=%.3f,q=%s,prob=%.3f" % [
+			int(entry["action"]), float(entry.get("visits", 0.0)),
+			"null" if entry.get("q") == null else "%.3f" % float(entry["q"]),
+			float(entry.get("prob", 0.0))])
+	var line: PackedStringArray = []
+	for step: Dictionary in (data.get("pv", []) as Array):
+		line.append(str(int(step["action"])))
+	# `sims` is the contract's field and is the search's *root sample total*, not the
+	# budget the caller asked for. With `SearchConfig::LIGHT` every legal root action is
+	# sampled twice, so the total is 2 x legal and can be much larger than 32; printing
+	# both stops that from reading as "the budget was ignored".
+	print("[AstraTutor] coach %s  path=%s  root_samples=%d (budget asked %d)  pv=[%s]  %0.1f ms  top3=[%s]"
+		% [kind, path, int(data.get("sims", 0)), _requested_coach_sims(),
+			", ".join(line), float(data.get("latency_ms", 0.0)), "; ".join(rows)])
+	if kind != "coach":
+		# The degraded answer is the policy's, so the reason for it is the only thing
+		# that says why no search happened. Printed separately and once per attempt:
+		# it is the difference between "Coach is not wired" and "this screen has no
+		# battle to search".
+		print("[AstraTutor] coach unavailable: %s"
+			% str(data.get("unavailable_reason", "no reason reported")))
+	# Whether the overlay painted it. A Coach answer computed and not drawn is not a
+	# Coach answer, and the two failure modes are identical from outside the process --
+	# the same reason the Intuition path prints this.
+	if _overlay != null and is_instance_valid(_overlay):
+		print("[AstraTutor] coach drew %d rings, %d labels"
+			% [int(_overlay.get("marks_drawn")), int(_overlay.get("labels_drawn"))])
+	return result
 
 
 func request_blunder(snapshot_before: PackedByteArray, action: int,
@@ -292,8 +429,17 @@ func _bits_or_empty(legal_bits: PackedByteArray) -> PackedByteArray:
 
 
 func _degraded_coach(obs: PackedInt32Array, legal_bits: PackedByteArray,
-		preview: PackedInt32Array, labels: Dictionary) -> Dictionary:
-	var policy: Dictionary = _request("policy", obs, legal_bits, preview, labels)
+		preview: PackedInt32Array, labels: Dictionary,
+		reason: String = "") -> Dictionary:
+	# The description is carried through the policy request so `_last_inputs` keeps it.
+	# Without that, one refusal -- a transient forward pass, a simulator not yet
+	# loaded -- would erase the only input the live search can use on this board, and
+	# every later F7 would refuse for the same reason: sticky, and invisible.
+	var description: Dictionary = {}
+	if _last_inputs.get("description") is Dictionary:
+		description = _last_inputs["description"]
+	var policy: Dictionary = _request("policy", obs, legal_bits, preview, labels,
+		PackedByteArray(), 0, description)
 	if not policy.get("ok", false):
 		return policy
 	var data: Dictionary = (policy["data"] as Dictionary).duplicate(true)
@@ -301,29 +447,54 @@ func _degraded_coach(obs: PackedInt32Array, legal_bits: PackedByteArray,
 	data["coach_unavailable"] = true
 	data["sims"] = 0
 	data["pv"] = []
+	data["unavailable_reason"] = reason if not reason.is_empty() else _coach_refusal_reason()
 	for entry: Dictionary in data["actions"]:
 		entry["visits"] = 0.0
 		entry["q"] = null
 		entry["unsearched"] = true
 	_finish(data)
-	return {"ok": true, "errors": [], "data": data}
+	return _report_coach({"ok": true, "errors": [], "data": data}, "degraded")
+
+
+## Why the degraded path was taken, in the terms the causes deserve: a missing backend
+## and a missing simulator are installation problems, not game states.
+func _coach_refusal_reason() -> String:
+	if _native == null:
+		return "no native backend, so nothing can be searched"
+	if _native.has_method("tutor_snapshot_ok") and not bool(_native.call("tutor_snapshot_ok")):
+		return "no simulator library loaded, so a live position cannot be searched"
+	return "no live description and no restorable snapshot, so there is nothing to search"
+
+
+## The budget the last Coach request asked for, so a log reader can compare it with the
+## root samples the search actually spent and see that they are different quantities.
+##
+## `0` is what the Intuition request stores (`sims` is meaningless there), and a Coach
+## request that inherits it through `rerun_as_coach` would print "budget asked 0", which
+## reads like a bug rather than "the caller did not choose a budget". Falling back to the
+## contract default says what happened.
+func _requested_coach_sims() -> int:
+	var sims: Variant = _last_inputs.get("sims", DEFAULT_COACH_SIMS)
+	var value: int = int(sims) if sims != null else 0
+	return value if value > 0 else DEFAULT_COACH_SIMS
 
 
 func _request(which: String, obs: PackedInt32Array, legal_bits: PackedByteArray,
 		preview: PackedInt32Array, labels: Dictionary,
-		snapshot: PackedByteArray = PackedByteArray(), sims: int = 0) -> Dictionary:
+		snapshot: PackedByteArray = PackedByteArray(), sims: int = 0,
+		description: Dictionary = {}) -> Dictionary:
 	var packed: Dictionary = Contract.pack_bits(legal_bits)
 	if not packed["ok"]:
 		return _fail(["error.bad_actions"])
 	var bits: PackedByteArray = packed["bits"]
 	_last_inputs = {
 		"obs": obs, "bits": bits, "preview": preview, "labels": labels,
-		"snapshot": snapshot, "sims": sims,
+		"snapshot": snapshot, "sims": sims, "description": description,
 	}
 	var started: int = Time.get_ticks_usec()
 	var raw: Variant
 	if _native == null:
-		raw = _mock.tutor_coach(bits, labels) if which == "coach" \
+		raw = _mock.tutor_coach(bits, labels) if which.begins_with("coach") \
 			else _mock.tutor_policy(bits, labels)
 	elif which == "coach":
 		raw = _native.call("tutor_coach", obs, bits, preview, snapshot, sims)
@@ -359,6 +530,11 @@ func _validate_and_finish(which: String, raw: Variant, legal_bits: PackedByteArr
 	for entry: Dictionary in data.get("actions", []):
 		if str(entry.get("label", "")).is_empty():
 			entry["label"] = TutorLabel.action_label(int(entry["action"]), _locale, labels)
+	# The principal variation carries the same contract as an action row: an empty label
+	# means "fill it from game data", and the strip draws whatever is here.
+	for step: Dictionary in data.get("pv", []):
+		if str(step.get("label", "")).is_empty():
+			step["label"] = TutorLabel.action_label(int(step["action"]), _locale, labels)
 	_finish(data)
 	return {"ok": true, "errors": [], "data": data}
 
@@ -527,7 +703,7 @@ func _poll_capture() -> void:
 		# debugging "why does the hint look flat" needs it.
 		_report_refusal("preview", "no previews for this position (the encoder answered without them)")
 	var result: Dictionary = request_intuition(
-		data["obs"], data["legal_bits"], data["preview"], {})
+		data["obs"], data["legal_bits"], data["preview"], {}, description)
 	if not bool(result.get("ok", false)):
 		_capture_refusals += 1
 		_capture_reason = "request_intuition rejected the response: %s" % str(result.get("errors", []))
@@ -818,13 +994,20 @@ func set_mode(new_mode: String) -> void:
 ## F7 / Coach on the last decision. Uses the stored inputs, so it can only run once
 ## a decision exists: coaching a position that has already moved would report a
 ## result for the wrong board.
+##
+## The stored description is what makes this a real search rather than a refusal. The
+## live capture has no snapshot to give (`restore` rejects a client-written board), so
+## without the description Coach was handed an empty `PackedByteArray()` and answered
+## "no snapshot supplied" -- a dead feature that looked like a missing artifact.
 func rerun_as_coach() -> Dictionary:
 	if _last_inputs.is_empty():
 		return {"ok": false, "errors": ["error.no_decision"], "data": {}}
 	return request_coach(
 		_last_inputs["obs"], _last_inputs["bits"], _last_inputs["preview"],
-		_last_inputs["snapshot"], int(_last_inputs.get("sims", 64)),
-		_last_inputs.get("labels", {}))
+		_last_inputs.get("snapshot", PackedByteArray()),
+		int(_last_inputs.get("sims", DEFAULT_COACH_SIMS)),
+		_last_inputs.get("labels", {}),
+		_last_inputs.get("description", {}))
 
 
 func has_decision() -> bool:

@@ -34,6 +34,12 @@ const PREVIEW_ROWS: usize = 592;
 const PREVIEW_DIM: usize = 10;
 const TOP_K: usize = 3;
 
+/// Candidate slots the simulator's coach FFI writes. Mirrors `COACH_WIDTH` in
+/// `src/legend/coach_search.rs`: one wider than the contract's Top-3, so a caller can
+/// tell "there was a fourth". Kept as a plain constant rather than a shared crate,
+/// because this crate must load a simulator it was not built against.
+const COACH_WIDTH: usize = 4;
+
 /// The live-position FFI's flat buffer geometry, mirroring `src/ffi/live.rs`.
 /// Header 48 bytes, unit records 12, optional party block 26 + 24 pairs + 4 scrolls.
 const LIVE_HEADER_LEN: usize = 48;
@@ -125,6 +131,35 @@ struct Simulator {
         *mut i32,
         *mut u8,
     ) -> i32,
+    /// `astrals_v8_legend_coach_from_live`: the same search, over a position the client
+    /// described instead of a restored snapshot. Required for Coach in a running game,
+    /// because the game's boards are not on the simulator's seed-derived route and so no
+    /// snapshot can pass `restore`.
+    ///
+    /// Optional, unlike every other symbol here. A simulator built before this entry
+    /// point existed still serves Intuition perfectly, and refusing it at load time would
+    /// turn a Coach-only gap into "no hints at all". Coach reports the specific reason
+    /// instead, which is the difference between a degraded feature and a broken mod.
+    coach_from_live: Option<
+        unsafe extern "C" fn(
+            *const u8,
+            usize,
+            *const u8,
+            usize,
+            *const u8,
+            *const u8,
+            usize,
+            u64,
+            usize,
+            *mut i32,
+            *mut u32,
+            *mut i32,
+            *mut u32,
+            *mut i32,
+            *mut u8,
+            *mut i32,
+        ) -> i32,
+    >,
     last_error: unsafe extern "C" fn() -> i32,
 }
 
@@ -174,6 +209,10 @@ impl Simulator {
             let coach = *library
                 .get(b"astrals_v8_legend_coach\0")
                 .map_err(|err| format!("astrals_v8_legend_coach: {err}"))?;
+            let coach_from_live = library
+                .get(b"astrals_v8_legend_coach_from_live\0")
+                .ok()
+                .map(|symbol| *symbol);
             let last_error = *library
                 .get(b"astrals_v8_legend_last_error\0")
                 .map_err(|err| format!("astrals_v8_legend_last_error: {err}"))?;
@@ -185,6 +224,7 @@ impl Simulator {
                 obs_from_live,
                 previews,
                 coach,
+                coach_from_live,
                 last_error,
             })
         }
@@ -245,12 +285,17 @@ fn bit_is_set(bits: &[u8], action: usize) -> bool {
     (bits[byte] >> (7 - (action & 7))) & 1 == 1
 }
 
-/// Softmax over legal actions only.
+/// Softmax over legal actions only, as a full per-action vector.
 ///
-/// The denominator is the sum over *all* legal actions, not the reported top 3 --
-/// that is what makes the three numbers a share of the whole legal distribution and
-/// lets them legitimately fail to sum to 1, as CONTRACT.md section 2.1 says.
-fn softmax_over_legal(logits: &[f32], legal: &[u8]) -> (Vec<(u16, f32)>, bool) {
+/// Why a vector and not the top 3: Intuition reports a Top-3, but Coach has to look
+/// up the policy's mass for an *arbitrary* searched action -- a candidate that is 7th
+/// by prior is still a real candidate, and `prob` is a required Coach field. One
+/// softmax, two consumers, so the numbers cannot disagree about the denominator.
+///
+/// Illegal actions and actions with a non-finite logit keep a mass of exactly 0.0,
+/// which is what makes "0.0 means not legal" a reliable signal for the caller.
+fn legal_probabilities(logits: &[f32], legal: &[u8]) -> Vec<f32> {
+    let mut out = vec![0.0f32; ACTION_SPACE];
     let mut max_logit = f32::NEG_INFINITY;
     for action in 0..ACTION_SPACE {
         if bit_is_set(legal, action) && logits[action].is_finite() {
@@ -258,7 +303,7 @@ fn softmax_over_legal(logits: &[f32], legal: &[u8]) -> (Vec<(u16, f32)>, bool) {
         }
     }
     if !max_logit.is_finite() {
-        return (Vec::new(), false);
+        return out;
     }
     let mut total = 0.0f64;
     // Subtracting the max is the standard shift; without it `exp` overflows at the
@@ -269,18 +314,218 @@ fn softmax_over_legal(logits: &[f32], legal: &[u8]) -> (Vec<(u16, f32)>, bool) {
         }
     }
     if total <= 0.0 {
-        return (Vec::new(), false);
+        return out;
     }
-    let mut scored: Vec<(u16, f32)> = Vec::with_capacity(ACTION_SPACE);
     for action in 0..ACTION_SPACE {
         if bit_is_set(legal, action) && logits[action].is_finite() {
-            let share = (((logits[action] - max_logit) as f64).exp() / total) as f32;
-            scored.push((action as u16, share));
+            out[action] = (((logits[action] - max_logit) as f64).exp() / total) as f32;
         }
+    }
+    out
+}
+
+/// The contract's Top-3, ranked by descending mass. `truncated` is true when more
+/// than three actions were legal, which is the signal that the list is a prefix.
+fn softmax_over_legal(logits: &[f32], legal: &[u8]) -> (Vec<(u16, f32)>, bool) {
+    let probs = legal_probabilities(logits, legal);
+    let mut scored: Vec<(u16, f32)> = (0..ACTION_SPACE)
+        .filter(|&action| bit_is_set(legal, action) && logits[action].is_finite())
+        .map(|action| (action as u16, probs[action]))
+        .collect();
+    if scored.is_empty() {
+        return (Vec::new(), false);
     }
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let truncated = scored.len() > TOP_K;
     (scored.into_iter().take(TOP_K).collect(), truncated)
+}
+
+/// The policy's own mass for one action, as the Coach contract's `prob`.
+struct LegalMass {
+    probs: Vec<f32>,
+    bits: Vec<u8>,
+}
+
+impl LegalMass {
+    fn of(logits: &[f32], legal: &[u8]) -> Self {
+        Self {
+            probs: legal_probabilities(logits, legal),
+            bits: legal.to_vec(),
+        }
+    }
+
+    /// `None` means the action is not in the encoder's legal mask, so reporting it
+    /// at any probability would be a lie the GDScript validator rejects anyway.
+    fn prob(&self, action: i64) -> Option<f64> {
+        let action = usize::try_from(action).ok()?;
+        if action >= ACTION_SPACE || !bit_is_set(&self.bits, action) {
+            return None;
+        }
+        Some(f64::from(self.probs[action]))
+    }
+}
+
+/// How many rows CONTRACT 2.2 reports. `COACH_WIDTH` is the FFI's buffer width and is
+/// one wider so a caller can tell "there was a fourth"; the validator rejects a longer
+/// list, so the extra candidate is dropped here rather than there.
+const COACH_TOP: usize = 3;
+
+/// Plies of principal variation Coach asks the search for. CONTRACT 2.2 says 2-3.
+const COACH_LINE: usize = 3;
+
+/// Everything needed to emit a contract-valid Coach response.
+///
+/// Both Coach paths -- the restored snapshot and the live description -- go through
+/// [`AstraTutorNative::coach_dict`]. That is deliberate: `COACH-BLOCKERS.md` 3 records
+/// what happens when the emitter and the validator disagree, and a second emitter is a
+/// second chance to disagree. One emitter means a key the validator requires cannot be
+/// present on one path and missing on the other.
+struct CoachReport<'a> {
+    candidates: &'a [SearchedCandidate],
+    /// Sum of all root sample counts: the denominator of every `visits` share.
+    total: u32,
+    /// The searched principal variation. Its first entry is the recommendation: the
+    /// search writes `line[0] == chosen`, and the snapshot path passes `[chosen]`, so
+    /// the two paths cannot disagree about the top move. Earlier versions sent `chosen`
+    /// as its own top-level key, which is not in the contract's key list and was
+    /// therefore rejected as schema drift -- the PV is where the contract carries it.
+    line: &'a [i32],
+    mass: &'a LegalMass,
+    backend: &'a str,
+    latency_ms: f64,
+}
+
+/// One searched root candidate, before the contract's transform is applied.
+struct SearchedCandidate {
+    action: i32,
+    /// Root sample count. Divided by the slot total to get the contract's share.
+    visits: u32,
+    /// Mean leaf value of that root edge: the hand-written tactical score, in
+    /// `[-1000, 1000]`, comparable only within one decision.
+    score: i32,
+}
+
+/// Write a little-endian `u16` into a byte buffer, ignoring an out-of-range offset.
+///
+/// A free function rather than a closure because the live packing writes into three
+/// different buffers and a `&mut` closure cannot be shared across them.
+fn write_u16(buf: &mut [u8], at: usize, value: u16) {
+    if at + 2 <= buf.len() {
+        buf[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    }
+}
+
+/// The flat buffers `astrals_v8_legend_obs_from_live` and
+/// `astrals_v8_legend_coach_from_live` both take, built from one GDScript dictionary.
+///
+/// Why a type instead of a function returning a tuple: the two entry points must send
+/// the *same* bytes for the same position, or the observation Coach searches would be a
+/// different position from the one the overlay drew. One packer, two callers, so a field
+/// added to one path cannot go missing from the other -- which is exactly the class of
+/// bug that made Coach dead while Intuition worked (`COACH-BLOCKERS.md` 1 and 3).
+struct LiveBuffers {
+    header: Vec<u8>,
+    units: Vec<u8>,
+    party: Vec<u8>,
+    extra: Vec<u8>,
+}
+
+impl LiveBuffers {
+    /// Pack `position` into the FFI's wire format.
+    ///
+    /// `Err` carries a message for the player, not a code: the GDScript layer turns it
+    /// into a refusal, and a refusal is always better than a zero-filled position.
+    fn pack(position: &Dictionary<Variant, Variant>) -> Result<Self, String> {
+        let Some(units) = position.get("units").and_then(|v| v.try_to::<Array<Variant>>().ok())
+        else {
+            return Err("position.units must be an Array".to_string());
+        };
+        if units.is_empty() {
+            return Err("position.units is empty, so there is no position to encode".to_string());
+        }
+        let Some(party) = position.get("party").and_then(|v| v.try_to::<Array<Variant>>().ok())
+        else {
+            return Err("position.party must be an Array of three job codes".to_string());
+        };
+        if party.len() != 3 {
+            return Err("position.party must hold exactly three job codes".to_string());
+        }
+
+        let mut header = vec![0u8; LIVE_HEADER_LEN];
+        header[0..8].copy_from_slice(b"ASTRLIVE");
+        write_u16(&mut header, 8, 1);
+        write_u16(&mut header, 10, OBS_LEN as u16);
+        write_u16(&mut header, 12, units.len() as u16);
+        write_u16(&mut header, 16, int_of(position, "scenario") as u16);
+        write_u16(&mut header, 18, int_of(position, "encounter") as u16);
+        write_u16(&mut header, 20, int_of(position, "turn") as u16);
+        write_u16(&mut header, 22, int_of(position, "leader") as u16);
+        header[24..32].copy_from_slice(&(int_of(position, "seed") as u64).to_le_bytes());
+        header[32..36].copy_from_slice(&(int_of(position, "xp") as u32).to_le_bytes());
+        write_u16(&mut header, 36, int_of(position, "minions_per_turn") as u16);
+        let minion_code = int_of(position, "minion_job_code");
+        write_u16(&mut header, 38, u16::from(minion_code >= 0));
+        write_u16(&mut header, 40, minion_code.max(0) as u16);
+        header[44..48].copy_from_slice(&(int_of(position, "blocked") as u32).to_le_bytes());
+
+        let mut unit_block = vec![0u8; units.len() * LIVE_UNIT_LEN];
+        for index in 0..units.len() {
+            let Some(entry) = units.get(index) else { continue };
+            let Some(record) = entry.try_to::<Dictionary<Variant, Variant>>().ok() else {
+                return Err("every position.units entry must be a Dictionary".to_string());
+            };
+            let at = index * LIVE_UNIT_LEN;
+            unit_block[at] = int_of(&record, "job").max(0) as u8;
+            unit_block[at + 1] = int_of(&record, "tile").max(0) as u8;
+            write_u16(&mut unit_block, at + 2, int_of(&record, "health").max(0) as u16);
+            write_u16(&mut unit_block, at + 4, int_of(&record, "max_health").max(0) as u16);
+            unit_block[at + 6] = u8::from(int_of(&record, "used") != 0);
+            write_u16(&mut unit_block, at + 8, int_of(&record, "revenge").max(0) as u16);
+        }
+
+        let mut party_block = vec![0u8; 3];
+        for slot in 0..party.len() {
+            let Some(entry) = party.get(slot) else { continue };
+            party_block[slot] = entry.to::<i64>().max(0) as u8;
+        }
+
+        // The party-visible block, so the observation's summon and equipped fields are
+        // the game's rather than zeros.
+        let mut extra = vec![0u8; LIVE_EXTRA_LEN];
+        if let Some(codes) = position.get("summon_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+            for i in 0..codes.len().min(12) {
+                let Some(code) = codes.get(i) else { continue };
+                write_u16(&mut extra, i * 2, code.to::<i64>() as u16);
+            }
+        }
+        let mut pair_count = 0usize;
+        if let Some(pairs) = position.get("equipped").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+            for i in 0..pairs.len().min(24) {
+                let Some(entry) = pairs.get(i) else { continue };
+                let pair = entry.try_to::<Vector2i>();
+                if let Ok(pair) = pair {
+                    let at = 26 + pair_count * 2;
+                    write_u16(&mut extra, at, pair.x as u16);
+                    write_u16(&mut extra, at + 1, pair.y as u16);
+                    pair_count += 1;
+                }
+            }
+        }
+        write_u16(&mut extra, 24, pair_count as u16);
+        if let Some(codes) = position.get("scroll_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+            for i in 0..codes.len().min(4) {
+                let Some(code) = codes.get(i) else { continue };
+                write_u16(&mut extra, 26 + 24 * 2 + i * 2, code.to::<i64>() as u16);
+            }
+        }
+
+        Ok(Self {
+            header,
+            units: unit_block,
+            party: party_block,
+            extra,
+        })
+    }
 }
 
 /// The scalar heads are [B] or [B,1] depending on how the graph was traced.
@@ -587,6 +832,152 @@ impl AstraTutorNative {
         dict.set("backend", &GString::from("onnx").to_variant());
         dict
     }
+
+    /// Turn a search's root candidates into the exact shape CONTRACT 2.2 describes.
+    ///
+    /// The numbers this has to get right, each of which was wrong in the version this
+    /// replaces (`COACH-BLOCKERS.md` 3):
+    ///
+    /// * `prob` is the *policy's* mass for that action, not the search's. Coach ranks by
+    ///   `visits` with `prob` as the tie-break, so a missing `prob` is a missing key the
+    ///   validator rejects, and a fabricated one would break the tie-break silently.
+    /// * `visits` is a share of the *whole* root, not of the reported rows. The rows are
+    ///   disjoint and legitimately sum to less than 1.
+    /// * `q` is `tanh(mean / 1000)` over the search's raw mean, in `[-1, 1]`, and `null`
+    ///   with `unsearched: true` when the root action was never expanded.
+    ///
+    /// Every key emitted here is in the contract's own key lists. The raw beam score is
+    /// deliberately *not* sent: `score` is not an `ACTION_KEYS_COACH` key, and the raw
+    /// mean is only meaningful next to its scale, which `value_note` states in words.
+    fn coach_dict(&self, report: CoachReport<'_>) -> Dictionary<Variant, Variant> {
+        let total = f64::from(report.total.max(1));
+
+        // CONTRACT 2.2: "Coach ranks by `visits`, with `prob` as the tie-break".
+        //
+        // This is not decoration. `SearchConfig::LIGHT` samples every legal root action
+        // exactly once per sample, so on a real board every root action reports the same
+        // `visits` and the tie-break is what actually orders the rows. Emitting the
+        // search's own score order instead would contradict the contract's stated rule
+        // whenever the two disagree, and the overlay draws whatever order it is given.
+        //
+        // The sort key is `(visits desc, prob desc, action asc)`. `action asc` is only
+        // there to make the output deterministic when both numbers tie, which they do
+        // routinely; without it two identical requests could draw different rows.
+        let mut ranked: Vec<(i64, f64, f64, i64, u32, i32)> = Vec::new();
+        for candidate in report.candidates {
+            let Some(prob) = report.mass.prob(i64::from(candidate.action)) else {
+                // An action outside the mask cannot be drawn, and the GDScript validator
+                // would reject the whole response for it. Skipping one row keeps the
+                // other two real numbers.
+                continue;
+            };
+            let share = if candidate.visits == 0 {
+                0.0
+            } else {
+                f64::from(candidate.visits) / total
+            };
+            ranked.push((
+                i64::from(candidate.visits),
+                prob,
+                share,
+                i64::from(candidate.action),
+                candidate.visits,
+                candidate.score,
+            ));
+        }
+        ranked.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
+                .then(a.3.cmp(&b.3))
+        });
+        ranked.truncate(COACH_TOP);
+        if ranked.is_empty() {
+            return Self::unavailable(
+                "the search returned no candidate inside the encoder's legal mask",
+            );
+        }
+
+        let mut list: Array<Dictionary<Variant, Variant>> = Array::new();
+        for &(_, prob, share, action, visits, score) in &ranked {
+            let unsearched = visits == 0;
+            let mut entry: Dictionary<Variant, Variant> = Dictionary::new();
+            entry.set("action", action);
+            entry.set("prob", prob);
+            entry.set("visits", share);
+            // `tanh(mean/1000)`: monotone and sign-preserving, so ranking survives the
+            // compression. CONTRACT 2.2 forbids presenting it as a win rate, and
+            // `value_note` below says so in words.
+            if unsearched {
+                // Contract-legal only because `unsearched` is true below.
+                entry.set("q", &Variant::nil());
+            } else {
+                entry.set("q", (f64::from(score) / 1000.0).tanh().clamp(-1.0, 1.0));
+            }
+            entry.set("unsearched", unsearched);
+            entry.set("label", &GString::new().to_variant());
+            list.push(&entry);
+        }
+
+        // The PV must start at rank 1 or it is not a continuation of the recommendation.
+        //
+        // CONTRACT 2.2 also allows a one-ply line ("line.len() == 1 is a legitimate
+        // answer"). So when the contract's ordering puts a different action first than the
+        // search's own best-scoring move, the honest report is the single move: splicing
+        // the search's continuation onto a different first action would be a line the
+        // search never evaluated, which is the kind of number this file exists to refuse.
+        let top_action: i64 = ranked[0].3;
+        let pv: Array<Dictionary<Variant, Variant>> = report
+            .line
+            .iter()
+            .filter(|action| **action >= 0)
+            .enumerate()
+            .filter_map(|(index, action)| {
+                let action = i64::from(*action);
+                if index == 0 && action != top_action {
+                    return None;
+                }
+                if index > 0 && Some(i64::from(report.line[0])) != Some(top_action) {
+                    return None;
+                }
+                let mut step: Dictionary<Variant, Variant> = Dictionary::new();
+                step.set("action", action);
+                // Filled by GDScript from game data, like every other label.
+                step.set("label", &GString::new().to_variant());
+                Some(step)
+            })
+            .collect();
+        let pv: Array<Dictionary<Variant, Variant>> = if pv.is_empty() {
+            let mut step: Dictionary<Variant, Variant> = Dictionary::new();
+            step.set("action", top_action);
+            step.set("label", &GString::new().to_variant());
+            let mut single: Array<Dictionary<Variant, Variant>> = Array::new();
+            single.push(&step);
+            single
+        } else {
+            pv
+        };
+
+        let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
+        dict.set("actions", &list.to_variant());
+        dict.set("pv", &pv.to_variant());
+        // Sims is the root's total sample count: every root action was sampled this many
+        // times in total, so it is the true denominator of the `visits` shares and the
+        // honest answer to "how much search did this cost".
+        dict.set("sims", i64::from(report.total));
+        dict.set("latency_ms", report.latency_ms);
+        dict.set("coach_unavailable", false);
+        dict.set("value_kind", &GString::from("search_q").to_variant());
+        dict.set(
+            "value_note",
+            &GString::from(
+                "relative strength in [-1,1] from q = tanh(search mean/1000), comparable \
+                 only within this decision; not a win rate",
+            )
+            .to_variant(),
+        );
+        dict.set("backend", &GString::from(report.backend).to_variant());
+        dict
+    }
 }
 
 #[godot_api]
@@ -689,17 +1080,28 @@ impl AstraTutorNative {
     /// Real search when a simulator and a snapshot are available. Every number comes
     /// from the search's own root candidates; when anything is missing this reports
     /// `coach_unavailable` with a reason instead of emitting a plausible-looking q.
+    ///
+    /// The snapshot entry point searches one decision and returns no principal
+    /// variation, so its `pv` is the single chosen action. That is a limitation of this
+    /// wire format, not of Coach: `tutor_coach_live` carries a real line, and the
+    /// snapshot path is only reached by a caller that has a `restore`-valid snapshot.
     #[func]
     fn tutor_coach(
         &self,
-        _obs: PackedInt32Array,
-        _legal_bits: PackedByteArray,
-        _preview: PackedInt32Array,
+        obs: PackedInt32Array,
+        legal_bits: PackedByteArray,
+        preview: PackedInt32Array,
         snapshot: PackedByteArray,
         _sims: i64,
     ) -> Dictionary<Variant, Variant> {
-        const WIDTH: usize = 4;
         let started = std::time::Instant::now();
+        let obs_v: Vec<i32> = obs.as_slice().to_vec();
+        let legal_v: Vec<u8> = legal_bits.as_slice().to_vec();
+        let preview_v: Vec<i16> = preview
+            .as_slice()
+            .iter()
+            .map(|v| (*v).clamp(i16::MIN as i32, i16::MAX as i32) as i16)
+            .collect();
         let inner = self.inner.lock().unwrap();
 
         let Some(simulator) = inner.simulator.as_ref() else {
@@ -722,9 +1124,9 @@ impl AstraTutorNative {
 
         let mut chosen = vec![0i32; 1];
         let mut totals = vec![0u32; 1];
-        let mut actions = vec![-1i32; WIDTH];
-        let mut visits = vec![0u32; WIDTH];
-        let mut scores = vec![0i32; WIDTH];
+        let mut actions = vec![-1i32; COACH_WIDTH];
+        let mut visits = vec![0u32; COACH_WIDTH];
+        let mut scores = vec![0i32; COACH_WIDTH];
         let mut depth = vec![0u8; 1];
         let hits = unsafe {
             (simulator.coach)(
@@ -749,40 +1151,193 @@ impl AstraTutorNative {
             return Self::unavailable("the search produced no candidates for this position");
         }
 
-        let mut list: Array<Dictionary<Variant, Variant>> = Array::new();
-        let total = f64::from(totals[0]);
-        for index in 0..WIDTH {
-            if actions[index] < 0 || visits[index] == 0 {
-                continue;
+        // `prob` is the policy's mass for the same position. The caller already sent the
+        // graph's inputs, so this is the same forward pass Intuition ran -- not a second
+        // source of truth about the distribution.
+        let mass = match self.raw_logits(&obs_v, &legal_v, &preview_v) {
+            Ok(logits) => LegalMass::of(&logits, &legal_v),
+            Err((code, detail)) => {
+                return Self::unavailable(&format!(
+                    "the policy forward pass failed (error {code}): {detail}"
+                ));
             }
-            let mut entry: Dictionary<Variant, Variant> = Dictionary::new();
-            entry.set("action", actions[index] as i64);
-            // Visit share of the whole root, not of the reported subset.
-            entry.set("visits", f64::from(visits[index]) / total);
-            entry.set("score", scores[index] as i64);
-            entry.set("unsearched", false);
-            list.push(&entry);
-        }
-        if list.is_empty() {
-            return Self::unavailable("the search returned candidates with no visits, so no share can be reported");
+        };
+
+        let candidates: Vec<SearchedCandidate> = (0..COACH_WIDTH)
+            .filter(|&i| actions[i] >= 0)
+            .map(|i| SearchedCandidate {
+                action: actions[i],
+                visits: visits[i],
+                score: scores[i],
+            })
+            .collect();
+        let line = [chosen[0]];
+        self.coach_dict(CoachReport {
+            candidates: &candidates,
+            total: totals[0],
+            line: &line,
+            mass: &mass,
+            backend: "onnx+sim",
+            latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+        })
+    }
+
+    /// `tutor_coach_live(position: Dictionary, line_len: int) -> Dictionary`
+    ///
+    /// Coach on a position the game is actually in.
+    ///
+    /// Why this exists rather than reusing `tutor_coach`: that one needs a snapshot, and
+    /// `restore` recomputes the encounter route from the campaign seed and rejects a board
+    /// the route does not select -- which every running game's board legitimately is. The
+    /// live description is the only form a client can produce, so it is what Coach is
+    /// given here.
+    ///
+    /// The three inputs to `prob` are built here, from the description, through the same
+    /// `astrals_v8_legend_obs_from_live` Intuition uses: one encoder, so the policy mass
+    /// Coach reports is over the position the overlay drew. The search then runs on the
+    /// same description through `astrals_v8_legend_coach_from_live`.
+    ///
+    /// `line_len` is clamped to `COACH_LINE`; a caller cannot ask for a twenty-ply line
+    /// that would blow Coach's budget. Returns the contract's Coach shape, or
+    /// `coach_unavailable` with a reason -- never a zeroed search.
+    #[func]
+    fn tutor_coach_live(
+        &self,
+        position: Dictionary<Variant, Variant>,
+        line_len: i64,
+    ) -> Dictionary<Variant, Variant> {
+        let started = std::time::Instant::now();
+        let line_len = (line_len.max(1) as usize).min(COACH_LINE);
+        let buffers = match LiveBuffers::pack(&position) {
+            Ok(buffers) => buffers,
+            Err(detail) => return Self::unavailable(&detail),
+        };
+
+        // 1. Encode the position, so `prob` comes from the same graph and the same obs as
+        //    the hint the player is looking at. The preview block is part of the policy's
+        //    input; without it the forward pass refuses.
+        let (obs_v, legal_v, preview_v) = {
+            let inner = self.inner.lock().unwrap();
+            let Some(simulator) = inner.simulator.as_ref() else {
+                return Self::unavailable(
+                    "no simulator library loaded; call tutor_load_simulator first",
+                );
+            };
+            let mut obs = vec![0i16; OBS_LEN];
+            let mut packed = vec![0u8; LEGAL_BYTES];
+            let mut preview = vec![0i16; PREVIEW_ROWS * PREVIEW_DIM];
+            let rc = unsafe {
+                (simulator.obs_from_live)(
+                    buffers.header.as_ptr(),
+                    buffers.header.len(),
+                    buffers.units.as_ptr(),
+                    buffers.units.len(),
+                    buffers.party.as_ptr(),
+                    buffers.extra.as_ptr(),
+                    buffers.extra.len(),
+                    obs.as_mut_ptr(),
+                    packed.as_mut_ptr(),
+                    preview.as_mut_ptr(),
+                )
+            };
+            if rc != 0 {
+                let code = unsafe { (simulator.last_error)() };
+                return Self::unavailable(&format!(
+                    "the live encoder refused the position (error {code})"
+                ));
+            }
+            let obs_v: Vec<i32> = obs.iter().map(|v| i32::from(*v)).collect();
+            (obs_v, packed, preview)
+        };
+
+        // `prob` is the policy's mass for the same position, through the same graph the
+        // overlay's hint came from. Not a second source of truth about the distribution.
+        let mass = match self.raw_logits(&obs_v, &legal_v, &preview_v) {
+            Ok(logits) => LegalMass::of(&logits, &legal_v),
+            Err((code, detail)) => {
+                return Self::unavailable(&format!(
+                    "the policy forward pass failed (error {code}): {detail}"
+                ));
+            }
+        };
+
+        // 2. Search the description. Separate lock scope: `raw_logits` takes the same
+        //    mutex, so holding it across the call would deadlock the game.
+        let search = {
+            let inner = self.inner.lock().unwrap();
+            let Some(simulator) = inner.simulator.as_ref() else {
+                return Self::unavailable("the simulator was unloaded mid-request");
+            };
+            let Some(coach_from_live) = simulator.coach_from_live else {
+                return Self::unavailable(
+                    "this simulator has no astrals_v8_legend_coach_from_live, so a live \
+                     position cannot be searched",
+                );
+            };
+            let mut chosen = vec![0i32; 1];
+            let mut totals = vec![0u32; 1];
+            let mut actions = vec![-1i32; COACH_WIDTH];
+            let mut visits = vec![0u32; COACH_WIDTH];
+            let mut scores = vec![0i32; COACH_WIDTH];
+            let mut depth = vec![0u8; 1];
+            let mut line = vec![-1i32; line_len];
+            let hits = unsafe {
+                coach_from_live(
+                    buffers.header.as_ptr(),
+                    buffers.header.len(),
+                    buffers.units.as_ptr(),
+                    buffers.units.len(),
+                    buffers.party.as_ptr(),
+                    buffers.extra.as_ptr(),
+                    buffers.extra.len(),
+                    SEARCH_SEED,
+                    line_len,
+                    chosen.as_mut_ptr(),
+                    totals.as_mut_ptr(),
+                    actions.as_mut_ptr(),
+                    visits.as_mut_ptr(),
+                    scores.as_mut_ptr(),
+                    depth.as_mut_ptr(),
+                    line.as_mut_ptr(),
+                )
+            };
+            if hits < 1 || chosen[0] < 0 {
+                // -9 is the encoder's "this is a valid position, but not a mid-battle
+                // decision": a draft or camp screen still shows Intuition, per CONTRACT 1.
+                let code = unsafe { (simulator.last_error)() };
+                if code == -9 {
+                    return Self::unavailable(
+                        "this position is not a mid-battle decision, so there is nothing to \
+                         search (Coach covers battle decisions only)",
+                    );
+                }
+                return Self::unavailable(&format!(
+                    "the live search produced no result (error {code})"
+                ));
+            }
+            (chosen[0], totals[0], actions, visits, scores, line)
+        };
+        let (_chosen, total, actions, visits, scores, line) = search;
+        if total == 0 {
+            return Self::unavailable("the search expanded no root action for this position");
         }
 
-        let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
-        dict.set("chosen", chosen[0] as i64);
-        dict.set("actions", &list.to_variant());
-        dict.set("sims", visits.iter().map(|v| i64::from(*v)).sum::<i64>());
-        dict.set("latency_ms", started.elapsed().as_secs_f64() * 1000.0);
-        dict.set("coach_unavailable", false);
-        dict.set("value_kind", &GString::from("search_score").to_variant());
-        dict.set(
-            "value_note",
-            &GString::from(
-                "raw beam score, comparable only within this decision; not a win rate",
-            )
-            .to_variant(),
-        );
-        dict.set("backend", &GString::from("onnx+sim").to_variant());
-        dict
+        let candidates: Vec<SearchedCandidate> = (0..COACH_WIDTH)
+            .filter(|&i| actions[i] >= 0)
+            .map(|i| SearchedCandidate {
+                action: actions[i],
+                visits: visits[i],
+                score: scores[i],
+            })
+            .collect();
+        self.coach_dict(CoachReport {
+            candidates: &candidates,
+            total,
+            line: &line,
+            mass: &mass,
+            backend: "onnx+sim",
+            latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+        })
     }
 
     /// `tutor_state_ok() -> bool`
@@ -898,97 +1453,18 @@ impl AstraTutorNative {
     #[func]
     fn tutor_observe_live(&self, position: Dictionary<Variant, Variant>) -> Dictionary<Variant, Variant> {
         let started = Instant::now();
+        let buffers = match LiveBuffers::pack(&position) {
+            Ok(buffers) => buffers,
+            Err(detail) => return Self::refusal(&detail),
+        };
         let inner = self.inner.lock().unwrap();
         let Some(simulator) = inner.simulator.as_ref() else {
             return Self::refusal("no simulator library loaded; call tutor_load_simulator first");
         };
-        let Some(units) = position.get("units").and_then(|v| v.try_to::<Array<Variant>>().ok())
-        else {
-            return Self::refusal("position.units must be an Array");
-        };
-        if units.is_empty() {
-            return Self::refusal("position.units is empty, so there is no position to encode");
-        }
-        let Some(party) = position.get("party").and_then(|v| v.try_to::<Array<Variant>>().ok())
-        else {
-            return Self::refusal("position.party must be an Array of three job codes");
-        };
-        if party.len() != 3 {
-            return Self::refusal("position.party must hold exactly three job codes");
-        }
-
-        // The FFI's flat header, units block and party block.
-        let mut header = vec![0u8; LIVE_HEADER_LEN];
-        let write_u16 = |buf: &mut Vec<u8>, at: usize, value: u16| {
-            if at + 2 <= buf.len() {
-                buf[at..at + 2].copy_from_slice(&value.to_le_bytes());
-            }
-        };
-        header[0..8].copy_from_slice(b"ASTRLIVE");
-        write_u16(&mut header, 8, 1);
-        write_u16(&mut header, 10, OBS_LEN as u16);
-        write_u16(&mut header, 12, units.len() as u16);
-        write_u16(&mut header, 16, int_of(&position, "scenario") as u16);
-        write_u16(&mut header, 18, int_of(&position, "encounter") as u16);
-        write_u16(&mut header, 20, int_of(&position, "turn") as u16);
-        write_u16(&mut header, 22, int_of(&position, "leader") as u16);
-        header[24..32].copy_from_slice(&(int_of(&position, "seed") as u64).to_le_bytes());
-        header[32..36].copy_from_slice(&(int_of(&position, "xp") as u32).to_le_bytes());
-        write_u16(&mut header, 36, int_of(&position, "minions_per_turn") as u16);
-        let minion_code = int_of(&position, "minion_job_code");
-        write_u16(&mut header, 38, u16::from(minion_code >= 0));
-        write_u16(&mut header, 40, minion_code.max(0) as u16);
-        header[44..48].copy_from_slice(&(int_of(&position, "blocked") as u32).to_le_bytes());
-
-        let mut unit_block = vec![0u8; units.len() * LIVE_UNIT_LEN];
-        for index in 0..units.len() {
-            let Some(entry) = units.get(index) else { continue };
-            let Some(record) = entry.try_to::<Dictionary<Variant, Variant>>().ok() else {
-                return Self::refusal("every position.units entry must be a Dictionary");
-            };
-            let at = index * LIVE_UNIT_LEN;
-            unit_block[at] = int_of(&record, "job").max(0) as u8;
-            unit_block[at + 1] = int_of(&record, "tile").max(0) as u8;
-            write_u16(&mut unit_block, at + 2, int_of(&record, "health").max(0) as u16);
-            write_u16(&mut unit_block, at + 4, int_of(&record, "max_health").max(0) as u16);
-            unit_block[at + 6] = u8::from(int_of(&record, "used") != 0);
-            write_u16(&mut unit_block, at + 8, int_of(&record, "revenge").max(0) as u16);
-        }
-        let mut party_block = vec![0u8; 3];
-        for slot in 0..party.len() {
-            let Some(entry) = party.get(slot) else { continue };
-            party_block[slot] = entry.to::<i64>().max(0) as u8;
-        }
-
-        // The party-visible block, so the observation's summon and equipped fields are
-        // the game's rather than zeros.
-        let mut extra = vec![0u8; LIVE_EXTRA_LEN];
-        if let Some(codes) = position.get("summon_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
-            for i in 0..codes.len().min(12) {
-                let Some(code) = codes.get(i) else { continue };
-                write_u16(&mut extra, i * 2, code.to::<i64>() as u16);
-            }
-        }
-        let mut pair_count = 0usize;
-        if let Some(pairs) = position.get("equipped").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
-            for i in 0..pairs.len().min(24) {
-                let Some(entry) = pairs.get(i) else { continue };
-                let pair = entry.try_to::<Vector2i>();
-                if let Ok(pair) = pair {
-                    let at = 26 + pair_count * 2;
-                    write_u16(&mut extra, at, pair.x as u16);
-                    write_u16(&mut extra, at + 1, pair.y as u16);
-                    pair_count += 1;
-                }
-            }
-        }
-        write_u16(&mut extra, 24, pair_count as u16);
-        if let Some(codes) = position.get("scroll_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
-            for i in 0..codes.len().min(4) {
-                let Some(code) = codes.get(i) else { continue };
-                write_u16(&mut extra, 26 + 24 * 2 + i * 2, code.to::<i64>() as u16);
-            }
-        }
+        let header = &buffers.header;
+        let unit_block = &buffers.units;
+        let party_block = &buffers.party;
+        let extra = &buffers.extra;
 
         let mut obs = vec![0i16; OBS_LEN];
         let mut packed = vec![0u8; LEGAL_BYTES];

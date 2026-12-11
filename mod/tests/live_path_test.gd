@@ -132,6 +132,12 @@ func _run() -> void:
 	if not written.ok:
 		_finish()
 		return
+	# The live description: the same board, in the form Coach searches. Built by the same
+	# `describe()` the poll uses, so this is not a test-only shape.
+	var described_result: RefCounted = Capture.describe(scene)
+	_check("describes the same battle for the live path", described_result.ok,
+		described_result.reason)
+	var described: Dictionary = described_result.description if described_result.ok else {}
 
 	var native: Object = tutor.call("get_native")
 	_check("native object is reachable", native != null)
@@ -205,12 +211,125 @@ func _run() -> void:
 	print("        obs[0..8] = %s, legal = %d"
 		% [str(Array(obs.slice(0, 8))), _count_legal(bits)])
 
+	# --- Coach on the same position ------------------------------------------
+	#
+	# This is the half of the feature the Intuition path cannot exercise: a search that
+	# runs on the *live description* rather than on a restored snapshot. It is the same
+	# position, so the two answers are comparable, and the assertions are the ones a
+	# player would notice if they broke -- an unavailable Coach, an illegal move, a
+	# visit bar that does not add up, or a PV that does not start with the recommendation.
+	print("\n[coach on the same live position]")
+	_coach_case(tutor, run, described, bits, obs, preview)
+
 	# The poll must not re-ask for the same position: the signature gate is what
 	# keeps a 30 ms forward pass off every frame.
 	var first_signature: String = tutor.get("_last_signature") if tutor.get("_last_signature") != null else ""
 	print("        (poll signature gate is exercised by the in-game run, which drives it)")
 
 	_finish()
+
+
+## Run Coach against the position Intuition just answered.
+func _coach_case(tutor: Node, run: Dictionary, described: Dictionary,
+		bits: PackedByteArray, obs: PackedInt32Array, preview: PackedInt32Array) -> void:
+	if described.is_empty():
+		_check("Coach has a live description to search", false, "describe() produced none")
+		return
+	# The description plus the run fields is exactly what `_poll_capture` stores, so the
+	# request below is the request F7 makes.
+	var position: Dictionary = described.duplicate(true)
+	for key: String in run:
+		position[key] = run[key]
+
+	print("        coach budget requested = %d sims, pv %d plies" % [
+		int(AstraTutor.DEFAULT_COACH_SIMS), int(AstraTutor.COACH_LINE)])
+	var started: int = Time.get_ticks_usec()
+	var result: Dictionary = tutor.call("request_coach", obs, bits, preview,
+		PackedByteArray(), int(AstraTutor.DEFAULT_COACH_SIMS), {}, position)
+	var wall_ms: float = (Time.get_ticks_usec() - started) / 1000.0
+	_check("Coach accepts the live position", bool(result.get("ok", false)),
+		str(result.get("errors", [])))
+	if not bool(result.get("ok", false)):
+		return
+	var data: Dictionary = result["data"]
+	_check("Coach is a search, not the degraded policy answer",
+		str(data.get("kind", "")) == "coach",
+		"%s: %s" % [str(data.get("kind", "")), str(data.get("unavailable_reason", ""))])
+	var rows: Array = data.get("actions", [])
+	_check("Coach reports at least one candidate", not rows.is_empty(), str(rows.size()))
+
+	# (c) legality against the encoder's mask -- the same mask Intuition used.
+	var all_legal := true
+	for entry: Dictionary in rows:
+		var action: int = int(entry["action"])
+		all_legal = all_legal and (bits[action >> 3] & (1 << (7 - (action & 7)))) != 0
+	_check("every Coach candidate is legal against the encoder's mask", all_legal)
+
+	# (d) visits in [0,1] and each <= the root total (which is what `sims` reports).
+	var visits_ok := true
+	var share_sum := 0.0
+	for entry: Dictionary in rows:
+		var share: float = float(entry.get("visits", -1.0))
+		visits_ok = visits_ok and share >= 0.0 and share <= 1.0
+		share_sum += share
+	_check("every visit share is in [0,1]", visits_ok, str(share_sum))
+	_check("visit shares are a share of the whole root, not of the reported rows",
+		share_sum <= 1.0 + 1e-6, str(share_sum))
+
+	# (e) a non-empty PV whose first move is the recommendation.
+	var pv: Array = data.get("pv", [])
+	_check("Coach reports a principal variation", not pv.is_empty(), str(pv.size()))
+	if not pv.is_empty() and not rows.is_empty():
+		_check("the PV starts with the top-ranked action",
+			int(pv[0]["action"]) == int(rows[0]["action"]),
+			"%d vs %d" % [int(pv[0]["action"]), int(rows[0]["action"])])
+		var pv_labelled := true
+		for step: Dictionary in pv:
+			pv_labelled = pv_labelled and not str(step.get("label", "")).is_empty()
+		_check("every PV step carries a label", pv_labelled)
+
+	# `q` must be a real number or an explicit null, never a missing key.
+	var q_ok := true
+	for entry: Dictionary in rows:
+		q_ok = q_ok and entry.has("q")
+		if entry.get("q") != null:
+			var q: float = float(entry["q"])
+			q_ok = q_ok and q >= -1.0 and q <= 1.0
+		# `score` is not a contract key; the raw mean must not be sent under it.
+		q_ok = q_ok and not entry.has("score")
+	_check("every candidate has q in [-1,1] or an explicit null, and no raw score key", q_ok)
+
+	# (f) latency recorded, on both clocks.
+	_check("Coach reports its own latency", float(data.get("latency_ms", -1.0)) > 0.0,
+		str(data.get("latency_ms", -1.0)))
+	print("        coach = %s  sims=%d  latency=%.1f ms  wall=%.1f ms"
+		% [str(_summarise_coach(rows)), int(data.get("sims", 0)),
+			float(data.get("latency_ms", 0.0)), wall_ms])
+	# CONTRACT 2.2 targets 200-1000 ms and gates on sims=32 p95 <= 400 ms. One sample is
+	# not a p95, so this prints rather than asserts; the number is the evidence.
+	print("        (one sample; CONTRACT 5 asks for p95 at sims=32, not measurable here)")
+
+	# F7 must reach the same search through the stored inputs: the poll takes the
+	# `request_intuition` path, and Coach is a rerun of that decision.
+	print("\n[F7 rerun on the stored decision]")
+	var rerun: Dictionary = tutor.call("rerun_as_coach")
+	_check("rerun_as_coach reaches the live search",
+		bool(rerun.get("ok", false)) and str((rerun["data"] as Dictionary).get("kind", "")) == "coach",
+		str(rerun.get("errors", [])))
+	if bool(rerun.get("ok", false)):
+		var rerun_data: Dictionary = rerun["data"]
+		_check("the rerun searched the same position, not an empty snapshot",
+			int(rerun_data.get("sims", 0)) > 0, str(rerun_data.get("sims", 0)))
+
+
+func _summarise_coach(rows: Array) -> String:
+	var parts: PackedStringArray = []
+	for entry: Dictionary in rows:
+		parts.append("%d:v%.2f,q=%s,p%.2f" % [int(entry["action"]),
+			float(entry.get("visits", 0.0)),
+			"null" if entry.get("q") == null else "%.2f" % float(entry["q"]),
+			float(entry.get("prob", 0.0))])
+	return "[" + ", ".join(parts) + "]"
 
 
 ## Anchors shaped exactly like `TutorOverlay.collect_from_battle_scene` returns:

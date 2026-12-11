@@ -159,9 +159,15 @@ func _start_capture_when_ready(tutor: Node, native_available: bool) -> void:
 		print("[AstraTutor] live capture unavailable: no policy graph at %s" % policy)
 		return
 	if not FileAccess.file_exists(critic):
-		# Intuition does not need the critic; say so rather than failing.
+		# Not a failure and not a limitation on Coach: v1 Coach's value comes from the
+		# search's own hand-written leaf, not from a net, so a missing critic graph
+		# changes what `q` would mean in a future version and nothing about whether the
+		# search runs today. Saying so plainly stops a working feature from being read as
+		# broken, which is what the old wording ("Coach stays unavailable") did.
+		# The path is printed before it is cleared: the previous version cleared first and
+		# printed an empty `%s`, which hid which artifact was missing.
+		print("[AstraTutor] no critic graph at %s; Coach uses the search's own leaf value" % critic)
 		critic = ""
-		print("[AstraTutor] no critic graph at %s; Coach stays unavailable" % critic)
 	var started: bool = bool(tutor.call("start_live_capture", simulator, policy, critic))
 	if started:
 		print("[AstraTutor] live capture started: sim=%s policy=%s" % [simulator, policy])

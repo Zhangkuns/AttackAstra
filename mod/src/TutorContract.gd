@@ -172,6 +172,11 @@ static func validate_coach(raw: Variant) -> Dictionary:
 		var data: Dictionary = policy["data"]
 		data["kind"] = "coach_unavailable"
 		data["coach_unavailable"] = true
+		# Carried through, not dropped: the degraded answer is the policy's, so this text
+		# is the *only* part of the response that says why no search happened. Losing it
+		# here made a working refusal (draft screen, no simulator) indistinguishable from
+		# an unwired feature, which is the failure this whole file exists to prevent.
+		data["unavailable_reason"] = str(dict.get("unavailable_reason", ""))
 		return {"ok": true, "errors": errors, "data": data}
 	if not dict.has("actions") or dict["actions"] is not Array:
 		return _reject(errors, "error.bad_actions")
