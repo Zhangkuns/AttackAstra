@@ -1,0 +1,11 @@
+{
+  "experiment": "late-battle-fresh-holdout",
+  "commit": "b7a2a79eec531396ff48ff5c476c15d451c3cf37",
+  "single_variable": "campaign_seeds",
+  "metric": "shards_verified",
+  "value": 4.0,
+  "baseline": null,
+  "pass_criteria": ">=4",
+  "fail_criteria": "<4",
+  "verdict": "pass"
+}

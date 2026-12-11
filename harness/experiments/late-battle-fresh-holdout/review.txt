@@ -1,0 +1,3 @@
+Independent read-only review by gpt-6.2-sol (high), in-scope excerpt.
+
+**PASS** for collection at runtime commit `fbc66a1ea05176ac0f7a8a553b6c059793ff983b`. The verifier reports 4 verified shards, meeting the preregistered ≥4 gate, with a cache hash for each shard and zero prior or cross-shard seed overlap. The finding is limited to collection on the fresh holdout.

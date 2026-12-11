@@ -826,3 +826,21 @@ McNemar p-values: fixed vs live +9 (p=0.426160), fixed vs baseline +19
 (p=0.055778), live vs baseline +10 (p=0.320293). Mechanical and independent
 verdicts both TIE: +9 is inside the preregistered tie band (-9 to +9 wins).
 The independent verdict was based on the artifacts without simulator replay.
+
+2026-12-11 — Completed the fresh holdout collection at runtime `fbc66a1`.
+Both verdicts PASS (4/4). Audit checkout `319cffb` verified the cache digests
+and seed disjointness. The four shards cover 1,024 registered campaigns and
+retain 2,011 preselected action disagreements from 833 campaigns.
+
+2026-12-11 — Completed the preregistered timing test at runtime `319cffb`
+(code `9dd9dc8`). Both verdicts FAIL with 70 delayed roots from 67 campaigns.
+Layer 6 MAE gain versus layer 2 was −0.237 pp (95% CI −0.377 to −0.091)
+and versus preview plus action type −1.219 pp (−1.686 to −0.767).
+Early injection of the same-root layer-6 update shifted the delayed action
+margin by −1.529 versus no intervention (−2.330 to −0.763), −0.080 versus
+same-root layer 4 (−0.794 to +0.699), and −0.459 versus wrong-root layer 6
+(−0.977 to +0.055). Full argmax switches to the delayed alternative were
+3/70, 16/70, and 8/70 in the respective injection arms. The mean normalized
+RMS was at the cap. The HP calibration applies to the tested input signal.
+The timing verdict applies to this checkpoint, delayed-benefit label and
+intervention. Campaign win-rate attribution remains an open question.

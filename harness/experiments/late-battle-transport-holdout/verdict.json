@@ -1,0 +1,11 @@
+{
+  "experiment": "late-battle-transport-holdout",
+  "commit": "9dd9dc89829ddb5021ba2751112f4a90793070db",
+  "single_variable": "activation_donor",
+  "metric": "timing_score",
+  "value": -1.0,
+  "baseline": null,
+  "pass_criteria": ">0",
+  "fail_criteria": "<0",
+  "verdict": "fail"
+}

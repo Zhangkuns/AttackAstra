@@ -1,0 +1,123 @@
+{
+  "runtime_commit": "319cffb2ad1ff416ec476f7dbabf0c911307434a",
+  "code_commit": "9dd9dc89829ddb5021ba2751112f4a90793070db",
+  "collection_runtime_commit": "fbc66a1ea05176ac0f7a8a553b6c059793ff983b",
+  "calibration_runtime_commit": "f8a28c3e8d15a8d0db1f2c8a36f530e6c38cb304",
+  "calibration_eval_sha256": "58f8ddf7f2964bef846e31f1c3ec6dd36d9aa8c501099dc0062f920c86f72d13",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "100067af8f23ec985d250d70314fcabf19b2425643bf03a50eee7b4b372f4a3f",
+  "dev_cache_sha256": "17bddce0a68a093c4d9be73b078224ea406f6c14a3c4916e15cfd9ca9be483a1",
+  "holdout_cache_sha256": {
+    "fresh0": "94c5e64ccaa41ed8782bc5c52cd93a3c3bed722a1114881a9a136402e09f89fc",
+    "fresh1": "a98c04badb5515bec742fbca25281cc36a4465c0157ea39ee161ed809c4949ed",
+    "fresh2": "be387993d9fce8f780ba48320dbbfa6587901f5dd0cd70cc946dfe88d97c852b",
+    "fresh3": "88035b0916486d9d32542c259b204259e57aea13181e072989cd4ec8b9ea26c0"
+  },
+  "campaigns_registered": 1024,
+  "roots": 2011,
+  "roots_with_complete_worlds": 1969,
+  "delayed_roots": 70,
+  "delayed_campaigns": 67,
+  "adequate_cohort": true,
+  "dose_mean_rms": 0.35725137591362,
+  "dose_cap_rms": 0.35725136995315554,
+  "probe_quality": {
+    "preview+family": {
+      "mae": 0.2410602025851139,
+      "l2": 0.1
+    },
+    "0": {
+      "mae": 0.25341002387452377,
+      "l2": 30.0
+    },
+    "2": {
+      "mae": 0.250875173448223,
+      "l2": 10.0
+    },
+    "4": {
+      "mae": 0.2511558108733899,
+      "l2": 10.0
+    },
+    "6": {
+      "mae": 0.25324548099284333,
+      "l2": 10.0
+    }
+  },
+  "readout_gains": {
+    "late_minus_early": {
+      "mean": -0.2370307544620283,
+      "ci95": [
+        -0.37735890093696967,
+        -0.0908440715645121
+      ],
+      "roots": 2011,
+      "campaigns": 833
+    },
+    "late_minus_preview": {
+      "mean": -1.2185278407729443,
+      "ci95": [
+        -1.6858485308959432,
+        -0.7666722957768327
+      ],
+      "roots": 2011,
+      "campaigns": 833
+    }
+  },
+  "patch_contrasts": {
+    "late_minus_clean": {
+      "mean": -1.5286132267543249,
+      "ci95": [
+        -2.3297170035979327,
+        -0.7627743062838702
+      ],
+      "roots": 70,
+      "campaigns": 67
+    },
+    "late_minus_middle": {
+      "mean": -0.07982706342424666,
+      "ci95": [
+        -0.7936549766088249,
+        0.6989881642334297
+      ],
+      "roots": 70,
+      "campaigns": 67
+    },
+    "late_minus_wrong_root": {
+      "mean": -0.45882344927106583,
+      "ci95": [
+        -0.9773155482075795,
+        0.05541373100833618
+      ],
+      "roots": 70,
+      "campaigns": 67
+    }
+  },
+  "delayed_alternative_as_argmax": {
+    "clean": 0,
+    "same_root_late": 3,
+    "same_root_middle": 16,
+    "wrong_root_late": 8
+  },
+  "delayed_pair_flips": {
+    "clean": 0,
+    "same_root_late": 5,
+    "same_root_middle": 17,
+    "wrong_root_late": 9
+  },
+  "argmax_alternative_all": {
+    "clean": 0,
+    "same_root_late": 643,
+    "same_root_middle": 772,
+    "wrong_root_late": 642
+  },
+  "readout_score": -1.0,
+  "patch_score": -1.0,
+  "timing_score": -1.0,
+  "delayed_roots_by_shard": {
+    "0": 14,
+    "1": 20,
+    "2": 17,
+    "3": 19
+  }
+}
