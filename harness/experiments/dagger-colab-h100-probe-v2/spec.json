@@ -1,0 +1,28 @@
+{
+  "id": "dagger-colab-h100-probe-v2",
+  "title": "Retry bounded Colab H100 collection after service recovery",
+  "commit": "66f832bc87b34534de40a406eae0f87569153576",
+  "single_variable": "colab_gpu",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-colab-h100-probe-v2-evidence",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "config": {
+    "colab_gpu": "H100",
+    "colab_collectors": 1,
+    "colab_workers": 4,
+    "max_shards": 2,
+    "deadline_s": 900,
+    "batch_size": 256,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25
+  },
+  "acceptance": {
+    "metric": "colab_shards_imported_and_consumed",
+    "pass": "Two valid shards imported and consumed by the GPU 1 trainer and owned session released",
+    "fail": "Import or contract error, or owned session left active"
+  },
+  "notes": "Bounded retry connected to live dagger-gpu1-loop-v1 after reported recovery. Preserve the pre-existing user T4 session.",
+  "baseline_spec": "harness/experiments/dagger-colab-probe/spec.json"
+}
