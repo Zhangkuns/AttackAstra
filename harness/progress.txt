@@ -273,3 +273,51 @@ left: Coach stays unavailable (it needs a restored handle to search plus the cri
       inherent, documented, and out of v1 scope.
 next: nothing pending on the mod. The remaining product decision is whether to build Coach on top,
       which needs a different constructor that permits stepping.
+
+## 2026-12-11T01:15Z  commit=a6a46d3
+did: **Coach is unblocked.** The earlier note "Coach needs a restored handle plus the critic" was
+     wrong on both counts, and the diagnosis is now in docs/mod-tutor/COACH-BLOCKERS.md with line
+     numbers. Four independent breakages, three of them plumbing:
+       1. the live path stores snapshot=empty, sims=0 in _last_inputs (AstraTutor.gd:319), so
+          rerun_as_coach hands tutor_coach nothing to search and native answers "no snapshot";
+       2. tutor_snapshot_ok gates the mode on a simulator being loaded, silently degrading Coach to
+          Intuition-with-a-disclaimer whenever it is false;
+       3. the native Coach response omits `prob` and sends `q`-less entries with unsearched=false,
+          and sends `score` which is not in ACTION_KEYS_COACH -> validate_coach rejects a REAL
+          search result as malformed (`error.bad_prob`, unknown_key). Nobody had noticed;
+       4. there was no FFI that could search a live board.
+     The reason Coach is now possible at all: `legend_deep_search` reads only phase()/battle()/
+     party() off the campaign and NEVER setup, so a from_live campaign is searchable as-is. Test
+     `a_live_position_can_be_searched` pins that. The critic is irrelevant too -- leaf_value is a
+     hand-written score (deep_search.rs:365), so q is tanh(search mean), a searched value, never a
+     win rate.
+landed: 64de121 astrals_v8_legend_coach_from_live (same flat description as the encoder, one shared
+     parser so they cannot diverge) + coach_search_line for the PV (distinct seed per ply: reusing
+     one reruns the first search's sampled futures against a changed board, which is biased) +
+     battle_opt. tests/coach_live.rs 7/7, tests/legend_live.rs 6/6.
+found: the new tests caught an **abort**. coach_search_slot on a draft position reached the
+     teacher's draft arm, which evaluates a pick by playing the resulting battle; a champion pick
+     has none, so `battle requested before roster selection` panicked -- and the native crate is
+     panic=abort, so that would have taken the game down. Fixed at the source and guarded at the
+     entry point (CONTRACT 1 scopes Coach to battle decisions).
+next: mod_bridge owns the Mod half (board #156): contract-valid emitter, GDScript call to
+     tutor_coach_live, bootstrap wording, live_path_test Coach case, in-game proof.
+
+## 2026-12-11T01:15Z  commit=a6a46d3
+did: collection throughput scaling curve, same binary (sha256 13fbd97d...), same teacher, only
+     collection_processes varying:
+       1 per card   2 procs   113.1 s/iter    64 shards/h   GPU 42/22%
+       2 per card   4 procs   124.2 s/iter   116 shards/h   GPU ~70/60%   1.82x
+       4 per card   8 procs   183.0 s/iter   157 shards/h   GPU 89/81%    1.34x
+why it is a TIE and not a win: collect-four-per-gpu asked for >=200 and declared <130 a fail;
+     157.4 clears neither. collect-one-per-gpu's 2x prediction FAILED outright (64 against a bar
+     of 150): the second process per card costs only 11% wall, so one-per-card just uses half the
+     machine. The 1.54x measured at four collectors was real, and halving the process count was
+     the wrong direction.
+ceiling: at 8 collectors both cards are 85-89% busy while the CPU is 88% idle, so the next step is
+     GPU-bound, not process-bound. Further gains need a cheaper forward or shards that cost less
+     search per row, not more processes.
+gap in the decoupling (not a bug, a limit): `train_from_shards` reads the shard list once at start
+     (train_legend_opd.py:713), so a training run cannot pick up shards written after it began.
+     Collecting and training are decoupled in *time*, not yet *concurrently*. Fixing that needs a
+     rescan loop with a shard-seen set; nobody has asked for it yet.
