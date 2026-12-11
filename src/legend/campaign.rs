@@ -1611,6 +1611,33 @@ impl LegendBatch {
         true
     }
 
+    /// Write only the requested rows, in caller order (including duplicates).
+    pub(crate) fn battle_previews_slots(&self, slots: &[u32], out: &mut [i16]) -> bool {
+        let width = LEGEND_FULL_ACTIONS * LEGEND_PREVIEW_DIM;
+        if slots.len().checked_mul(width) != Some(out.len())
+            || slots.iter().any(|&slot| slot as usize >= self.envs.len())
+        {
+            return false;
+        }
+        let write = |(&slot, row): (&u32, &mut [i16])| {
+            self.envs[slot as usize].write_battle_previews(row);
+        };
+        if let Some(pool) = self.pool.as_ref().filter(|_| slots.len() >= 8) {
+            pool.install(|| {
+                slots
+                    .par_iter()
+                    .zip(out.par_chunks_exact_mut(width))
+                    .for_each(write)
+            });
+        } else {
+            slots
+                .iter()
+                .zip(out.chunks_exact_mut(width))
+                .for_each(write);
+        }
+        true
+    }
+
     pub(crate) fn observe_into(&self, obs: &mut [i16], mask: &mut [u8], ow: usize, ac: usize) {
         let run = |((e, r), l): ((&LegendCampaign, &mut [i16]), &mut [u8])| {
             e.write_obs_and_mask(r, l, ow)
@@ -1672,6 +1699,63 @@ impl LegendBatch {
         }
         Ok(())
     }
+    /// Search-specific step: skipped slots retain their previous observation and mask.
+    pub(crate) fn step_and_observe_active(
+        &mut self,
+        actions: &[Option<u16>],
+        out: &mut [Option<Result<(), StepError>>],
+        obs: &mut [i16],
+        mask: &mut [u8],
+        ow: usize,
+        ac: usize,
+    ) -> Result<(), LengthError> {
+        self.check_len(actions.len())?;
+        self.check_len(out.len())?;
+        assert_eq!(obs.len(), actions.len() * ow);
+        assert_eq!(mask.len(), actions.len() * ac);
+        let run = |((((env, &action), result), row), legal): (
+            (
+                (
+                    (&mut LegendCampaign, &Option<u16>),
+                    &mut Option<Result<(), StepError>>,
+                ),
+                &mut [i16],
+            ),
+            &mut [u8],
+        )| {
+            *result = action.map(|action| {
+                let result = env.step(action);
+                env.write_obs_and_mask(row, legal, ow);
+                result
+            });
+        };
+        if let Some(pool) = self
+            .pool
+            .as_ref()
+            .filter(|_| actions.iter().filter(|a| a.is_some()).take(16).count() == 16)
+        {
+            pool.install(|| {
+                self.envs
+                    .par_iter_mut()
+                    .zip(actions)
+                    .zip(out)
+                    .zip(obs.par_chunks_exact_mut(ow))
+                    .zip(mask.par_chunks_exact_mut(ac))
+                    .with_min_len(8)
+                    .for_each(run)
+            });
+        } else {
+            self.envs
+                .iter_mut()
+                .zip(actions)
+                .zip(out)
+                .zip(obs.chunks_exact_mut(ow))
+                .zip(mask.chunks_exact_mut(ac))
+                .for_each(run);
+        }
+        Ok(())
+    }
+
     pub fn step(
         &mut self,
         actions: &[Option<u16>],
