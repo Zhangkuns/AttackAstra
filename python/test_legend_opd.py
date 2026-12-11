@@ -200,6 +200,46 @@ class LegendOPDTests(unittest.TestCase):
         self.assertEqual(guarded["optimizer_steps"], 0)
         self.assertGreater(guarded["max_policy_kl"], .001)
 
+    def test_kl_window_cli(self):
+        argv = ["--init", "i.pt", "--out", "o.pt"]
+        self.assertEqual(parse_args(argv).kl_window, 1)
+        self.assertEqual(parse_args(argv + ["--kl-window", "4"]).kl_window, 4)
+        for value in ("0", "-1"):
+            with self.subTest(value=value), self.assertRaises(SystemExit):
+                parse_args(argv + ["--kl-window", value])
+
+    def test_kl_window_smooths_one_spike_but_halts_persistent_drift(self):
+        model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True).eval()
+        with torch.no_grad():
+            for parameter in model.parameters():
+                parameter.zero_()
+        rollout = synthetic_rollout(model)
+        argv = ["--init", "i.pt", "--out", "o.pt", "--disable-ppo", "--epochs", "1",
+                "--minibatch", "1", "--microbatch", "1", "--distill-loss", "forward_kl"]
+
+        def stats(window):
+            args = parse_args(argv + ["--kl-window", str(window)])
+            optimizer = torch.optim.SGD(model.parameters(), lr=0)
+            return update(model, optimizer, rollout, args, np.random.default_rng(8))
+
+        rollout.behavior_logp[0, :2] = np.log([.7, .3])
+        single = stats(1)
+        smoothed = stats(4)
+        self.assertTrue(single["kl_stopped"])
+        self.assertLess(single["optimizer_steps"], 4)
+        self.assertEqual(single["max_window_policy_kl"], single["max_policy_kl"])
+        self.assertFalse(smoothed["kl_stopped"])
+        self.assertEqual(smoothed["optimizer_steps"], 4)
+        self.assertGreater(smoothed["max_policy_kl"], .05)
+        self.assertLess(smoothed["max_window_policy_kl"], .05)
+        self.assertAlmostEqual(smoothed["max_window_policy_kl"], smoothed["max_policy_kl"] / 4, places=6)
+
+        rollout.behavior_logp[:, :2] = np.log([.7, .3])
+        persistent = stats(4)
+        self.assertTrue(persistent["kl_stopped"])
+        self.assertEqual(persistent["optimizer_steps"], 3)
+        self.assertGreater(persistent["max_window_policy_kl"], .05)
+
     def test_seeds_exclude_every_non_train_split(self):
         registry = json.loads(REGISTRY.read_text())["splits"]
         dev2, held_out = seed_splits(REGISTRY, 256)

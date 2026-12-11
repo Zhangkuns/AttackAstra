@@ -425,6 +425,9 @@ def update(model, optimizer, rollout, args, rng):
     def transfer(array):
         return torch.as_tensor(array, device=args.device)
 
+    kl_window = getattr(args, "kl_window", 1)
+    kl_history = deque(maxlen=kl_window)
+    max_window_kl = 0.0
     for _ in range(args.epochs):
         order = rng.permutation(count)
         for start in range(0, count, args.minibatch):
@@ -520,8 +523,14 @@ def update(model, optimizer, rollout, args, rng):
             if not np.isfinite(values).all():
                 raise RuntimeError("nonfinite OPD loss or KL")
             summed = dict(zip(detached, values))
-            max_kl = max(max_kl, summed["policy_kl"] / len(minibatch))
-            if args.kl_limit > 0 and summed["policy_kl"] / len(minibatch) > args.kl_limit:
+            batch_kl = summed["policy_kl"] / len(minibatch)
+            max_kl = max(max_kl, batch_kl)
+            kl_history.append((summed["policy_kl"], len(minibatch)))
+            window_kl = None
+            if len(kl_history) == kl_window:
+                window_kl = sum(total for total, _ in kl_history) / sum(rows for _, rows in kl_history)
+                max_window_kl = max(max_window_kl, window_kl)
+            if args.kl_limit > 0 and window_kl is not None and window_kl > args.kl_limit:
                 optimizer.zero_grad(set_to_none=True)
                 stopped = True
                 break
@@ -543,7 +552,8 @@ def update(model, optimizer, rollout, args, rng):
     metrics = {name: total / max(1, counts[name]) for name, total in totals.items()}
     if not use_forward:
         metrics.update(distill_kl=metrics["rev_kl"], distill_anchor_kl=metrics["anchor_kl"])
-    return dict(metrics, distill_loss=distill_loss, optimizer_steps=steps, kl_stopped=stopped, max_policy_kl=max_kl)
+    return dict(metrics, distill_loss=distill_loss, optimizer_steps=steps, kl_stopped=stopped,
+                max_policy_kl=max_kl, max_window_policy_kl=max_window_kl)
 
 
 def parse_args(argv=None):
@@ -619,6 +629,8 @@ def parse_args(argv=None):
     parser.add_argument("--disable-ppo", action="store_true", help="omit both camp and battle PPO losses")
     parser.add_argument("--kl-limit", type=float, default=0.05,
                         help="halt this update above the reverse behavior KL limit (0 disables the halt)")
+    parser.add_argument("--kl-window", type=int, default=1,
+                        help="consecutive minibatches averaged for the behavior KL early-stop check")
     parser.add_argument("--replay-window", type=int, default=0,
                         help="sample the latest shard's row budget from this many recent --train-from shards")
     parser.add_argument("--eval-every", type=int, default=5)
@@ -628,7 +640,7 @@ def parse_args(argv=None):
     args.leaf_critic = "battle"
     if min(args.iterations, args.batch_size, args.workers, args.torch_threads, args.sims, args.k,
            args.min_visits, args.max_decisions, args.max_battle_actions, args.epochs, args.minibatch,
-           args.microbatch, args.eval_every, args.eval_episodes, args.eval_batch_size) < 1:
+           args.microbatch, args.kl_window, args.eval_every, args.eval_episodes, args.eval_batch_size) < 1:
         parser.error("counts, action limits and intervals must be positive")
     positive = (args.strength, args.lr, args.cuda_memory_gib, args.teacher_delta_clamp, args.adam_eps)
     if not all(np.isfinite(beta) and 0 <= beta < 1 for beta in (args.adam_beta1, args.adam_beta2)):
@@ -1084,7 +1096,7 @@ def _train_from_shards(args, stopping, fresh_outputs):
 
     replay = RolloutReplay(args.replay_window, args.seed) if args.replay_window else None
     training = dict(distill_loss=args.distill_loss, disable_ppo=args.disable_ppo,
-                    replay_window=args.replay_window, kl_limit=args.kl_limit,
+                    replay_window=args.replay_window, kl_limit=args.kl_limit, kl_window=args.kl_window,
                     adam_betas=list(optimizer.defaults["betas"]), adam_eps=optimizer.defaults["eps"])
     iteration, version, published_mtime_ns = 0, 0, None
     with metrics_path(args.out).open("x" if fresh_outputs else "w") as metrics_file:
@@ -1191,7 +1203,7 @@ def main(argv=None):
                     xp_reward_cap=REWARD.xp_cap, battle_timeout_as_defeat=True,
                     battle_timeout_penalty=REWARD.timeout_penalty, dev_seeds=dev_seeds,
                     max_battle_actions=args.max_battle_actions, eval_max_battle_actions=args.max_battle_actions,
-                    epochs=args.epochs, kl_limit=args.kl_limit, clip=CLIP, grad_clip=1.0,
+                    epochs=args.epochs, kl_limit=args.kl_limit, kl_window=args.kl_window, clip=CLIP, grad_clip=1.0,
                     value_loss_weight=args.value_weight, adam_betas=list(optimizer.defaults["betas"]),
                     adam_eps=optimizer.defaults["eps"])
     def greedy_dev2():
