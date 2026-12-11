@@ -989,6 +989,23 @@
       ],
       "launch_status": "verified_running",
       "supervisor_pid": 3574134
+    },
+    {
+      "id": "dagger-local-dual6000-sims128-tune-v3",
+      "title": "Retest two sims=128 BF16 collector layouts per RTX PRO 6000 with code-tree provenance validation",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-revkl-ctrl-v1"
+      ],
+      "acceptance": {
+        "metric": "tune_checks_passed",
+        "pass": ">=4",
+        "fail": "<=3"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-local-dual6000-sims128-tune-v3"
+      ]
     }
   ]
 }

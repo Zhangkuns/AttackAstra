@@ -979,3 +979,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Verified `dagger-p3tower-3090-sims128-v1` startup, collector `ae411f0`, run spec `9ffe015`, supervisor PID 3574134, 3 live UUID-bound collectors. Estimated 5.37 hours at measured benchmark wall rates. Production acceptance pending final shard validation.
 
 2026-12-11 — Local tune v2 on collector `ae411f0` failed post-R2 verification (1/4). R1 finished at 371,949 / 459,806 summed and 369,188 / 455,220 wall rows/h. All 16 collectors exited zero and none survived. R2 recorded harness-only HEAD `2106e4e` rather than startup `91cddd7`, with identical `python/` trees. All 12 R2 NPZs passed offline CRC/schema. R2 diagnostic rates were 309,817 / 541,364 rows/h. Exact R2 wall time was not persisted and R3 was not run.
+
+2026-12-11 — Preregistered local tune v3 on `ae411f0`. Fixed two rounds with fresh 9313-series seeds and NPZ CRC checks. Runtime provenance now verifies the collector commit has the exact pinned `python/` tree. GPU0 compares 4×12 batch 64 and 3×16 batch 128. GPU1 compares 4×12 and 4×16, both batch 128.
