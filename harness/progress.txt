@@ -561,3 +561,6 @@ No collector started and no shard was verified, so T4 collection and
 round-trip throughput remain unavailable. The ignored evidence is in
 .local/offline-training/p7-p2-ablation/dagger-colab-t4-drive-probe-evidence.
 The next attempt needs an account holder's interactive Colab Drive mount.
+
+Retracted dagger-exiter-fwdkl-mb1024-v1 at the user's request. This run used unscaled lr=2e-5 and default Adam betas.
+Its tracked record and local artifacts were removed. Use the preregistered scaled 512 and 1024 runs for the batch scaling comparison.
