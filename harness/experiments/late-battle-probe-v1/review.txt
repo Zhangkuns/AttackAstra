@@ -1,0 +1,2 @@
+Independent read-only review by gpt-6.2-sol (high), the available worker equivalent of the unavailable agy model alias.
+Verdict: tie. The 15 delayed roots from 15 campaigns fail the minima of 40 roots and 25 campaigns. The upper bounds for both patch-margin contrasts fall below 0.05, but the confirmatory cohort requirement blocks a fail. All three lower bounds miss their respective pass thresholds.

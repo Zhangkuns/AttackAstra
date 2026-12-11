@@ -1,0 +1,11 @@
+{
+  "experiment": "late-battle-probe-v1",
+  "commit": "9b3b431da07db3ea9f06935885f6dec5b67b15ef",
+  "single_variable": "information_source",
+  "metric": "mechanism_score",
+  "value": 0.0,
+  "baseline": 0,
+  "pass_criteria": ">0",
+  "fail_criteria": "<0",
+  "verdict": "tie"
+}

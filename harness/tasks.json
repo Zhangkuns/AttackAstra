@@ -560,7 +560,7 @@
     {
       "id": "late-battle-probe-v1",
       "title": "Test late availability of a delayed board consequence in frozen P2",
-      "status": "running",
+      "status": "completed",
       "owner": "generator",
       "acceptance": {
         "metric": "mechanism_score",
@@ -571,7 +571,8 @@
       "artifacts": [
         "harness/probe_late_battle.py",
         "harness/experiments/late-battle-probe-v1"
-      ]
+      ],
+      "outcome": "Runtime faed69c, code 9b3b431. Both verdicts tie. Final 467 paired disagreements, 15/15 delayed roots/campaigns versus 40/25 required. Layer 6 versus 2 MAE gain −1.207 pp (95% CI −3.093 to +0.810). Same-root patch margin gains +0.00071 over none and +0.00134 over reversed. Zero pair or argmax flips among 15 qualifying roots."
     }
   ]
 }

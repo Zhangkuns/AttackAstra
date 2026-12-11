@@ -721,3 +721,9 @@ Frozen annealed P2, paired greedy simulator branches, dev2-only readout fitting,
 and final-only validation of layer 2 versus layer 6 and a matched early activation
 intervention. Code smoke completed on dev and acceptance partitions with four seeds
 per split. Run uses pinned copies of the checkpoint and simulator.
+
+2026-12-11 — `late-battle-probe-v1` completed at pinned runtime `faed69c`.
+Both mechanical and read-only verdicts are tie. The late readout did not improve
+MAE (−1.207 pp, campaign-bootstrap 95% CI −3.093 to +0.810), the qualified final
+intervention cohort was 15 roots from 15 campaigns, and the advance-patch
+condition flipped 0/15 actions. Raw per-root metrics and runtime hashes archived.

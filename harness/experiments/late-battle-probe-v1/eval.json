@@ -1,0 +1,167 @@
+{
+  "spec_commit": "9b3b431da07db3ea9f06935885f6dec5b67b15ef",
+  "runtime_commit": "faed69ce53d019e33d0038b9fb0200496e820d1e",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "caches": {
+    "dev2": {
+      "searched": 3268,
+      "selected": 519,
+      "campaign_summary": {
+        "mode": "model",
+        "episodes": 256,
+        "wins": 137,
+        "win_rate": 0.53515625,
+        "wilson_95": [
+          0.4739891850542932,
+          0.595283787402773
+        ],
+        "first_battle_wins": 242,
+        "truncated": 8,
+        "total_cleared": 2350,
+        "cleared_histogram": {
+          "0": 14,
+          "1": 5,
+          "2": 19,
+          "3": 4,
+          "4": 7,
+          "5": 12,
+          "6": 4,
+          "7": 6,
+          "8": 9,
+          "10": 4,
+          "11": 35,
+          "12": 137
+        },
+        "decisions": 48453,
+        "search_expansions": 0,
+        "seconds": 205.3307329150848,
+        "greedy": true
+      },
+      "cache_sha256": "17bddce0a68a093c4d9be73b078224ea406f6c14a3c4916e15cfd9ca9be483a1",
+      "runtime_commit": "faed69ce53d019e33d0038b9fb0200496e820d1e",
+      "torch_version": "2.11.0+cu128",
+      "gpu_uuid": "8931ec43-4fe6-faff-dc7d-4a42eef25d24"
+    },
+    "final": {
+      "searched": 3106,
+      "selected": 467,
+      "campaign_summary": {
+        "mode": "model",
+        "episodes": 256,
+        "wins": 137,
+        "win_rate": 0.53515625,
+        "wilson_95": [
+          0.4739891850542932,
+          0.595283787402773
+        ],
+        "first_battle_wins": 234,
+        "truncated": 4,
+        "total_cleared": 2222,
+        "cleared_histogram": {
+          "0": 22,
+          "1": 7,
+          "2": 17,
+          "3": 9,
+          "4": 5,
+          "5": 19,
+          "6": 2,
+          "7": 3,
+          "8": 7,
+          "10": 2,
+          "11": 26,
+          "12": 137
+        },
+        "decisions": 45458,
+        "search_expansions": 0,
+        "seconds": 170.69622072810307,
+        "greedy": true
+      },
+      "cache_sha256": "a5b2a398988367ac562824df0c230bbda07ab50c29806951ba1a63bb089ecb3b",
+      "runtime_commit": "faed69ce53d019e33d0038b9fb0200496e820d1e",
+      "torch_version": "2.11.0+cu128",
+      "gpu_uuid": "be84f373-8086-e1bd-3cee-d094e1afbfc2"
+    }
+  },
+  "probe_quality": {
+    "preview+family": {
+      "mae": 0.2514961802917214,
+      "sign_accuracy_nontrivial": 0.5945205479452055
+    },
+    "0": {
+      "mae": 0.33152963755979076,
+      "sign_accuracy_nontrivial": 0.5972602739726027
+    },
+    "2": {
+      "mae": 0.3342288139630713,
+      "sign_accuracy_nontrivial": 0.5863013698630137
+    },
+    "4": {
+      "mae": 0.3523221413535696,
+      "sign_accuracy_nontrivial": 0.5726027397260274
+    },
+    "6": {
+      "mae": 0.34629954805974633,
+      "sign_accuracy_nontrivial": 0.5698630136986301
+    }
+  },
+  "layer_readout_mae_gain_pp": {
+    "mean": -1.2070734096675093,
+    "ci95": [
+      -3.0931124854032275,
+      0.8100327700511635
+    ],
+    "roots": 467,
+    "campaigns": 206
+  },
+  "fit_delayed_roots": 23,
+  "fit_all_branches_terminal": 509,
+  "eval_all_branches_terminal": 462,
+  "eval_delayed_roots": 15,
+  "eval_delayed_campaigns": 15,
+  "adequate_cohort": false,
+  "patch_abs_gap_cap": 0.13452735132501056,
+  "mean_patch_l2": 0.1798805373410384,
+  "mean_abs_gap_on_delayed": 0.04827921278298082,
+  "patch_margin_movement": {
+    "correct_minus_none": {
+      "mean": 0.000714111328125,
+      "ci95": [
+        -0.001276702880859375,
+        0.0031595993041992187
+      ],
+      "roots": 15,
+      "campaigns": 15
+    },
+    "correct_minus_reversed": {
+      "mean": 0.00134429931640625,
+      "ci95": [
+        -0.0026093419392903645,
+        0.0061701329549153664
+      ],
+      "roots": 15,
+      "campaigns": 15
+    },
+    "reversed_minus_none": {
+      "mean": -0.00063018798828125,
+      "ci95": [
+        -0.003018824259440104,
+        0.001333262125651042
+      ],
+      "roots": 15,
+      "campaigns": 15
+    }
+  },
+  "delayed_pair_flips": {
+    "none": 0,
+    "correct": 0,
+    "reversed": 0
+  },
+  "delayed_full_action_flips": {
+    "none": 0,
+    "correct": 0,
+    "reversed": 0
+  },
+  "mechanism_score": 0.0
+}
