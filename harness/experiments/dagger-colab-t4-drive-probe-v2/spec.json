@@ -1,0 +1,31 @@
+{
+  "id": "dagger-colab-t4-drive-probe-v2",
+  "title": "Measure standalone Colab T4 eager FP32 throughput with 2 workers and Drive transfer",
+  "commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+  "single_variable": "drive_standalone_t4_eager_2w",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-colab-t4-drive-probe-evidence/run-v2",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "config": {
+    "colab_gpu": "T4",
+    "transfer_backend": "gwscli_drive",
+    "live_intake": false,
+    "colab_collectors": 1,
+    "colab_workers": 2,
+    "fast_inference": false,
+    "warmup_batch_size": 32,
+    "max_shards": 2,
+    "deadline_s": 1600,
+    "batch_size": 256,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25
+  },
+  "acceptance": {
+    "metric": "t4_shards_collected_and_verified",
+    "pass": "Two valid T4 shards round-tripped via Drive with matching SHA-256 and owned T4 released",
+    "fail": "Mount, collection, or verification failure, or owned T4 left active"
+  },
+  "notes": "Standalone fixed-initial-weight eager CUDA FP32 collection (no --fast-inference Inductor compile) with --workers 2 matching T4's 2 vCPUs, a 32-campaign warmup check, and resilient observable polling (up to 3 consecutive exec timeouts). Uses existing Drive-staged runtime.tar.gz and init.pt."
+}
