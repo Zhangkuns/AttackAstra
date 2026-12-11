@@ -727,3 +727,7 @@ Both mechanical and read-only verdicts are tie. The late readout did not improve
 MAE (−1.207 pp, campaign-bootstrap 95% CI −3.093 to +0.810), the qualified final
 intervention cohort was 15 roots from 15 campaigns, and the advance-patch
 condition flipped 0/15 actions. Raw per-root metrics and runtime hashes archived.
+
+2026-12-11 — Preregistered `late-battle-probe-ridge-cv-v2` (`9464c1b`).
+This is a readout-only reanalysis of the v1 cache. The sole config change selects
+ridge strength by campaign-grouped dev2 cross-validation. The final cache is reused.

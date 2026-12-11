@@ -573,6 +573,25 @@
         "harness/experiments/late-battle-probe-v1"
       ],
       "outcome": "Runtime faed69c, code 9b3b431. Both verdicts tie. Final 467 paired disagreements, 15/15 delayed roots/campaigns versus 40/25 required. Layer 6 versus 2 MAE gain −1.207 pp (95% CI −3.093 to +0.810). Same-root patch margin gains +0.00071 over none and +0.00134 over reversed. Zero pair or argmax flips among 15 qualifying roots."
+    },
+    {
+      "id": "late-battle-probe-ridge-cv-v2",
+      "title": "Select probe regularization with campaign-grouped dev2 cross-validation",
+      "status": "running",
+      "owner": "generator",
+      "depends_on": [
+        "late-battle-probe-v1"
+      ],
+      "acceptance": {
+        "metric": "readout_score",
+        "pass": ">0",
+        "fail": "<0",
+        "baseline": 0
+      },
+      "artifacts": [
+        "harness/probe_late_battle_ridge_cv.py",
+        "harness"
+      ]
     }
   ]
 }
