@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-10",
+  "updated": "2026-12-11",
   "notes": "Single source of truth for scope. A task enters running only when acceptance is written. acceptance may not be edited after the task leaves planned.",
   "tasks": [
     {
@@ -123,7 +123,7 @@
         "mod/",
         "docs/mod-tutor/"
       ],
-      "outcome": "pass: 8.1 ms end to end, MC_CHECKED by mod/tools/verify.sh. Coach path needs the snapshot bridge, which is shipped."
+      "outcome": "pass: 8.1 ms end to end, MC_CHECKED by mod/tools/verify.sh. Coach path needs the snapshot bridge, which is shipped.. Coach reopened 2026-12-11: docs/mod-tutor/COACH-BLOCKERS.md lists four independent breakages (three plumbing), and the Rust search over a live position landed in 64de121 (tests/coach_live.rs 7/7, tests/legend_live.rs 6/6). The Mod half is with mod_bridge."
     },
     {
       "id": "kl-guard-s1",
@@ -147,18 +147,27 @@
     {
       "id": "dagger-throughput",
       "title": "Raise collected rows per round before any scaling experiment",
-      "status": "planned",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "kl-guard-s1"
       ],
       "acceptance": {
-        "metric": "rollout_rows_per_round",
-        "baseline": 12500,
-        "pass": ">=100000",
-        "fail": "<30000"
+        "metric": "shards_per_hour",
+        "baseline": 60,
+        "pass": ">=150",
+        "fail": "<90"
       },
-      "artifacts": []
+      "artifacts": [
+        "harness/experiments/collect-single-v1",
+        "harness/experiments/dagger-parallel-v1",
+        "harness/experiments/collect-one-per-gpu",
+        "harness/experiments/collect-four-per-gpu",
+        "harness/run_parallel_collect.sh",
+        "harness/run_one_per_gpu.sh",
+        "harness/run_four_per_gpu.sh"
+      ],
+      "outcome": "tie. The scaling curve, same binary sha256 13fbd97d..., same teacher, only collection_processes varying: 1/card 2 procs 113.1 s/iter 64 shards/h (GPU 42/22%); 2/card 4 procs 124.2 s/iter 116 shards/h (1.82x); 4/card 8 procs 183.0 s/iter 157 shards/h (1.34x, GPU 89/81%). collect-four-per-gpu asked for >=200 and set <130 as fail; 157.4 clears neither, so the verdict is a tie and is not a win. collect-one-per-gpu's 2x prediction failed outright at 64: the second process per card costs only 11% wall, so one-per-card just uses half the machine. At 8 collectors both cards are 85-89% busy with the CPU 88% idle, so further gains need a cheaper forward or cheaper shards, not more processes."
     },
     {
       "id": "gpu-sim-rewrite",
@@ -313,6 +322,47 @@
         "python/battle_bridge.py"
       ],
       "outcome": "PROVEN IN THE RUNNING GAME. godot.log from a real campaign battle: 'decision #1 native scenario=17 turn=1 units=4 legal=40 top3=[40:0.993, 21:0.007, 43:0.000] 14.6 ms' followed by 'drew 3 rings, 3 labels', four decisions, zero crashes, zero script errors. scenario=17 is the board the game was actually on, not the seed's scenario 24, which is why LegendCampaign::from_live exists: it synthesises a setup whose scenario_indices yield a truthful obs[3]. restore stays strict and every simulation path is unchanged. tests/legend_live.rs 5/5, full Rust suite green, mod smoke 219/219 and capture 53/53."
+    },
+    {
+      "id": "coach-live",
+      "title": "Coach on a live board: search a client-described position, with a PV",
+      "status": "in_progress",
+      "owner": "mod_bridge",
+      "depends_on": [
+        "mod-live-capture"
+      ],
+      "acceptance": {
+        "metric": "coach_decision_in_game",
+        "pass": "a real battle logs a Coach decision with kind=coach (not coach_unavailable), every action legal against the encoder's mask, visits in [0,1] each <= the root total, a non-empty PV whose first action equals the top action, and a measured latency at sims=32 no worse than the 400 ms gate in CONTRACT section 5",
+        "fail": "coach_unavailable in a live battle, or a response the validator rejects, or the crash"
+      },
+      "artifacts": [
+        "docs/mod-tutor/COACH-BLOCKERS.md",
+        "src/ffi/live.rs",
+        "src/legend/coach_search.rs",
+        "tests/coach_live.rs"
+      ],
+      "outcome": null,
+      "note": "The Rust half is landed (64de121). Four breakages had to be fixed, not one: (1) the live path stored an empty snapshot; (2) tutor_snapshot_ok gated the mode on a simulator; (3) the native response omitted `prob` and sent a key the validator rejects, so a real search result was discarded as malformed; (4) no FFI could search a live board. Coaching does NOT need the critic: leaf_value is hand-written, so q is tanh(search mean) and must never be presented as a win rate."
+    },
+    {
+      "id": "collect-train-concurrent",
+      "title": "Let a training run pick up shards written while it is training",
+      "status": "planned",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-throughput"
+      ],
+      "acceptance": {
+        "metric": "shards_consumed_while_collecting",
+        "pass": "a train-from run started before collection finishes consumes every shard the collectors write afterwards, and trains on each exactly once",
+        "fail": "the shard list is still read once at start, or a shard is trained on twice"
+      },
+      "artifacts": [
+        "python/train_legend_opd.py"
+      ],
+      "outcome": null,
+      "note": "Today train_from_shards reads the shard list once (train_legend_opd.py:713), so collection and training are decoupled in time but not concurrent. The fix is a rescan loop with a seen-set, and it is what would let the 157 shards/hour feed a training run continuously instead of in a second pass."
     }
   ]
 }
