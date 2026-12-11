@@ -996,7 +996,9 @@
         "harness/experiments/dagger-p3tower-3090-sims128-v1"
       ],
       "launch_status": "verified_running",
-      "supervisor_pid": 3574134
+      "supervisor_pid": 3574134,
+      "verified_rows_pending_review": 1016905,
+      "evidence_commit": "17eef51"
     },
     {
       "id": "dagger-local-dual6000-sims128-tune-v3",
@@ -1094,7 +1096,9 @@
         "harness/experiments/dagger-local-dual6000-sims128-v1"
       ],
       "launch_status": "verified_running",
-      "supervisor_pid": 4168384
+      "supervisor_pid": 4168384,
+      "verified_rows_pending_review": 5065554,
+      "evidence_commit": "17eef51"
     },
     {
       "id": "native-search-cpu-base-v1",
