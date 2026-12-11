@@ -502,6 +502,24 @@
         "harness/experiments/dagger-exiter-fwdkl-klwin4-v1"
       ],
       "outcome": "Trainer e6194c0, evidence fdfc019. With the same data, initialization, seed, minibatch=microbatch=256, lr=2e-5, Forward KL and PPO, window 4 yielded independent greedy zero-search dev2 136/256 tie versus 149/256 pass for window 1 (84a1d84, evidence 5696f33). Independent read-only review agreed. Window 4 ran 8973 of 9698 candidate updates and stopped 3 of 24 shards, compared with 5665 steps and 15 stopped shards at window 1. Neither arm had a zero-step shard."
+    },
+    {
+      "id": "dagger-colab-t4-drive-probe-v2",
+      "title": "Measure standalone Colab T4 eager FP32 throughput with 2 workers and Drive transfer",
+      "status": "failed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-colab-t4-drive-probe"
+      ],
+      "acceptance": {
+        "metric": "t4_shards_collected_and_verified",
+        "pass": "Two valid T4 shards round-tripped via Drive with matching SHA-256 and owned T4 released",
+        "fail": "Mount, collection, or verification failure, or owned T4 left active"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-drive-probe-v2"
+      ],
+      "outcome": "Spec f276e97, runtime 9b56279. T4 allocated in 5.03s. Drive mount requested interactive consent after 5.81s (drive_auth_needed), before warmup or collection. Total 22.34s, 0 of 2 verified shards. Dedicated runtime released and verified absent. 0 active assignments, balance 997.54 CU, 0.00 CU/hr."
     }
   ]
 }

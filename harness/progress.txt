@@ -651,3 +651,14 @@ max_autotune_gemm mode`. No shard completion record was recovered. Drive
 The dedicated runtime stopped successfully and was verified absent. Account
 snapshots moved from 1 active assignment (997.65 CU, 1.32 CU/hr) to 0
 (997.54 CU, 0.00 CU/hr).
+
+## Colab T4 Drive eager two-worker probe v2 (2026-12-11 UTC)
+
+Spec `f276e97`, runtime code `9b56279deabf57a92033ea29a2e60d1462ab204b`.
+The dedicated T4 (`gpu-t4-s-usw4b1-3iqvukq5knycw`) allocated in 5.03s.
+`colab drivemount` requested interactive authorization after 5.81s
+(`drive_auth_needed`). The 32-campaign warmup and two-shard benchmark did
+not start. Total 22.34s and 0/2 shards verified. Stop succeeded and the
+endpoint was verified absent (0 active assignments, 997.54 CU, 0.00 CU/hr).
+Evidence is in
+`.local/offline-training/p7-p2-ablation/dagger-colab-t4-drive-probe-evidence/run-v2/summary.json`.
