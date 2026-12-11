@@ -1,0 +1,107 @@
+{
+  "tune_checks_passed": 1,
+  "status": "fail",
+  "failure": "r1 reached the round timeout (900s)",
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+  "runtime_head": "4af885a87596926db6303dd365c292ad42c607e3",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "evidence_path": ".local/offline-training/p7-p2-ablation/dagger-local-dual6000-sims128-tune-v1",
+  "checks": {
+    "complete_collectors_and_manifests": false,
+    "complete_verified_shards": false,
+    "complete_throughput_sweep": false,
+    "no_surviving_owned_processes": true
+  },
+  "round": "r1",
+  "timeout_s": 900,
+  "owned_exit_codes": {
+    "gpu0c0": -9,
+    "gpu1c0": -9,
+    "gpu0c1": -9,
+    "gpu1c1": -9,
+    "gpu0c2": -9,
+    "gpu1c2": -9,
+    "gpu0c3": -9,
+    "gpu1c3": -9,
+    "gpu1c4": -9,
+    "gpu1c5": -9
+  },
+  "owned_processes_remaining": 0,
+  "last_sample_seconds": 898.2641828029882,
+  "diagnostics": {
+    "gpu0": {
+      "shard1_files": 0,
+      "shard1_rows": 0,
+      "cold_shard1_sum_per_process_rows_per_hour": null,
+      "collect_seconds": [],
+      "write_seconds": [],
+      "telemetry": {
+        "utilization.gpu": {
+          "median": 100.0,
+          "max": 100.0
+        },
+        "utilization.memory": {
+          "median": 9.0,
+          "max": 15.0
+        },
+        "memory.used": {
+          "median": 6722.0,
+          "max": 6723.0
+        },
+        "power.draw": {
+          "median": 202.04000000000002,
+          "max": 287.74
+        },
+        "clocks.sm": {
+          "median": 2265.0,
+          "max": 2317.0
+        }
+      }
+    },
+    "gpu1": {
+      "shard1_files": 6,
+      "shard1_rows": 88095,
+      "cold_shard1_sum_per_process_rows_per_hour": 465427.31888429297,
+      "collect_seconds": [
+        691.1425205999985,
+        651.059751651017,
+        699.5456924129976,
+        669.4626808799803,
+        698.9886645920342,
+        673.8183743669651
+      ],
+      "write_seconds": [
+        0.9568122320342809,
+        1.024087538011372,
+        0.9465582730481401,
+        0.9153735250001773,
+        0.9599648959701881,
+        0.8999906569952145
+      ],
+      "telemetry": {
+        "utilization.gpu": {
+          "median": 100.0,
+          "max": 100.0
+        },
+        "utilization.memory": {
+          "median": 17.0,
+          "max": 17.0
+        },
+        "memory.used": {
+          "median": 9618.0,
+          "max": 9618.0
+        },
+        "power.draw": {
+          "median": 485.665,
+          "max": 487.67
+        },
+        "clocks.sm": {
+          "median": 2797.0,
+          "max": 2850.0
+        }
+      }
+    }
+  }
+}
