@@ -624,7 +624,10 @@ def parse_args(argv=None):
     parser.add_argument("--reseed-base", type=int, default=None,
                         help="override the dynamic seed base, so parallel collectors "
                              "never generate the same campaign seeds")
-    parser.add_argument("--forever", action="store_true", help="collect until SIGINT or SIGTERM")
+    parser.add_argument("--forever", action="store_true", help="collect without an iteration limit")
+    parser.add_argument("--max-seconds", type=float,
+                        help="stop --collect-only after this many wall seconds, finishing the current shard "
+                             "(use --forever to ignore --iterations)")
     parser.add_argument("--watch-weights", type=Path, help="reload student weights between collection shards")
     parser.add_argument("--cpu-bf16", action="store_true", help="autocast CPU collection policy forwards")
     parser.add_argument("--cuda-fp16", action="store_true", help="autocast eager CUDA collection policy forwards")
@@ -717,8 +720,10 @@ def parse_args(argv=None):
         parser.error("--poll-interval and --publish-every must be positive, --max-shards nonnegative")
     if args.collect_only and args.train_from:
         parser.error("--collect-only and --train-from are mutually exclusive")
-    if (args.forever or args.watch_weights) and not args.collect_only:
-        parser.error("--forever and --watch-weights require --collect-only")
+    if (args.forever or args.watch_weights or args.max_seconds is not None) and not args.collect_only:
+        parser.error("--forever, --max-seconds and --watch-weights require --collect-only")
+    if args.max_seconds is not None and (not np.isfinite(args.max_seconds) or args.max_seconds <= 0):
+        parser.error("--max-seconds must be finite and positive")
     if (args.follow_shards or args.publish_weights or args.max_shards) and not args.train_from:
         parser.error("--follow-shards, --max-shards and --publish-weights require --train-from")
     if args.replay_window < 0 or (args.replay_window and not args.train_from):
@@ -867,7 +872,8 @@ class CollectorManifest:
             preregistration_sha256=preregistration_sha256)
         self.provenance = dict(
             shard_tag=self.tag, seed_base=seed_base, seed=args.seed, search_seed=args.search_seed,
-            iterations=None if args.forever else args.iterations, device=args.device, cpu_bf16=args.cpu_bf16,
+            iterations=None if args.forever else args.iterations, max_seconds=args.max_seconds,
+            device=args.device, cpu_bf16=args.cpu_bf16,
             cuda_fp16=getattr(args, "cuda_fp16", False),
             fast_inference=args.fast_inference, fast_precision=os.environ.get("ASTRA_FAST_PRECISION", "bf16"),
             workers=args.workers, torch_threads=args.torch_threads, commit=self.settings["commit"],
@@ -954,6 +960,9 @@ class CollectorManifest:
 
 def collect_to_shards(args, stopping) -> int:
     """Collect independent shards, swapping student weights only at boundaries."""
+    run_started = time.monotonic()
+    deadline = None if args.max_seconds is None else run_started + args.max_seconds
+    timed_out = False
     if args.shard_dir is None:
         raise SystemExit("--collect-only requires --shard-dir")
     torch.set_num_threads(args.torch_threads)
@@ -978,14 +987,20 @@ def collect_to_shards(args, stopping) -> int:
         written = 0
         while not stopping.is_set() and (args.forever or written < args.iterations):
             started = time.monotonic()
+            if deadline is not None and started >= deadline:
+                timed_out = True
+                break
             reloaded = weights.reload(model, device)
             if reloaded:
                 print(json.dumps(reloaded, allow_nan=False), flush=True)
             if stopping.is_set():
                 break
+            if deadline is not None and time.monotonic() >= deadline:
+                timed_out = True
+                break
             iteration, path, seeds = manifest.reserve()
             # Including the reserved index gives each shard its own sampling stream even on restart.
-            if args.forever or args.watch_weights or iteration != written + 1:
+            if args.forever or args.watch_weights or args.max_seconds is not None or iteration != written + 1:
                 rng = np.random.default_rng([args.seed, seed_base & 0xFFFFFFFF, iteration - 1])
             rollout, metrics = collect(model, seeds, args, rng, infer=infer, teacher_infer=teacher_infer)
             collected = time.monotonic()
@@ -1002,7 +1017,8 @@ def collect_to_shards(args, stopping) -> int:
             print(json.dumps(record, allow_nan=False), flush=True)
         manifest.record(complete=True)
     print(json.dumps(dict(event="collect_done", shards=written, dir=str(args.shard_dir),
-                          interrupted=stopping.is_set())), flush=True)
+                          interrupted=stopping.is_set(), timed_out=timed_out,
+                          elapsed_seconds=time.monotonic() - run_started)), flush=True)
     return 0
 
 

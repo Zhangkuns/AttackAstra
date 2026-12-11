@@ -1,7 +1,9 @@
 """Legend OPD tests with the simulator library and optional CUDA coverage."""
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -66,6 +68,17 @@ class LegendOPDTests(unittest.TestCase):
                       ["--device", "cuda", "--cpu-bf16"]):
             with self.subTest(flags=flags), self.assertRaises(SystemExit):
                 parse_args(argv + ["--cuda-fp16", *flags])
+
+    def test_max_seconds_cli_validation(self):
+        argv = ["--init", "i.pt", "--out", "o.pt"]
+        self.assertIsNone(parse_args(argv).max_seconds)
+        self.assertEqual(parse_args(argv + ["--collect-only", "--max-seconds", "1.5"]).max_seconds, 1.5)
+        with redirect_stdout(io.StringIO()), patch("sys.stderr", new_callable=io.StringIO):
+            with self.assertRaises(SystemExit):
+                parse_args(argv + ["--max-seconds", "10"])
+            for invalid in ("0", "-5", "nan", "inf"):
+                with self.subTest(value=invalid), self.assertRaises(SystemExit):
+                    parse_args(argv + ["--collect-only", "--max-seconds", invalid])
 
     def test_adam_cli_settings_reach_optimizer(self):
         argv = ["--init", "i.pt", "--out", "o.pt", "--device", "cpu"]
@@ -587,6 +600,44 @@ class LegendOPDTests(unittest.TestCase):
                                                                     "camp_rollout_temp": temperature}))
             with self.assertRaisesRegex(SystemExit, "incompatible replay contract field camp_rollout_temp"):
                 ShardQueue(directories, False, replay=True).scan()
+
+    def test_collector_stops_cleanly_at_max_seconds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            init = save_checkpoint(root / "init.pt", tiny_checkpoint())
+            shards = root / "shards"
+            args = parse_args(["--init", str(init), "--out", str(root / "unused.pt"), "--collect-only",
+                               "--shard-dir", str(shards), "--forever", "--max-seconds", "10",
+                               "--batch-size", "4", "--eval-episodes", "1"])
+            clock = 100.0
+            used_seeds = []
+
+            def collect_fixture(model, seeds, *_args, **_kwargs):
+                nonlocal clock
+                used_seeds.extend(seeds)
+                clock += 6
+                return synthetic_rollout(model), {}
+
+            output = io.StringIO()
+            with (patch("train_legend_opd.time.monotonic", side_effect=lambda: clock),
+                  patch("train_legend_opd.collect", side_effect=collect_fixture), redirect_stdout(output)):
+                self.assertEqual(collect_to_shards(args, Event()), 0)
+
+            self.assertEqual(len(used_seeds), 8)
+            self.assertEqual(len(set(used_seeds)), 8)
+            expected = ["w0-00001.npz", "w0-00002.npz"]
+            self.assertEqual(sorted(path.name for path in shards.glob("*.npz")), expected)
+            manifest = json.loads((shards / "manifest.json").read_text())
+            self.assertEqual(manifest["shards"], expected)
+            self.assertTrue(manifest["complete"])
+            self.assertEqual(manifest["collectors"][0]["max_seconds"], 10.0)
+            self.assertIsNone(manifest["collectors"][0]["iterations"])
+            done = json.loads(output.getvalue().splitlines()[-1])
+            self.assertEqual(done["event"], "collect_done")
+            self.assertEqual(done["shards"], 2)
+            self.assertEqual(done["elapsed_seconds"], 12.0)
+            self.assertTrue(done["timed_out"])
+            self.assertFalse(done["interrupted"])
 
     def test_collector_reloads_between_shards_and_restarts_without_reuse(self):
         with tempfile.TemporaryDirectory() as temp:
