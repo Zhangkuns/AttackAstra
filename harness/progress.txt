@@ -854,3 +854,7 @@ rollout budgets and that the greedy arm performs zero search.
 Compare no search with the timing study gate and 32 simulations on 1,024
 new paired campaigns. The primary endpoint uses the paired 95% interval
 for Legend 12 clear rate.
+
+2026-12-11 — Preregistered `dagger-revkl-fresh-heldout-v1` at evaluator `2c8d094`.
+Compare matched 24-shard Forward and Reverse KL checkpoints and add the
+146-shard live Reverse KL reference on the existing 83e12 paired cohort.

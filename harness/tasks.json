@@ -727,6 +727,25 @@
         "harness/eval_gated_battle_search.py",
         "harness/experiments/gated-battle-search-fresh-v1"
       ]
+    },
+    {
+      "id": "dagger-revkl-fresh-heldout-v1",
+      "title": "Paired zero-search evaluation of frozen Reverse KL checkpoints on the 83e12 cohort",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-fwdkl-fresh-heldout-v1"
+      ],
+      "acceptance": {
+        "metric": "fwdkl_minus_revkl_ctrl_wins",
+        "baseline": 0,
+        "pass": ">=10",
+        "fail": "<=-10"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-revkl-fresh-heldout-v1"
+      ],
+      "outcome": "Frozen checkpoint and reference-row hashes checked. Evaluator 2c8d094; pairing uses the existing 83e12 cohort."
     }
   ]
 }
