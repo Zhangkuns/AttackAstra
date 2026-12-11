@@ -820,6 +820,23 @@
         "harness/eval_late_battle_transport.py",
         "harness/experiments/late-battle-transport-holdout-10k"
       ]
+    },
+    {
+      "id": "dagger-colab-l4-hf-sims128-probe-v1",
+      "title": "Measure standalone Colab L4 BF16 fast-inference throughput at sims=128 with revkl_ctrl_best",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-revkl-ctrl-v1"
+      ],
+      "acceptance": {
+        "metric": "l4_sims128_checks_passed",
+        "pass": ">=5",
+        "fail": "<=4"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-l4-hf-sims128-probe-v1"
+      ]
     }
   ]
 }

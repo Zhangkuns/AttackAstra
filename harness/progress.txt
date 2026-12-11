@@ -943,3 +943,5 @@ code `9dd9dc8`. Confirmatory minimum is 10,240 registered campaigns with at
 least 400 delayed roots from 300 campaigns. The collection runs at `7435fc3`.
 The HP positive control, four intervention arms, and effect-size thresholds
 carry over. Both protocols passed the experiment preflight before execution.
+
+2026-12-11 — Preregistered `dagger-colab-l4-hf-sims128-probe-v1` on pinned collector code `0ce947a`. Single L4, BF16 packed CUDA Graph inference, frozen Reverse KL weights, sims=128, and two fresh 64-campaign shards for cold and steady-state timing.
