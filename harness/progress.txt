@@ -1003,3 +1003,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Preregistered `dagger-local-dual6000-sims128-v1` on collector `ae411f0`, target 5,000,000, acceptance 4,500,000 verified rows. Audited layout, fixed checkpoint, distinct campaign and RNG seed ranges, and bounded per-collector iterations [25, 24].
 
 2026-12-11 — Verified `dagger-local-dual6000-sims128-v1` startup, collector `ae411f0`, run spec `7415e68`, supervisor PID 4168384, 7 live UUID-bound collectors. Estimated 5.39 hours at measured benchmark wall rates. Production acceptance pending final shard validation.
+
+2026-12-11 — Preregistered a three-mode paired CPU benchmark (`native-search-cpu-*-v1`) on `d320176c6ecbc86c1059cafa125be965e5079b70` with isolated simulator SHA-256 `6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea`. Compact changes selected-slot preview generation. Native adds Rust tree management and active-only step/observation. The primary b64/s128/k4 shape uses four simulator workers. No GPU is visible to the benchmark.

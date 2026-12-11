@@ -1094,6 +1094,55 @@
       ],
       "launch_status": "verified_running",
       "supervisor_pid": 4168384
+    },
+    {
+      "id": "native-search-cpu-base-v1",
+      "title": "Measure CPU-only Python search baseline",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [],
+      "acceptance": {
+        "metric": "b64_parity_ok",
+        "pass": ">=1",
+        "fail": "<1"
+      },
+      "artifacts": [
+        "harness/experiments/native-search-cpu-base-v1"
+      ]
+    },
+    {
+      "id": "native-search-cpu-compact-v1",
+      "title": "Measure compact previews with Python tree management",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-base-v1"
+      ],
+      "acceptance": {
+        "metric": "compact_speedup_b64",
+        "pass": ">=1.05",
+        "fail": "<=0.95"
+      },
+      "artifacts": [
+        "harness/experiments/native-search-cpu-compact-v1"
+      ]
+    },
+    {
+      "id": "native-search-cpu-rust-v1",
+      "title": "Measure native tree management with compact previews",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-compact-v1"
+      ],
+      "acceptance": {
+        "metric": "combined_speedup_b64",
+        "pass": ">=2.0",
+        "fail": "<1.5"
+      },
+      "artifacts": [
+        "harness/experiments/native-search-cpu-rust-v1"
+      ]
     }
   ]
 }

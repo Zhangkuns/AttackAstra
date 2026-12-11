@@ -1,0 +1,44 @@
+{
+  "id": "native-search-cpu-base-v1",
+  "title": "Measure CPU-only Python search baseline",
+  "commit": "d320176c6ecbc86c1059cafa125be965e5079b70",
+  "single_variable": "native_search_baseline",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "output": ".local/offline-training/p7-p2-ablation/native-search-cpu-base-v1",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "acceptance": {
+    "metric": "b64_parity_ok",
+    "pass": ">=1",
+    "fail": "<1"
+  },
+  "config": {
+    "shapes": [
+      [
+        64,
+        64,
+        4,
+        4
+      ],
+      [
+        128,
+        128,
+        4,
+        4
+      ],
+      [
+        64,
+        512,
+        8,
+        2
+      ]
+    ],
+    "sims": 128,
+    "repeats": 3,
+    "seed_base": 99000000100000,
+    "cuda_visible_devices": "",
+    "compact_previews": false,
+    "native_search": false
+  },
+  "notes": "CPU-only deterministic mock inference with real simulator. Three consecutive decisions per timing; shape order is batch, capacity, worlds per root, total simulator workers. Runs rotate backend order per shape. All modes must agree exactly on search operation counters and result digest. Measurements share campaign and search seeds for paired comparison. The native run\u2019s acceptance gate measures combined speedup over base; incremental native-over-compact speedup is also recorded."
+}
