@@ -369,8 +369,51 @@
         "harness/experiments/dagger-gpu1-loop-v1",
         "harness/experiments/dagger-gpu1-cpu4-attach"
       ],
-      "outcome": "Verified intake in 5842743. Unit tests 19/19, Python suite 309/309, bounded CUDA smoke, and resident dagger-gpu1-loop-v1. The trainer picked up 47 distinct shards written after launch, once per shard in this invocation, with no duplicates and a maximum queue depth of 2. Collectors hot-reloaded latest.pt between shards. The KL guard stopped 45 updates early, including 8 that took no optimizer steps. The first four CPU shards took 3/10/13/9 steps. Dev2 started at 135 and ranged from 119 to 134 after launch (130 at the snapshot). These are trainer diagnostics pending independent evaluation.",
+      "outcome": "Verified intake in 5842743. Unit tests 19/19, Python suite 309/309, bounded CUDA smoke, and resident dagger-gpu1-loop-v1. The trainer picked up 47 distinct shards written after launch, once per shard in this invocation, with no duplicates and a maximum queue depth of 2. Collectors hot-reloaded latest.pt between shards. The KL guard stopped 45 updates early, including 8 that took no optimizer steps. The first four CPU shards took 3/10/13/9 steps. Dev2 started at 135 and ranged from 119 to 134 after launch (130 at the snapshot). These were interim trainer diagnostics. At graceful shutdown the trainer had consumed 146 distinct shards with 141 KL stops and 25 zero-step shards. Independent evaluation of the best checkpoint reached 148/256 and passed (49c3076).",
       "note": "Follow mode rescans the atomically published shard queue and uses a per-invocation seen set. The observed run meets concurrent, once-only intake. Gradient updates on every shard were not achieved due to the existing behavior KL guard."
+    },
+    {
+      "id": "dagger-colab-t4-throughput",
+      "title": "Measure bounded Colab T4 collector throughput and resident intake",
+      "status": "failed",
+      "owner": "generator",
+      "depends_on": [
+        "collect-train-concurrent"
+      ],
+      "acceptance": {
+        "metric": "colab_shards_imported_and_consumed",
+        "pass": "Two valid shards imported and consumed by the GPU 1 trainer and owned session released",
+        "fail": "Import or contract error, or owned session left active"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-probe",
+        "harness/experiments/dagger-colab-t4-probe-v2",
+        "harness/colab_collect.py"
+      ],
+      "outcome": "Both T4 probes provisioned and passed ABI checks. V1 stopped in init.pt upload with an unspecified CLI error. V2 stopped in the same stage with a CLI upload timeout. No collector launched or shard imported. The two owned runtimes were released and the pre-existing T4 remained the sole listed assignment. No throughput result."
+    },
+    {
+      "id": "dagger-exiter-fixed-data",
+      "title": "Measure Forward KL, PPO and behavior KL halt removal, and sliding shard replay",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-training-v1"
+      ],
+      "acceptance": {
+        "metric": "dev2_wins",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-exiter-revkl-ctrl-v1",
+        "harness/experiments/dagger-exiter-fwdkl-v1",
+        "harness/experiments/dagger-exiter-disable-ppo-v1",
+        "harness/experiments/dagger-exiter-nokl-v1",
+        "harness/experiments/dagger-exiter-replay-v1"
+      ],
+      "outcome": "All five preregistered runs completed with independent greedy dev2 evaluation and read-only verdict review. Wins out of 256 were 133 tie (matched Reverse KL), 149 pass (Forward KL), 134 tie (disable PPO), 129 fail (disable behavior KL halt), and 136 tie (replay window 8). Fixed archived DAgger beta=0.5 dataset, fresh initial checkpoint per run."
     }
   ]
 }

@@ -466,3 +466,54 @@ measured. Local jobs were left running.
 
 Simulator SHA256: 13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b
 Initial checkpoint SHA256: 67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b
+
+## 2026-12-11  Resident loop final evaluation and Expert Iteration ablation
+
+Colab T4 v1 (spec 9a2c6ef) and v2 (spec c2304ff, bridge df91110) both
+provisioned a Tesla T4 with 2 vCPUs, 14.563 GiB, Torch 2.14.1+cu130,
+CUDA 13.0, Triton 3.8.0, and glibc 2.39. Both passed the CUDA/simulator ABI
+probe. T4 selected FP32 inference due to lack of native BF16. V1 failed in
+init.pt (85,827,459 bytes) upload with an unspecified CLI error. V2 used
+8 MiB file parts and stopped in the same checkpoint upload stage with
+`colab upload failed (exit 1, timeout)`. No collector started, no shard was
+imported or consumed, and T4 throughput is unavailable. Both probe sessions
+were released. The pre-existing T4 was the sole listed assignment before
+and after both probes. Account readings were 999.76 to 999.74 CU for v1
+and 999.41 to 999.41 CU for v2. Concurrent usage precludes attributing CU
+changes to the probes. Logs and snapshots are in the respective ignored
+`.local/offline-training/p7-p2-ablation/dagger-colab-t4-probe*-evidence`
+directories. Bridge tests passed 15/15.
+
+GPU 1 and CPU resident jobs shut down gracefully. 153 shards were published
+and 146 distinct shards (7,523,321 rows) were consumed, with 9,898 updates,
+141 KL stops, and 25 zero-step shards. Trainer peak/final dev2 was 146/134.
+Independent best-checkpoint dev2 (256 greedy, zero search) was 148 wins
+(pass, evidence 49c3076). GPU 1 Python suite passed 328/328 including both
+OPD CUDA tests. Resident workflow PIDs were absent after shutdown. GPU 0
+and the unrelated GPU 1 workload were outside the workflow.
+
+Fixed 24 DAgger beta=0.5 shards, 1,238,350 rows, one seed, same init,
+trainer code 84a1d84, BF16 fused Adam on physical GPU 1. Single config
+change per adjacent run. Evidence commits and diagnostics follow. All six
+independent dev2 verdicts reproduced in a read-only review using only the
+specs and eval records. Baseline 135, pass >=145, fail <=130.
+
+| Arm | Evidence commit | Optimizer steps | KL stops | Zero-step | Trainer peak/final | Independent dev2 | Verdict |
+| --- | --- | ---: | ---: | ---: | --- | ---: | --- |
+| Reverse KL control | 866d648 | 4949 | 15 | 2 | 134/134 | 133 | tie |
+| Forward KL | 5696f33 | 5665 | 15 | 0 | 152/129 | 149 | pass |
+| Disable PPO | 6199836 | 4529 | 14 | 3 | 130/129 | 134 | tie |
+| Disable behavior KL halt | 04f28da | 9698 | 0 | 0 | 129/127 | 129 | fail |
+| Replay window 8 | fbd3582 | 9698 | 0 | 0 | 136/119 | 136 | tie |
+
+Forward KL changed search distillation and the behavior anchor direction
+while retaining PPO and the original halt. Removing the halt increased
+steps without improving the verdict under the no-PPO configuration.
+Window 8 mixed recent shards at a fixed row budget and recovered seven
+wins relative to its immediate control. All peak checkpoints were chosen
+using dev2 and re-evaluated by a separate zero-search entry point on that
+split. Pure student rollout and live Expert Iteration are untested here.
+Frozen-v62 batch-resampling audit (task 5292) for g0-00020 measured sample
+mean behavior KL 0.03949 and p99 per-row 0.65484. Of 400 resampled batches
+per size, 9.0% at 256, 4.2% at 512, and 0 at 1024 and 2048 exceeded 0.05.
+This measures the guard's sensitivity to sampling noise on that shard.
