@@ -919,7 +919,7 @@
     {
       "id": "dagger-local-dual6000-sims128-tune-v2",
       "title": "Tune sims=128 collector layout and search batch size independently on two RTX PRO 6000 GPUs (v2)",
-      "status": "in_progress",
+      "status": "failed",
       "owner": "generator",
       "depends_on": [
         "dagger-exiter-revkl-ctrl-v1"
@@ -931,7 +931,11 @@
       },
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-tune-v2"
-      ]
+      ],
+      "metrics": {
+        "tune_checks_passed": 1
+      },
+      "blocker": "gpu0c0 collector manifest differs (runner compared collector commit 2106e4e against startup HEAD 91cddd7 after harness-only commit; python/ diff empty)"
     },
     {
       "id": "dagger-colab-t4-hf-sims128-probe-v2",
