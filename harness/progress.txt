@@ -883,3 +883,22 @@ checkpoint and simulator pins, and zero search from the recorded artifacts.
 2026-12-11 — Preregistered `dagger-exiter-fwdkl-lr1e5-v1` at trainer `a913fc0`.
 Halve lr from 2e-5 to 1e-5 with the same 24 fixed Forward KL shards.
 Primary comparison: last checkpoint vs last on 84000000000000..84000000000255.
+
+2026-12-11 — `dagger-exiter-fwdkl-lr1e5-v1` completed training and all
+eight zero-search evaluations (trainer `a913fc0`, spec `b98f949`). Paired
+statistics generated and mechanical verdict FAIL. Independent audit pending.
+
+2026-12-11 — Independent read-only review completed for
+`dagger-exiter-fwdkl-lr1e5-v1` (trainer/evaluator `a913fc0`, spec `b98f949`).
+On 84000000000000..84000000000255, P2 won 129/256, 1e-5 best and last
+both won 133/256, and 2e-5 best and last won 132/256 and 145/256.
+The primary final-checkpoint comparison was -12 wins (31 vs 43 discordant
+wins, exact McNemar p=0.200678). Mechanical and independent verdicts both
+FAIL under the preregistered <=-10 threshold. Best vs best was +1 (p=1.0).
+KL stops fell from 15/24 to 1/24 and optimizer steps rose from 5,665 to 9,294.
+Trainer dev2 post-update peak-to-final was 152 to 129 at 2e-5 and 133 to 133
+at 1e-5 after an intermediate 113 (iteration-0 baseline 135 in both runs).
+Independent review verified all ordered evaluation rows, the historical
+seed records checked, pinned hashes, and matching shard order and training
+configuration except lr. Trainer code revisions have equivalent update math
+for this configuration and differ in diagnostics and optional features.

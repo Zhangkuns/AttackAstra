@@ -751,7 +751,7 @@
     {
       "id": "dagger-exiter-fwdkl-lr1e5-v1",
       "title": "Lower fixed-data Forward KL learning rate from 2e-5 to 1e-5",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-revkl-fresh-heldout-v1",
@@ -766,7 +766,7 @@
       "artifacts": [
         "harness/experiments/dagger-exiter-fwdkl-lr1e5-v1"
       ],
-      "outcome": "Trainer pin a913fc0. Verified 24 source shards and checkpoint hashes. Preregistered 84e12 final-checkpoint comparison."
+      "outcome": "Trainer/evaluator a913fc0, spec b98f949. Final 1e-5 vs 2e-5: 133 vs 145 of 256, -12 wins, exact paired p=0.200678. Mechanical and independent verdicts fail. KL stops: 1/24 vs 15/24."
     }
   ]
 }
