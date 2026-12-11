@@ -989,3 +989,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Private Kaggle dataset `fdssdvs/attackastra-sims128-inputs` v1 is ready. Submitted private dual T4 tuning kernel `fdssdvs/attackastra-t4x2-sims128-tune-v1` v1, collector `a5ad81e`, preregistration `9c2ca7e`, with the NvidiaTeslaT4 accelerator and 5400s bound. Real hardware and collection rates await run evidence.
 
 2026-12-11 — Kaggle dual T4 v1 on `a5ad81e` failed at FP32 parity after 13.51s (0/4, zero formal shards). Confirmed two 15,360 MiB Tesla T4s at 70 W and 4 vCPUs, plus all four input hashes. The source archive omitted the EntityV2 game catalogs under data/. No throughput measured.
+
+2026-12-11 — Preregistered Kaggle dual T4 tune v2 on `a5ad81e` with archive SHA-256 `f9267320e33c8a22ed3cf99052b4b3a61a612c9f81bca9f32892c9d128d38b3c`. The isolated extracted archive loaded the pinned simulator and checkpoint and generated 32 battle and 32 camp rows. Retest uses separate 9402-series seed ranges. Private dataset version 2 upload began after the smoke passed.

@@ -1038,6 +1038,24 @@
       "metrics": {
         "tune_checks_passed": 0
       }
+    },
+    {
+      "id": "dagger-kaggle-t4x2-sims128-tune-v2",
+      "title": "Benchmark duplicate-independent sims=128 collectors on Kaggle dual T4 with FP16 inference (catalog archive retest)",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-revkl-ctrl-v1"
+      ],
+      "acceptance": {
+        "metric": "tune_checks_passed",
+        "pass": ">=4",
+        "fail": "<=3"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-kaggle-t4x2-sims128-tune-v2"
+      ],
+      "launch_status": "staging_private_inputs"
     }
   ]
 }
