@@ -967,3 +967,7 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Checked the pinned HF staging manifest and smoke-tested the high-memory T4 dual-collector supervisor. Registered the compiled scratch runner SHA-256 for `dagger-colab-t4-hf-sims128-probe-v2` before allocation.
 
 2026-12-11 — `dagger-colab-t4-hf-sims128-probe-v2` at `0ce947a` timed out allocating high-memory T4 (120s allocation timeout, 129.540s runner wall, 0/5). No vCPU measurement or workload. Before and after snapshots show zero sessions and assignments, both at 995.94 CU. Colab retries paused.
+
+2026-12-11 — Independent read-only review confirmed high-memory T4 v2 allocation fail (0/5) at `5e5f4bc`. No active instance or observed compute unit debit.
+
+2026-12-11 — Archived `dagger-p3tower-3090-sims128-tune-v1` collector `ae411f0` benchmark evidence (4/4 mechanical checks). RTX 3090 R1/R2 second-shard summed 188,439/196,455 rows/h, respective pool wall 184,867/188,526 rows/h. R2 +4.25%, R3 gate closed. No benchmark-owned PID left. Independent review pending.

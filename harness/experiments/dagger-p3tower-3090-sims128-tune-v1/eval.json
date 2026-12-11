@@ -1,0 +1,119 @@
+{
+  "tune_checks_passed": 4,
+  "status": "pass",
+  "commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+  "runtime": {
+    "head": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+    "code_commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+    "spec_sha256": "e5f0090a609e9c65b248b2941283d4e595223df5e95851b6eb87b4ce852da6f4"
+  },
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "checks": {
+    "complete_collectors_and_manifests": true,
+    "verified_shard_schema_and_counts": true,
+    "throughput_and_telemetry": true,
+    "no_surviving_owned_collectors": true
+  },
+  "schema_validation_scope": "On-host benchmark runner loaded all NPZs and checked provenance, schema and counts; archive audit recomputed records from manifests, logs and summary. Remote raw NPZs stay on p3tower.",
+  "rounds": {
+    "r1": {
+      "gpu0": {
+        "layout": {
+          "collectors": 2,
+          "workers": 10,
+          "cuda_memory_gib": 7,
+          "batch_size": 64,
+          "iterations": 2
+        },
+        "verified_shards": 4,
+        "total_rows": 59204,
+        "shard2_rows": 29366,
+        "rows_per_hour": 188438.84302511718,
+        "wall_rows_per_hour": 184867.3670805582,
+        "wall_seconds": 1152.904395004036,
+        "shard2_max_duration_proxy_rows_per_hour": 186706.6821821651,
+        "campaigns_per_hour": 821.5095955662791,
+        "searched_rows_per_hour": 76795.2441932898,
+        "telemetry": {
+          "utilization.gpu": {
+            "median": 97.0,
+            "max": 100.0
+          },
+          "utilization.memory": {
+            "median": 48.0,
+            "max": 51.0
+          },
+          "memory.used": {
+            "median": 1736.0,
+            "max": 1736.0
+          },
+          "power.draw": {
+            "median": 348.57,
+            "max": 349.98
+          },
+          "clocks.sm": {
+            "median": 1890.0,
+            "max": 1950.0
+          }
+        },
+        "telemetry_samples": 115
+      }
+    },
+    "r2": {
+      "gpu0": {
+        "layout": {
+          "collectors": 3,
+          "workers": 6,
+          "cuda_memory_gib": 6.5,
+          "batch_size": 64,
+          "iterations": 2
+        },
+        "verified_shards": 6,
+        "total_rows": 89365,
+        "shard2_rows": 44037,
+        "rows_per_hour": 196454.89757492166,
+        "wall_rows_per_hour": 188526.19287736292,
+        "wall_seconds": 1706.468449237058,
+        "shard2_max_duration_proxy_rows_per_hour": 193401.54456919426,
+        "campaigns_per_hour": 856.5161967768165,
+        "searched_rows_per_hour": 80666.78133786024,
+        "telemetry": {
+          "utilization.gpu": {
+            "median": 99.0,
+            "max": 100.0
+          },
+          "utilization.memory": {
+            "median": 49.0,
+            "max": 50.0
+          },
+          "memory.used": {
+            "median": 2457.0,
+            "max": 2457.0
+          },
+          "power.draw": {
+            "median": 349.06,
+            "max": 349.78
+          },
+          "clocks.sm": {
+            "median": 1875.0,
+            "max": 1935.0
+          }
+        },
+        "telemetry_samples": 171
+      }
+    }
+  },
+  "selected_rounds": {
+    "gpu0": "r2"
+  },
+  "r2_relative_gain": {
+    "gpu0": 0.04253928978292443
+  },
+  "r3_gate": {
+    "gpu0": false
+  },
+  "runner_sha256": "fba5fc9b5c1b28ca29a1e0cc0c0df916f690f90a7b94d5407d6fe1c796070fc5"
+}

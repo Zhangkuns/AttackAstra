@@ -41,5 +41,13 @@
       "active_sessions_before": 0,
       "active_sessions_after": 0
     }
+  },
+  "independent_review": {
+    "verdict": "fail",
+    "checks_passed": 0,
+    "checks_total": 5,
+    "review_conversation": "402b6f7a-0e75-4e83-9ab0-d401b96aafa4",
+    "reviewed_eval_commit": "5e5f4bcaf64d6f59aefc9568c3bedaeb3a7f2f41",
+    "notes": "Local read-only audit confirmed allocation timeout, no CPU observation, 0/4 formal shards, zero active assignments/sessions, no observed CU debit. Remote cleanup and release were unexercised."
   }
 }

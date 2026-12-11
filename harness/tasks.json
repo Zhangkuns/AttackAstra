@@ -888,7 +888,8 @@
       },
       "artifacts": [
         "harness/experiments/dagger-p3tower-3090-sims128-tune-v1"
-      ]
+      ],
+      "audit_pending": true
     },
     {
       "id": "dagger-colab-t4-hf-sims128-probe-v1",
@@ -949,7 +950,15 @@
       "metrics": {
         "t4_sims128_checks_passed": 0
       },
-      "blocker": "colab new: timeout"
+      "blocker": "colab new: timeout",
+      "independent_review": {
+        "verdict": "fail",
+        "checks_passed": 0,
+        "checks_total": 5,
+        "review_conversation": "402b6f7a-0e75-4e83-9ab0-d401b96aafa4",
+        "reviewed_eval_commit": "5e5f4bcaf64d6f59aefc9568c3bedaeb3a7f2f41",
+        "notes": "Local read-only audit confirmed allocation timeout, no CPU observation, 0/4 formal shards, zero active assignments/sessions, no observed CU debit. Remote cleanup and release were unexercised."
+      }
     }
   ]
 }
