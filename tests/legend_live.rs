@@ -29,7 +29,7 @@
 //! no skip path. A missing behaviour is a failing test rather than a skipped one.
 
 use astrals_sim::legend::{
-    LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LegendBatch, LegendCampaign, LegendPhase, LivePosition,
+    LEGEND_FULL_ACTIONS, LEGEND_FULL_OBS, LegendCampaign, LegendPhase, LivePosition,
     LiveUnit,
 };
 
@@ -564,4 +564,71 @@ fn the_snapshot_path_stays_strict() {
         LegendCampaign::restore(&patched).is_err(),
         "restore must keep rejecting a board its seed does not select"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Claim 3: a live position can be *searched*
+// ---------------------------------------------------------------------------
+
+/// Coach needs a steppable campaign to search. The question this answers: does the
+/// search read anything that only a seed-derived setup provides?
+///
+/// `legend_deep_search` reads exactly three things off the campaign -- `phase()`,
+/// `battle()` and `party()` -- and steps `LegendBattle`/`LegendParty` from there. It
+/// never touches `setup`, so a campaign built by `from_live` (synthesised setup,
+/// real board) is searchable. If this test fails, the blocker is real; if it passes,
+/// Coach is a plumbing gap, not a modelling one.
+#[test]
+fn a_live_position_can_be_searched() {
+    use astrals_sim::legend::{SearchConfig, coach_search_slot};
+
+    let seed = 1702159361u64;
+    let real = real_position(seed).expect("the seeded campaign reaches a battle");
+    let units = real.live_units();
+    let campaign = LegendCampaign::from_live(LivePosition {
+        scenario_index: real.scenario,
+        units: &units,
+        encounter_index: usize::from(real.encounter),
+        turn: real.turn,
+        blocked: real.blocked,
+        party_jobs: real.party,
+        leader: 0,
+        seed,
+        xp: 0,
+        minion_job_code: None,
+        minions_per_turn: 0,
+        summon_codes: real.summon_codes,
+        equipped: &real.equipped,
+        scroll_codes: real.scroll_codes,
+    })
+    .expect("the live constructor accepts the position");
+
+    // The legal set is read before the campaign moves into the batch: `coach_search_slot`
+    // takes the campaign by value, and a campaign is not `Copy`.
+    let legal: std::collections::HashSet<i32> = campaign.legal_actions().map(i32::from).collect();
+    let searched = coach_search_slot(&[campaign], 0, SearchConfig::LIGHT, 7)
+        .expect("a live position at a battle decision is searchable");
+
+    assert!(searched.action >= 0, "the search must choose an action");
+    assert!(
+        searched.expansions > 0,
+        "the search must expand at least one node"
+    );
+    assert!(
+        !searched.candidates.is_empty(),
+        "Coach needs root candidates, not just the chosen action"
+    );
+    assert!(
+        searched.total_visits > 0,
+        "candidate visit shares need a nonzero root total"
+    );
+    // Every candidate must be an action the position actually allows: drawing an
+    // illegal one would point the player at a move the game rejects.
+    for candidate in &searched.candidates {
+        assert!(
+            legal.contains(&candidate.action),
+            "candidate {} is not legal for this position",
+            candidate.action
+        );
+    }
 }
