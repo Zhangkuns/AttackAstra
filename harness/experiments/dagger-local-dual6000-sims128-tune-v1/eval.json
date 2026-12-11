@@ -103,5 +103,19 @@
         }
       }
     }
+  },
+  "independent_review": {
+    "verdict": "fail",
+    "checks_passed": 1,
+    "checks_total": 4,
+    "review_conversation": "77731f55-0f11-4e52-94cd-beb79506ca08",
+    "reviewed_eval_commit": "91cddd7ab0512e70c0a19f8e98c0a4978026f8ec",
+    "verified_partial_shard_files": 6,
+    "verified_partial_rows": 88095,
+    "provenance": {
+      "manifest_preregistration_path": "docs/offline-training/preregistration.json",
+      "manifest_preregistration_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+      "runtime_experiment_spec_sha256": "1d7700fb4fa5d80e8d28080b67851c3d9f2a04bf7b7c3caf03008a997dfa89a6"
+    }
   }
 }

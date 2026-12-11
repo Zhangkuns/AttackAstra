@@ -871,7 +871,7 @@
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-tune-v1"
       ],
-      "outcome": "Runtime 4af885a, collector ae411f0. R1 timed out at 900s. GPU0 wrote no complete first shard. GPU1 wrote six first shards, 88,095 rows, 651.1–699.5s collect per shard, 465,427 rows/h cold sum of per-process collect+write rates. No complete steady-state measurement. All ten owned PIDs exited and none remained. Mechanical verdict fail."
+      "outcome": "Runtime 4af885a, collector ae411f0. R1 timed out at 900s. GPU0 wrote no complete first shard. GPU1 wrote six first shards, 88,095 rows, 651.1–699.5s collect per shard, 465,427 rows/h cold sum of per-process collect+write rates. No complete steady-state measurement. All ten owned PIDs exited and none remained. Mechanical verdict fail. Independent verdict also fail (1/4). Verified seed registry hash and experiment spec hash refer to separate inputs."
     },
     {
       "id": "dagger-p3tower-3090-sims128-tune-v1",
