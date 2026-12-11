@@ -193,5 +193,12 @@
     "gpu1": -0.010032115584522772
   },
   "r3_gate": null,
-  "runner_sha256": "3d46312034e2c34661284aadc14f2fe52b3199c46176adcd69067246e677d9ce"
+  "runner_sha256": "3d46312034e2c34661284aadc14f2fe52b3199c46176adcd69067246e677d9ce",
+  "independent_review": {
+    "verdict": "pass",
+    "checks_passed": 4,
+    "reviewer": "f414874d-1767-4297-98fd-75b1fe4e266f",
+    "evidence_commit": "25e669a",
+    "notes": "Independently loaded 30 NPZs (772,679 rows, 315,942 searched) and verified CRC, SHA-256, schema, provenance, 3,328 disjoint campaign seeds against 1,024 held-out seeds, input pins, 15 clean collector exits and no remaining owned PID. R1 and R2 manifest commits 457ab6f and 1fdd447 have the same pinned Python tree as ae411f0. Recomputed the preregistered GPU0 R2 and GPU1 R1 choices. Their exact combined pairing was not benchmarked. The tracked archive pins the runner hash but does not include its source."
+  }
 }
