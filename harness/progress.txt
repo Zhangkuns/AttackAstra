@@ -593,3 +593,5 @@ accepted its first step (pre-step KL 0.00700), rejected the next minibatch
 (KL 0.07586), then rejected the first minibatch of every remaining shard
 (KL 0.06531 to 0.09083). The reported mean policy KL is zero in zero-step
 shards because it sums only minibatches that advanced the optimizer.
+
+Removed mandatory per-commit worktree builds from AGENTS.md at the user's request. Task 5913 was cancelled during the archive commit build after six commits (9d55572 through b1d44c3) built, and its temporary worktree was removed.

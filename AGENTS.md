@@ -2,8 +2,7 @@
 
 ## Non-negotiable rules
 
-1. **Every result names a buildable commit.** No commit, no conclusion. Every commit must
-   build on its own, verified with a real worktree build — a green tip proves nothing.
+1. **Every result names a commit.** No commit, no conclusion.
 2. **Commit as soon as a change is verified**, in the same turn that produced it. Commit
    before launching a long run, so the result names the code that produced it.
 3. **One experiment changes one variable**, declared in `harness/experiments/<id>/spec.json`
@@ -32,7 +31,6 @@
 ```bash
 ./harness/init.sh                     # env check: GPUs, native lib, deps, smoke test
 ./harness/check_experiment.py <spec>  # must pass before any training launch
-./harness/check_commits.sh <range>    # build every commit in the range in its own worktree
 .venv/bin/python -m unittest discover -s python -p 'test_*.py'   # python tests
 cargo test --release --offline        # rust tests (use an explicit CARGO_TARGET_DIR)
 bash mod/tools/verify.sh              # Mod pack + gdextension + benchmark

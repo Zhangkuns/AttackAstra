@@ -473,6 +473,16 @@
         "harness/experiments/dagger-exiter-fwdkl-mb1024-scaled-v1"
       ],
       "outcome": "Trainer 9d55572. Independent greedy zero-search dev2 on the same fixed 24 shards: 512 scaled 126/256 fail and 1024 scaled 123/256 fail. The 256 reference was 149/256 pass. Read-only review confirmed the verdicts. The 1024 run took one optimizer step with 24 KL stops and 23 zero-step shards. The two scaled runs test coupled Adam settings."
+    },
+    {
+      "id": "remove-per-commit-build-rule",
+      "title": "Remove the mandatory per-commit worktree build rule",
+      "status": "completed",
+      "owner": "generator",
+      "artifacts": [
+        "AGENTS.md"
+      ],
+      "outcome": "Removed the rule and command listing. The in-progress build was cancelled and its temporary worktree was cleaned up."
     }
   ]
 }
