@@ -1,0 +1,31 @@
+{
+  "id": "collect-four-per-gpu",
+  "title": "Four collectors per card: where collection throughput actually stops scaling",
+  "commit": "64de121",
+  "single_variable": "collection_processes",
+  "config": {
+    "collection_processes": 8,
+    "batch_size": 256,
+    "workers": 8,
+    "iterations": 18,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "epochs": 2,
+    "kl_limit": 0.05,
+    "lr": 2e-05,
+    "minibatch": 256,
+    "rollout_temp": 0.7
+  },
+  "acceptance": {
+    "metric": "shards_per_hour",
+    "baseline": 116,
+    "pass": ">=200",
+    "fail": "<130"
+  },
+  "output": ".local/offline-training/p7-p2-ablation/collect-four-per-gpu",
+  "hypothesis": "This GPU is idle at 1 collector/card (42% and 22% util, 130 W of 300/600 W) and the collectors use ~1.2 of 128 CPU cores each, so the +11% contention at 2/card is the process boundary, not a resource wall. Four per card should therefore keep most of the throughput, unlike the search-budget and batch-size levers which were measured dead.",
+  "baseline_spec": "harness/experiments/collect-one-per-gpu/spec.json",
+  "note": "Same binary sha256 13fbd97d..., same iteration budget, same teacher config as the 1- and 2-per-card runs. Only collection_processes changes."
+}
