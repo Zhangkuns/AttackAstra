@@ -13,6 +13,7 @@ import torch
 from astrals import Batch, LEGEND_BATTLE_OBS, LEGEND_CAST_SUMMON, TILE_COUNT, Status
 from eval_legend_model import BATTLE, CAMP, cleared, evaluate_campaigns
 from fast_entity_v2 import FastEvalRunner, fast_gpu_enabled, unwrap_entity_v2
+from xla_runtime import XLAEvalRunner, is_xla_device, resolve_device
 
 
 def public_key(obs, legal):
@@ -164,14 +165,18 @@ class Reward:
 class Inference:
     def __init__(self, model, device, batch_size, *, use_fast=True, cpu_bf16=False, cuda_fp16=False):
         self.model = model
-        self.device = torch.device(device)
+        self.device = resolve_device(device)
         self.cpu_bf16 = cpu_bf16 and self.device.type == "cpu"
         self.cuda_fp16 = cuda_fp16 and self.device.type == "cuda"
         bb = unwrap_entity_v2(model)
         self.preview = bb is not None and bb.config.preview_dim > 0
-        self.runner = (FastEvalRunner(model, batch_size, device,
-                                      value_heads=(model.battle_critic, model.outside_critic))
-                       if use_fast and fast_gpu_enabled(model, device) else None)
+        self.runner = None
+        if is_xla_device(self.device):
+            self.runner = XLAEvalRunner(model, batch_size, self.device,
+                                        value_heads=(model.battle_critic, model.outside_critic))
+        elif use_fast and fast_gpu_enabled(model, self.device):
+            self.runner = FastEvalRunner(model, batch_size, self.device,
+                                         value_heads=(model.battle_critic, model.outside_critic))
 
     @torch.inference_mode()
     def __call__(self, env, obs, legal, slots, *, return_previews=False):

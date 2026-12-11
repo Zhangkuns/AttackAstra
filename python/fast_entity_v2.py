@@ -23,6 +23,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from entity_v2 import ACTION_COUNT, EntityV2, OBS_FIELDS, PHASE_BATTLE
+from xla_runtime import XLAEvalRunner, is_xla_device, resolve_device
 
 _TF32_CONFIGURED = False
 
@@ -321,13 +322,17 @@ class FastEvalRunner:
         return out[:n].copy()
 
 
-def get_eval_runner(model: nn.Module, max_batch: int, device: str | torch.device) -> FastEvalRunner | None:
-    """Return a cached ``FastEvalRunner`` for ``model`` when CUDA acceleration is available."""
-    if not fast_gpu_enabled(model, device):
+def get_eval_runner(model: nn.Module, max_batch: int, device: str | torch.device) -> FastEvalRunner | XLAEvalRunner | None:
+    """Return a cached fixed-batch runner on supported CUDA and XLA devices."""
+    use_xla = is_xla_device(device)
+    if not use_xla and not fast_gpu_enabled(model, device):
         return None
     bb = unwrap_entity_v2(model)
-    assert bb is not None
-    dev = torch.device(device)
+    if bb is None:
+        if use_xla:
+            raise TypeError("XLA evaluation requires an EntityV2 model")
+        return None
+    dev = resolve_device(device)
     cache = getattr(bb, "_fast_eval_cache", None)
     if cache is None:
         cache = {}
@@ -335,7 +340,8 @@ def get_eval_runner(model: nn.Module, max_batch: int, device: str | torch.device
     key = (str(dev), int(max_batch))
     runner = cache.get(key)
     if runner is None:
-        runner = FastEvalRunner(bb, max_batch, dev)
+        runner_type = XLAEvalRunner if use_xla else FastEvalRunner
+        runner = runner_type(bb, max_batch, dev)
         cache[key] = runner
     return runner
 

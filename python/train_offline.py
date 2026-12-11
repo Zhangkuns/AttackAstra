@@ -255,14 +255,12 @@ class PolicyAdapter(nn.Module):
         # ABI observations are integral; EntityV2Policy._as_obs rejects floats.
         integer_obs = obs.long() if (obs.is_floating_point() or obs.dtype == torch.bool) else obs
         if hasattr(self.backbone, "forward_compact"):
+            compact_options = {"sparse": False} if obs.device.type == "xla" else {}
             if preview_dense is not None:
-                logits, campaign_logit, future_clear, battle_logit, hidden = self.backbone.forward_compact(
-                    integer_obs, legal, preview_dense=preview_dense
-                )
-            else:
-                logits, campaign_logit, future_clear, battle_logit, hidden = self.backbone.forward_compact(
-                    integer_obs, legal
-                )
+                compact_options["preview_dense"] = preview_dense
+            logits, campaign_logit, future_clear, battle_logit, hidden = self.backbone.forward_compact(
+                integer_obs, legal, **compact_options
+            )
             return PolicyOutputs(
                 logits=logits,
                 campaign_logit=campaign_logit,

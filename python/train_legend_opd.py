@@ -28,6 +28,7 @@ from train_legend_ppo import (CLIP, DEFAULT_SEED_BASE, REGISTRY, DynamicSeedGene
                               _snapshot_ppo_payload, last_checkpoint_path)
 from train_offline import (ABI, CHECKPOINT_FORMAT, _check_checkpoint_compat, checkpoint_model,
                            load_checkpoint, metrics_path, save_checkpoint)
+from xla_runtime import is_xla_device, resolve_device, xla_autocast, xla_optimizer_step, xla_sync
 
 
 REWARD = Reward(clear=0.1, xp_scale=0.0005, xp_cap=100.0, timeout_as_defeat=True, timeout_penalty=-1.0)
@@ -392,11 +393,18 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
 
 
 def make_optimizer(model, args):
-    fused = getattr(args, "fused_adam", False) and torch.device(args.device).type == "cuda"
+    fused = getattr(args, "fused_adam", False) and resolve_device(args.device).type == "cuda"
     betas = (getattr(args, "adam_beta1", 0.9), getattr(args, "adam_beta2", 0.999))
     eps = getattr(args, "adam_eps", 1e-8)
     return torch.optim.Adam(model.parameters(), lr=args.lr, betas=betas, eps=eps,
                             foreach=False, fused=fused or None)
+
+
+def _pad_microbatch_indices(indices, size):
+    valid = np.arange(size) < len(indices)
+    padded = np.full(size, indices[0], dtype=indices.dtype)
+    padded[:len(indices)] = indices
+    return padded, valid
 
 
 def update(model, optimizer, rollout, args, rng):
@@ -421,10 +429,19 @@ def update(model, optimizer, rollout, args, rng):
     battle_train = rollout.on_policy & rollout.battle if battle_enabled else None
     if battle_enabled:
         totals["battle_ppo"] = 0.0
-    amp_bf16 = getattr(args, "amp_bf16", False) and torch.device(args.device).type == "cuda"
+    device = resolve_device(args.device)
+    use_xla = is_xla_device(device)
+    amp_bf16 = getattr(args, "amp_bf16", False)
+
+    def autocast():
+        if use_xla:
+            return xla_autocast(amp_bf16)
+        if amp_bf16 and device.type == "cuda":
+            return torch.autocast("cuda", dtype=torch.bfloat16)
+        return nullcontext()
 
     def transfer(array):
-        return torch.as_tensor(array, device=args.device)
+        return torch.as_tensor(array, device=device)
 
     kl_window = getattr(args, "kl_window", 1)
     kl_history = deque(maxlen=kl_window)
@@ -445,9 +462,13 @@ def update(model, optimizer, rollout, args, rng):
             detached = {}
             for offset in range(0, len(minibatch), args.microbatch):
                 idx = minibatch[offset:offset + args.microbatch]
+                valid_cpu = valid = None
+                if use_xla:
+                    idx, valid_cpu = _pad_microbatch_indices(idx, args.microbatch)
+                    valid = transfer(valid_cpu)
                 obs, legal = transfer(rollout.obs[idx]), transfer(rollout.legal[idx])
                 preview = rollout.dense_previews(idx)
-                with torch.autocast("cuda", dtype=torch.bfloat16) if amp_bf16 else nullcontext():
+                with autocast():
                     logits, value = model(obs, legal, None if preview is None else transfer(preview))
                 logits, value = logits.float(), value.float()
                 reference = transfer(rollout.behavior_logp[idx])
@@ -466,18 +487,29 @@ def update(model, optimizer, rollout, args, rng):
                 teacher = teacher_log_policy(teacher_reference, legal, transfer(adjustments))
                 rev = reverse_kl(reverse_log_p, teacher, legal)
                 weights = torch.where(transfer(rollout.override[idx]), args.override_weight, 1.0)
+                anchor_rows = ~searched
+                if valid is not None:
+                    searched = searched & valid
+                    anchor_rows = anchor_rows & valid
+                value_pred = value if args.value_weight else value.detach()
+                returns = transfer(rollout.returns[idx])
+                if valid is None:
+                    value_mse = F.mse_loss(value_pred, returns, reduction="sum")
+                    policy_kl = anchor.detach().sum()
+                else:
+                    value_mse = (value_pred - returns).square().masked_fill(~valid, 0).sum()
+                    policy_kl = anchor.detach().masked_fill(~valid, 0).sum()
                 terms = {
                     "rev_kl": (rev * weights).masked_fill(~searched, 0).sum(),
-                    "anchor_kl": anchor.masked_fill(searched, 0).sum(),
-                    "value_mse": F.mse_loss(value.float() if args.value_weight else value.detach().float(),
-                                            transfer(rollout.returns[idx]), reduction="sum"),
-                    "policy_kl": anchor.detach().sum(),
+                    "anchor_kl": anchor.masked_fill(~anchor_rows, 0).sum(),
+                    "value_mse": value_mse,
+                    "policy_kl": policy_kl,
                 }
                 if use_forward:
                     forward_teacher = forward_kl(log_p, teacher, legal)
                     forward_anchor = forward_kl(log_p, reference, legal)
                     terms["distill_kl"] = (forward_teacher * weights).masked_fill(~searched, 0).sum()
-                    terms["distill_anchor_kl"] = forward_anchor.masked_fill(searched, 0).sum()
+                    terms["distill_anchor_kl"] = forward_anchor.masked_fill(~anchor_rows, 0).sum()
                 # Battle PPO (plan 1): drive battle decisions by the realised outcome,
                 # not only by imitating the search. Restricted to rows whose executed
                 # action the student really sampled; teacher-executed rows have no valid
@@ -485,20 +517,32 @@ def update(model, optimizer, rollout, args, rng):
                 # so it is a baseline rather than the raw return.
                 if battle_train is not None:
                     onp_cpu = battle_train[idx]
-                    if onp_cpu.any():
-                        onp = transfer(onp_cpu)
+                    if use_xla or onp_cpu.any():
+                        onp = transfer(onp_cpu if valid_cpu is None else onp_cpu & valid_cpu)
                         adv_b = (transfer(rollout.returns[idx])
                                  - transfer(rollout.advantages[idx])).detach()
                         adv_b = torch.where(onp, adv_b, torch.zeros_like(adv_b))
                         chosen_b = transfer(rollout.actions[idx].astype(np.int64))
                         log_b = log_p.gather(1, chosen_b[:, None]).squeeze(1)
-                        ratio_b = (log_b - transfer(rollout.sampled_logp[idx])).exp()
+                        log_ratio_b = log_b - transfer(rollout.sampled_logp[idx])
+                        if use_xla:
+                            log_ratio_b = log_ratio_b.masked_fill(~onp, 0)
+                        ratio_b = log_ratio_b.exp()
                         terms["battle_ppo"] = -torch.minimum(
                             ratio_b * adv_b,
                             ratio_b.clamp(1 - CLIP, 1 + CLIP) * adv_b).sum()
 
                 camp = camp_train[idx]
-                if camp.any():
+                if use_xla and not args.disable_ppo and args.camp_rollout_temp > 0:
+                    camp_mask = transfer(camp & valid_cpu)
+                    log_camp = masked_log_policy(logits / args.camp_rollout_temp, legal)
+                    chosen = transfer(rollout.actions[idx].astype(np.int64))
+                    log_c = log_camp.gather(1, chosen[:, None]).squeeze(1)
+                    log_ratio = (log_c - transfer(rollout.sampled_logp[idx])).masked_fill(~camp_mask, 0)
+                    ratio = log_ratio.exp()
+                    adv = transfer(rollout.advantages[idx]).masked_fill(~camp_mask, 0)
+                    terms["camp_ppo"] = -torch.minimum(ratio * adv, ratio.clamp(1 - CLIP, 1 + CLIP) * adv).sum()
+                elif camp.any():
                     camp_mask = transfer(camp)
                     log_camp = masked_log_policy(logits[camp_mask].float() / args.camp_rollout_temp, legal[camp_mask])
                     chosen = transfer(rollout.actions[idx[camp]].astype(np.int64))
@@ -516,9 +560,11 @@ def update(model, optimizer, rollout, args, rng):
                 if "battle_ppo" in terms:
                     loss = loss + args.battle_ppo_weight * terms["battle_ppo"] / denominators["battle_ppo"]
                 for name, term in terms.items():
-                    value_detached = term.detach().to(torch.float64)
+                    value_detached = term.detach().to(torch.float32 if use_xla else torch.float64)
                     detached[name] = detached[name] + value_detached if name in detached else value_detached
                 loss.backward()
+                if use_xla and len(minibatch) > args.microbatch:
+                    xla_sync()
             grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             *values, norm = torch.stack([*detached.values(), grad_norm]).cpu().tolist()
             if not np.isfinite(values).all():
@@ -537,7 +583,10 @@ def update(model, optimizer, rollout, args, rng):
                 break
             if not np.isfinite(norm):
                 raise RuntimeError("nonfinite OPD gradient norm")
-            optimizer.step()
+            if use_xla:
+                xla_optimizer_step(optimizer)
+            else:
+                optimizer.step()
             steps += 1
             totals.update(summed)
             counts.update(dict(rev_kl=int(rollout.searched[minibatch].sum()),
@@ -908,7 +957,7 @@ def collect_to_shards(args, stopping) -> int:
     if args.shard_dir is None:
         raise SystemExit("--collect-only requires --shard-dir")
     torch.set_num_threads(args.torch_threads)
-    device = torch.device(args.device)
+    device = resolve_device(args.device)
     if device.type == "cuda":
         total = torch.cuda.get_device_properties(device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_memory_gib * 2**30 / total), device)
@@ -1083,7 +1132,7 @@ def _train_from_shards(args, stopping, fresh_outputs):
         limit = min(limit, len(ready)) if limit else len(ready)
 
     torch.set_num_threads(args.torch_threads)
-    device = torch.device(args.device)
+    device = resolve_device(args.device)
     if device.type == "cuda":
         total = torch.cuda.get_device_properties(device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_memory_gib * 2**30 / total), device)
@@ -1190,7 +1239,7 @@ def main(argv=None):
         with stop_after_shard() as stopping:
             return collect_to_shards(args, stopping) if args.collect_only else train_from_shards(args, stopping)
     torch.set_num_threads(args.torch_threads)
-    device = torch.device(args.device)
+    device = resolve_device(args.device)
     if device.type == "cuda":
         total = torch.cuda.get_device_properties(device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_memory_gib * 2**30 / total), device)
