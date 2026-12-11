@@ -396,3 +396,23 @@ next: Coach v1 limitations, none of them blockers: (a) a real p95 at the contrac
      one -- wiring the critic ONNX would change what q means and belongs in its own
      experiment; (c) Blunder is still unimplemented (`tutor_blunder` reports
      coach_unavailable), and it needs the same live description plus a committed action.
+
+## 2026-12-11T01:55Z  commit=efa2098  (measurement only, no code change)
+measured: **Coach p95 = 8.90 ms over 40 searches**, against CONTRACT 5's gate of 400 ms at
+     `sims=32`. That is a p95, not a single sample:
+       Coach end to end   n=40  p50 8.510  p95 8.902  p99 9.120  max 9.120  mean 8.573 ms
+       root samples per search: 88 (LIGHT: 2 x legal actions on that position)
+     why this licenses the gate rather than merely meeting it: the search spent 88 root
+     samples, which is *more* than the 32 the budget names. A 32-sample run does strictly
+     less work, so it cannot be slower -- the gate is met with margin, and the margin is
+     not an artefact of under-spending the budget.
+     harness: `.local/scratch/coach_bench.gd` (gitignored, scratch), 40 requests on the
+     reference position (seed 1702159361, scenario 24), same fake battle as
+     `live_path_test.gd`. The numbers above are the whole-run wall clock including the
+     request, not the native call alone; the native `latency_ms` field reported 7.6-8.0 ms.
+observed while measuring: the bench logs `coach drew 0 rings, 0 labels`. That is correct,
+     not a regression: the bench has no anchor provider, so the overlay declines to draw
+     rather than pointing at (0,0). The `drew` counter telling the truth about that is the
+     behaviour 20fd9d4 added, and it is exactly why it was worth adding.
+unchanged: no code was touched after efa2098. `bash mod/tools/verify.sh` -> ALL CHECKS PASSED
+     (smoke 219, native 28, Intuition p95 8.295 ms <= 30 ms).
