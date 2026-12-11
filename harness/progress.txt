@@ -907,3 +907,23 @@ for this configuration and differ in diagnostics and optional features.
 Pilot and ablation checkpoints are frozen: P2 plus best and last from 15 runs.
 Paired zero-search cohort 85000000000000..85000000009999, with matched fixed
 Forward vs Reverse as primary (±120 wins).
+
+2026-12-11 — Completed all 31 zero-search evaluations for
+`dagger-ablation-10k-heldout-v1` (evaluator `5e7d413`, spec `6b01478`).
+Generator verified exact seed order on 310,000 rows and three duplicate-weight
+pairs on opposite GPUs. Recorded paired statistics and mechanical verdict.
+Independent read-only audit pending. Historical holdout data remain in place.
+
+2026-12-11 — Completed independent audit for
+`dagger-ablation-10k-heldout-v1` (evaluator `5e7d413`, spec `6b01478`).
+All 31 checkpoints used the same 10,000 unique ordered seeds, disjoint from
+checked historical allocations. Three identical-weight pairs matched on
+opposite GPUs. Reviewed all 310,000 rows and 78 paired tests. Primary
+fixed Forward best vs fixed Reverse best: 5,116 vs 5,180, -64 wins
+(p=0.254903), within the preregistered tie band. Mechanical and independent
+verdicts both TIE. The corresponding last checkpoints differed by -226 wins
+(p=0.000051652). P2 won 4,918. Top distinct runners were fixed Reverse
+control (5,180) and Forward replay8 last (5,124, paired p=0.317070).
+The fixed Forward low-vs-high LR last comparison was +79 (p=0.1612).
+The two dedicated pilot holdout suites and the LR pilot raw eval directory
+were retired. Their conclusions are superseded by the 10,000-seed report.
