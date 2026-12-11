@@ -928,7 +928,7 @@
     {
       "id": "dagger-colab-t4-hf-sims128-probe-v2",
       "title": "Measure standalone Colab T4 high-mem eager FP16 throughput at sims=128 with 2 parallel collectors",
-      "status": "in_progress",
+      "status": "failed",
       "owner": "generator",
       "depends_on": [
         "dagger-exiter-revkl-ctrl-v1"
@@ -945,7 +945,11 @@
         "sha256": "9977e5b68d6f05fe69d455f12edadb4e8026c61a8660e3529c731ebdfb43f7aa",
         "python_compile": true,
         "supervisor_smoke": true
-      }
+      },
+      "metrics": {
+        "t4_sims128_checks_passed": 0
+      },
+      "blocker": "colab new: timeout"
     }
   ]
 }

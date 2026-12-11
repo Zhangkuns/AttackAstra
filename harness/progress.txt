@@ -965,3 +965,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Preregistered `dagger-colab-t4-hf-sims128-probe-v2` on `0ce947a`, requesting the T4 high-memory shape and at least four vCPUs. Reuses pinned private HF inputs and measures two separate four-worker eager FP16 collectors at sims=128.
 
 2026-12-11 — Checked the pinned HF staging manifest and smoke-tested the high-memory T4 dual-collector supervisor. Registered the compiled scratch runner SHA-256 for `dagger-colab-t4-hf-sims128-probe-v2` before allocation.
+
+2026-12-11 — `dagger-colab-t4-hf-sims128-probe-v2` at `0ce947a` timed out allocating high-memory T4 (120s allocation timeout, 129.540s runner wall, 0/5). No vCPU measurement or workload. Before and after snapshots show zero sessions and assignments, both at 995.94 CU. Colab retries paused.
