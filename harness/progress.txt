@@ -999,3 +999,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Local dual RTX PRO 6000 tune v3 on collector `ae411f0` completed both rounds with 30 NPZs, no surviving recorded collectors, and mechanical verdict 4/4. Preferred per-GPU choices pending independent review: Max-Q R2 3×16 b128 at 416,397 wall rows/h and 424,451 summed shard-2 rows/h; Workstation R1 4×12 b128 at 527,558 wall and 540,271 summed. Both chosen GPU utilization medians were 100%.
 
 2026-12-11 — Independent review passed local dual PRO 6000 tune v3 4/4 at `25e669a` on `ae411f0`. Verified all 30 NPZs, 772,679 rows, 315,942 searched, 3,328 non-overlapping campaign seeds, 15 clean exits and matching pinned Python tree across both rounds. Max-Q uses R2, Workstation uses R1, and the selected pair aggregate is a projection from separate per-card measurements.
+
+2026-12-11 — Preregistered `dagger-local-dual6000-sims128-v1` on collector `ae411f0`, target 5,000,000, acceptance 4,500,000 verified rows. Audited layout, fixed checkpoint, distinct campaign and RNG seed ranges, and bounded per-collector iterations [25, 24].

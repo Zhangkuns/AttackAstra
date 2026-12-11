@@ -1075,6 +1075,24 @@
       "launch_status": "submitted",
       "dataset_version": 2,
       "kernel_version": 1
+    },
+    {
+      "id": "dagger-local-dual6000-sims128-v1",
+      "title": "Collect approximately 5M verified sims=128 BF16 rollout rows using independently audited layouts",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-local-dual6000-sims128-tune-v3"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "fail": "<4500000",
+        "pass": ">=4500000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-local-dual6000-sims128-v1"
+      ],
+      "launch_status": "preregistered"
     }
   ]
 }
