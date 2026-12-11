@@ -1018,7 +1018,7 @@
     {
       "id": "dagger-kaggle-t4x2-sims128-tune-v1",
       "title": "Benchmark duplicate-independent sims=128 collectors on Kaggle dual T4 with FP16 inference",
-      "status": "in_progress",
+      "status": "failed",
       "owner": "generator",
       "depends_on": [
         "dagger-exiter-revkl-ctrl-v1"
@@ -1031,9 +1031,13 @@
       "artifacts": [
         "harness/experiments/dagger-kaggle-t4x2-sims128-tune-v1"
       ],
-      "launch_status": "submitted",
+      "launch_status": "kernel_error",
       "dataset_version": 1,
-      "kernel_version": 1
+      "kernel_version": 1,
+      "blocker": "FileNotFoundError: data/legend-camp-catalog.json omitted from python_src.bin archive",
+      "metrics": {
+        "tune_checks_passed": 0
+      }
     }
   ]
 }

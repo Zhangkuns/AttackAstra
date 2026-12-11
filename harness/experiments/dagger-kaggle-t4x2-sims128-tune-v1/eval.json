@@ -1,0 +1,48 @@
+{
+  "tune_checks_passed": 0,
+  "status": "fail",
+  "failed_stage": "parity_reference",
+  "blocker": "FileNotFoundError: data/legend-camp-catalog.json omitted from python_src.bin archive",
+  "commit": "a5ad81eaa177a73502775619a86440553ecf55e8",
+  "spec_commit": "9c2ca7e",
+  "submission_commit": "dd1dcf3",
+  "runner_sha256": "32d290f2ec4eb617014d1c6d3231904900074c059487597af21c908e1d2aefec",
+  "input_hashes": {
+    "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+    "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+    "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "python_archive_sha256": "2cef4147942907e4b9c6847c1637d245fd9c80668ef26cd9b3548edc71ab0732"
+  },
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "runtime": {
+    "cards": [
+      [
+        "Tesla T4",
+        "GPU-ebfc7de4-9f59-900a-efa5-d3dc8604305d",
+        "15360",
+        "70.00"
+      ],
+      [
+        "Tesla T4",
+        "GPU-0364f92e-4814-3fda-e989-c2d3acd587f5",
+        "15360",
+        "70.00"
+      ]
+    ],
+    "vcpus": 4,
+    "effective_cpus": 4,
+    "memtotal": "MemTotal:       32869292 kB",
+    "torch": "2.11.0+cu130",
+    "cuda": "13.0",
+    "triton": "3.6.0"
+  },
+  "wall_seconds": 13.51050617300001,
+  "formal_shards": 0,
+  "rows_per_hour": null,
+  "checks": {
+    "pinned_dual_t4_inputs_and_parity": false,
+    "complete_rounds_and_cleanup": false,
+    "verified_shards_and_seed_isolation": false,
+    "throughput_and_telemetry": false
+  }
+}
