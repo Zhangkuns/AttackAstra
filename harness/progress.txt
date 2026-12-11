@@ -995,3 +995,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Independent read-only review confirmed Kaggle dual T4 v1 fail 0/4 at `c57fa15` with collector `a5ad81e`. Two real T4s and input hashes were confirmed, but omitted catalog faulted before FP16 parity and collection.
 
 2026-12-11 — Private Kaggle dataset `fdssdvs/attackastra-sims128-inputs` v2 is ready. Verified runner SHA-256 and preregistration at `1c28a7c`, then submitted private dual T4 retest `fdssdvs/attackastra-t4x2-sims128-tune-v2` kernel version 1, collector `a5ad81e`, accelerator NvidiaTeslaT4 and 5400s deadline. Hardware, parity, and rates await this retest's own evidence.
+
+2026-12-11 — Local dual RTX PRO 6000 tune v3 on collector `ae411f0` completed both rounds with 30 NPZs, no surviving recorded collectors, and mechanical verdict 4/4. Preferred per-GPU choices pending independent review: Max-Q R2 3×16 b128 at 416,397 wall rows/h and 424,451 summed shard-2 rows/h; Workstation R1 4×12 b128 at 527,558 wall and 540,271 summed. Both chosen GPU utilization medians were 100%.

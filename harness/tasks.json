@@ -1013,7 +1013,9 @@
       },
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-tune-v3"
-      ]
+      ],
+      "mechanical_verdict": "pass",
+      "independent_review_status": "pending"
     },
     {
       "id": "dagger-kaggle-t4x2-sims128-tune-v1",
