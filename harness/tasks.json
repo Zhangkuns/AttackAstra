@@ -732,7 +732,7 @@
     {
       "id": "dagger-revkl-fresh-heldout-v1",
       "title": "Paired zero-search evaluation of frozen Reverse KL checkpoints on the 83e12 cohort",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-fwdkl-fresh-heldout-v1"
@@ -746,7 +746,7 @@
       "artifacts": [
         "harness/experiments/dagger-revkl-fresh-heldout-v1"
       ],
-      "outcome": "Frozen checkpoint and reference-row hashes checked. Evaluator 2c8d094; pairing uses the existing 83e12 cohort."
+      "outcome": "Evaluator 2c8d094, spec 77248b6. Fixed Forward vs fixed Reverse: 133 vs 131 of 256, +2 wins, exact paired p=0.919607. Mechanical and independent read-only verdicts both tie. Historical live Reverse won 121/256."
     }
   ]
 }

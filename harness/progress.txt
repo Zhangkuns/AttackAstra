@@ -867,3 +867,15 @@ Paired gain +9.082 pp (95% CI +6.055 to +12.012). The gate triggered at
 14,025 of 162,764 battle decisions. Search changed 2,219 actions across 853
 campaigns. Truncations counted as non-wins (24 greedy and 13 search). The
 verified checkpoint, simulator, seeds and four shard hashes are in eval.json.
+
+2026-12-11 — Archived `dagger-revkl-fresh-heldout-v1` on the reused
+83e12 paired cohort (evaluator `2c8d094`, preregistration `77248b6`).
+P2, fixed Forward, live Forward, fixed Reverse, live Reverse each won
+114, 133, 124, 131, 121 of 256. The matched 24-shard Forward vs Reverse
+comparison was +2 wins (50 vs 48 discordant wins, exact McNemar p=0.919607).
+Mechanical and independent read-only verdicts both TIE. Fixed Forward vs
+146-shard live Reverse was +12 (p=0.251322) and live Forward vs live Reverse
+was +3 (p=0.828423), with different training budgets. Fixed and live Reverse
+vs P2 were +17 (p=0.074788) and +7 (p=0.505236). Live vs fixed Reverse was
+-10 (p=0.353328). The reviewer verified ordered seeds, reference row hashes,
+checkpoint and simulator pins, and zero search from the recorded artifacts.
