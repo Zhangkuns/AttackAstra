@@ -524,7 +524,7 @@
     {
       "id": "dagger-colab-t4-hf-probe-v1",
       "title": "Measure standalone Colab T4 eager FP32 throughput via GitHub + private HF Dataset",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-colab-t4-drive-probe-v2"
@@ -537,7 +537,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-t4-hf-probe-v1"
       ],
-      "outcome": "Spec 3273fb1 passed preflight. Collector code cdbc881 is pinned from public GitHub. Verified the HF Dataset is private and staged both hashed inputs at 1e8384d798bd0c97f45bcafdeab04bebcfab5388. Background task 6253 launched. Runtime and shard round trip pending."
+      "outcome": "Spec 3273fb1, collector cdbc881, private HF result 6f283ac. Tesla T4 with 2 vCPUs completed a 32-campaign warmup and two full 256-campaign shards (105601 rows, 154.57 rows/s and 10.54 shards/hour collection-only, 151.81 rows/s and 10.35 shards/hour including local writes). All four files matched SHA-256 after download, both shards passed Rollout.load(), and the dedicated T4 was verified absent. Total 962.03s excluding input staging, account balance 997.54 to 997.32 CU, active assignments 0 before and after."
     }
   ]
 }

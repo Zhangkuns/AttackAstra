@@ -677,3 +677,29 @@ and 85,827,459-byte initial checkpoint (SHA-256
 Background task 6253 launched the bounded standalone probe with eager
 CUDA FP32, two workers, 32 warmup campaigns and two 256-campaign shards.
 Runtime evidence and shard verification are pending.
+
+The GitHub + private HF probe passed. Collector `cdbc881`, spec `3273fb1`,
+HF publication `6f283ac67a423392d25c9b324b7e04da9060cae4`. Tesla T4
+(14.56 GiB, 2 vCPUs, PyTorch 2.14.1+cu130, CUDA 13.0, Triton 3.8.0).
+GitHub clone took 1.13s. HF simulator and weight downloads took 1.30s and
+2.38s respectively and matched the staged hashes. Simulator observation
+and legal-mask shapes were (1, 448) and (1, 592). The 32-campaign warmup
+produced 6,558 rows in 139.30s plus 0.60s of writing. Its monitored wall
+time was 167.34s. No status poll timed out.
+
+| Shard | Rows | Searched | Collect seconds | Write seconds | Rows/s collect | Rows/s incl. write |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| colab0-00001.npz | 52907 | 20662 | 339.39 | 6.46 | 155.89 | 152.98 |
+| colab0-00002.npz | 52694 | 20806 | 343.81 | 5.94 | 153.26 | 150.66 |
+| Total | 105601 | 41468 | 683.20 | 12.40 | 154.57 | 151.81 |
+
+Throughput was 10.54 shards/hour collection-only and 10.35 shards/hour
+including local writes. The full collector's monitored wall time was
+714.27s. HF publication took 8.94s for 49,179,035 bytes across both shards,
+manifest and log, and local downloads took 17.40s in total. All four
+files matched their T4 SHA-256 values and both shards passed local
+`Rollout.load()` (fixed weights version 0). The remote token file was
+removed and the dedicated endpoint verified absent. Wall time excluding
+initial staging was 962.03s. Account snapshots: 997.54 to 997.32 CU,
+0 active assignments before and after. Evidence is in
+`.local/offline-training/p7-p2-ablation/dagger-colab-t4-hf-probe-v1/run/summary.json`.
