@@ -572,7 +572,7 @@
         "harness/probe_late_battle.py",
         "harness/experiments/late-battle-probe-v1"
       ],
-      "outcome": "Runtime faed69c, code 9b3b431. Both verdicts tie. Final 467 paired disagreements, 15/15 delayed roots/campaigns versus 40/25 required. Layer 6 versus 2 MAE gain −1.207 pp (95% CI −3.093 to +0.810). Same-root patch margin gains +0.00071 over none and +0.00134 over reversed. Zero pair or argmax flips among 15 qualifying roots."
+      "outcome": "Runtime faed69c, code 9b3b431. Both verdicts tie. Final 467 paired disagreements, 15/15 delayed roots/campaigns versus 40/25 required. Layer 6 versus 2 MAE gain \u22121.207 pp (95% CI \u22123.093 to +0.810). Same-root patch margin gains +0.00071 over none and +0.00134 over reversed. Zero pair or argmax flips among 15 qualifying roots."
     },
     {
       "id": "late-battle-probe-ridge-cv-v2",
@@ -592,7 +592,7 @@
         "harness/probe_late_battle_ridge_cv.py",
         "harness"
       ],
-      "outcome": "Runtime 7f62db9, code 9464c1b. Both verdicts tie. Stronger grouped-CV ridge improved absolute model fit, but layer 6 gain over layer 2 was −0.02665 pp (95% CI −0.36742 to +0.30847), and gain over preview+family was −0.71815 pp (95% CI −1.69043 to +0.26291), on the reused final cache."
+      "outcome": "Runtime 7f62db9, code 9464c1b. Both verdicts tie. Stronger grouped-CV ridge improved absolute model fit, but layer 6 gain over layer 2 was \u22120.02665 pp (95% CI \u22120.36742 to +0.30847), and gain over preview+family was \u22120.71815 pp (95% CI \u22121.69043 to +0.26291), on the reused final cache."
     },
     {
       "id": "late-battle-probe-oracle-v3",
@@ -612,7 +612,7 @@
         "harness/probe_late_battle_oracle.py",
         "harness/experiments/late-battle-probe-oracle-v3"
       ],
-      "outcome": "Runtime 9df7a9d, code 7b47e67. Both verdicts fail for the oracle sensitivity control. The eligible cohort has 258 roots in 151 campaigns. The aligned oracle margin changed −0.003925 versus none and −0.007849 versus reversed (95% upper bounds −0.003135 and −0.006257). Original delayed roots changed to the alternative 0/15 times. The broader timing mechanism remains unresolved."
+      "outcome": "Runtime 9df7a9d, code 7b47e67. Both verdicts fail for the oracle sensitivity control. The eligible cohort has 258 roots in 151 campaigns. The aligned oracle margin changed \u22120.003925 versus none and \u22120.007849 versus reversed (95% upper bounds \u22120.003135 and \u22120.006257). Original delayed roots changed to the alternative 0/15 times. The broader timing mechanism remains unresolved."
     },
     {
       "id": "dagger-colab-t4-hf-live-v1",
@@ -688,7 +688,7 @@
         "harness/eval_late_battle_transport.py",
         "harness/experiments/late-battle-transport-holdout"
       ],
-      "outcome": "Runtime and registration 319cffb, code 9dd9dc8. Both verdicts fail. The adequately sized delayed cohort has 70 roots in 67 campaigns. Layer 6 MAE gain over layer 2 was −0.237 pp (95% CI −0.377 to −0.091), and over preview plus action type −1.219 pp (−1.686 to −0.767). Same-root layer 6 margin gains were −1.529 versus clean (−2.330 to −0.763), −0.080 versus same-root layer 4 (−0.794 to +0.699), and −0.459 versus wrong-root layer 6 (−0.977 to +0.055). The search alternative became full argmax in 3/70 same-root layer-6 patches, 16/70 layer-4 patches, and 8/70 wrong-root layer-6 patches."
+      "outcome": "Runtime and registration 319cffb, code 9dd9dc8. Both verdicts fail. The adequately sized delayed cohort has 70 roots in 67 campaigns. Layer 6 MAE gain over layer 2 was \u22120.237 pp (95% CI \u22120.377 to \u22120.091), and over preview plus action type \u22121.219 pp (\u22121.686 to \u22120.767). Same-root layer 6 margin gains were \u22121.529 versus clean (\u22122.330 to \u22120.763), \u22120.080 versus same-root layer 4 (\u22120.794 to +0.699), and \u22120.459 versus wrong-root layer 6 (\u22120.977 to +0.055). The search alternative became full argmax in 3/70 same-root layer-6 patches, 16/70 layer-4 patches, and 8/70 wrong-root layer-6 patches."
     },
     {
       "id": "dagger-fwdkl-fresh-heldout-v1",
@@ -869,6 +869,23 @@
       },
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-tune-v1"
+      ]
+    },
+    {
+      "id": "dagger-p3tower-3090-sims128-tune-v1",
+      "title": "Tune sims=128 BF16 collector concurrency on the p3tower RTX 3090",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-revkl-ctrl-v1"
+      ],
+      "acceptance": {
+        "metric": "tune_checks_passed",
+        "pass": ">=4",
+        "fail": "<=3"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-p3tower-3090-sims128-tune-v1"
       ]
     }
   ]

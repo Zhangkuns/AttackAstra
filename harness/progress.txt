@@ -949,3 +949,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Added single-device PyTorch/XLA training and collection at `ae411f0`. All 337 Python tests passed after fixing two TPU test fixtures. TPU runtime integration has CPU parity and mocked runtime coverage. A hardware run remains unverified.
 
 2026-12-11 — Preregistered `dagger-local-dual6000-sims128-tune-v1` on `ae411f0`. Fixed Reverse KL weights, BF16 CUDA Graph, sims=128, separate collector pools and seed allocations on the 300 W and 600 W cards. Compare complete second shards at two deployable concurrency settings.
+
+2026-12-11 — Preregistered `dagger-p3tower-3090-sims128-tune-v1` on `ae411f0`. Compare 2 × 10 and 3 × 6 workers on the 350 W RTX 3090 at sims=128 with fixed Reverse KL weights and BF16 CUDA Graph inference. Each collector writes two 64-campaign shards.

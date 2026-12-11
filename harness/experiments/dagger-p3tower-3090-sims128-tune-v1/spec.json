@@ -1,0 +1,73 @@
+{
+  "id": "dagger-p3tower-3090-sims128-tune-v1",
+  "title": "Tune sims=128 BF16 collector concurrency on the p3tower RTX 3090",
+  "commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "single_variable": "p3tower_3090_collector_concurrency",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-p3tower-3090-sims128-tune-v1",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "config": {
+    "gpus": [
+      {
+        "index": 0,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+        "power_limit_w": 350
+      }
+    ],
+    "rounds": {
+      "r1": [
+        {
+          "collectors": 2,
+          "workers": 10,
+          "cuda_memory_gib": 7,
+          "batch_size": 64,
+          "iterations": 2
+        }
+      ],
+      "r2": [
+        {
+          "collectors": 3,
+          "workers": 6,
+          "cuda_memory_gib": 6.5,
+          "batch_size": 64,
+          "iterations": 2
+        }
+      ],
+      "r3": [
+        {
+          "collectors": 4,
+          "workers": 4,
+          "cuda_memory_gib": 5,
+          "batch_size": 64,
+          "iterations": 2
+        }
+      ]
+    },
+    "seed_base": 93200000000000,
+    "seed_stride": 10000000,
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "frozen_teacher": false,
+    "fast_inference": true,
+    "fast_precision": "bf16",
+    "torch_threads": 1,
+    "round_timeout_s": 900,
+    "telemetry_interval_s": 10
+  },
+  "acceptance": {
+    "metric": "tune_checks_passed",
+    "pass": ">=4",
+    "fail": "<=3"
+  },
+  "notes": "Compare complete second shards by summed per-collector collect+write throughput. Also report actual pool wall throughput. Run R3 only if R2 is >10% faster, median GPU utilization <85%, median power <95% of the cap, and peak VRAM <18432 MiB. The four checks are complete collectors/manifests, verified shard schema and counts, throughput and telemetry, and no surviving owned collector processes.",
+  "remote_output": "~/attackastra-collect/runs/dagger-p3tower-3090-sims128-tune-v1",
+  "remote_host": "zks-P3-TWR-G2",
+  "remote_python": "/home/zks/anaconda3/envs/lerobot/bin/python",
+  "remote_torch": "2.10.0+cu128",
+  "remote_triton": "3.6.0",
+  "runner_sha256": "fba5fc9b5c1b28ca29a1e0cc0c0df916f690f90a7b94d5407d6fe1c796070fc5"
+}
