@@ -983,3 +983,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Preregistered local tune v3 on `ae411f0`. Fixed two rounds with fresh 9313-series seeds and NPZ CRC checks. Runtime provenance now verifies the collector commit has the exact pinned `python/` tree. GPU0 compares 4×12 batch 64 and 3×16 batch 128. GPU1 compares 4×12 and 4×16, both batch 128.
 
 2026-12-11 — Independent review confirmed local tune v2 fail (1/4) at `bce5256` on collector `ae411f0`. All 32 NPZs passed the independent offline CRC/schema/provenance scan and none of the 16 collectors remained. R2 manifest HEAD `2106e4e` and startup `91cddd7` had identical Python trees. The runner did not persist exact R2 wall times or run the required conditional R3. Corrected v3 retest launched at spec `457ab6f`.
+
+2026-12-11 — Preregistered Kaggle dual T4 sims=128 tuning on `a5ad81e` with FP16 packed CUDA Graph and eager FP16 candidate modes. The isolated worktree CPU suite ran 338 tests (328 passed, 10 skipped), and parity input generation smoke checked 32 real battle and 32 camp rows. Private staging upload pending. Kaggle tune and production use separate seed namespaces.

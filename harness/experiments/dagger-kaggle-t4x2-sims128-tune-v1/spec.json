@@ -1,0 +1,78 @@
+{
+  "commit": "a5ad81eaa177a73502775619a86440553ecf55e8",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "python_archive_sha256": "2cef4147942907e4b9c6847c1637d245fd9c80668ef26cd9b3548edc71ab0732",
+  "config": {
+    "rounds": {
+      "r1": [
+        {
+          "collectors": 1,
+          "workers": 4,
+          "batch_size": 64,
+          "iterations": 2
+        },
+        {
+          "collectors": 1,
+          "workers": 4,
+          "batch_size": 64,
+          "iterations": 2
+        }
+      ],
+      "r2": [
+        {
+          "collectors": 1,
+          "workers": 4,
+          "batch_size": 128,
+          "iterations": 2
+        },
+        {
+          "collectors": 1,
+          "workers": 4,
+          "batch_size": 128,
+          "iterations": 2
+        }
+      ]
+    },
+    "round_seed_bases": {
+      "r1": 94001000000000,
+      "r2": 94002000000000
+    },
+    "parity_seed_base": 94000000000000,
+    "seed_stride": 10000000,
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "torch_threads": 1,
+    "cuda_memory_gib": 12.0,
+    "fast_precision": "fp16",
+    "frozen_teacher": false,
+    "round_timeout_s": {
+      "r1": 2400,
+      "r2": 2700
+    },
+    "r2_wall_gate_s": 2100,
+    "telemetry_interval_s": 10,
+    "argmax_agreement_min": 0.95
+  },
+  "id": "dagger-kaggle-t4x2-sims128-tune-v1",
+  "title": "Benchmark duplicate-independent sims=128 collectors on Kaggle dual T4 with FP16 inference",
+  "single_variable": "t4x2_fast_fp16_layout",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-kaggle-t4x2-sims128-tune-v1",
+  "runner_sha256": "32d290f2ec4eb617014d1c6d3231904900074c059487597af21c908e1d2aefec",
+  "kernel_slug": "fdssdvs/attackastra-t4x2-sims128-tune-v1",
+  "accelerator": "NvidiaTeslaT4",
+  "private_dataset": "fdssdvs/attackastra-sims128-inputs",
+  "session_timeout_s": 5400,
+  "acceptance": {
+    "metric": "tune_checks_passed",
+    "pass": ">=4",
+    "fail": "<=3"
+  },
+  "notes": "A composite deployable FP16 mode and layout benchmark. Checks cover pinned dual T4 inputs and numerical parity, complete selected collection rounds and process cleanup, complete verified NPZs and isolated seeds, and reproducible throughput and telemetry. Production seeds use a separate range. Git archive checksum and recorded commit establish source provenance for this run.",
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)"
+}
