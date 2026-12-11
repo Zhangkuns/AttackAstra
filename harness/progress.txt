@@ -927,3 +927,9 @@ control (5,180) and Forward replay8 last (5,124, paired p=0.317070).
 The fixed Forward low-vs-high LR last comparison was +79 (p=0.1612).
 The two dedicated pilot holdout suites and the LR pilot raw eval directory
 were retired. Their conclusions are superseded by the 10,000-seed report.
+
+2026-12-11 — Removed the remaining superseded 256-seed evaluation
+outputs for the 15 training runs covered by `dagger-ablation-10k-heldout-v1`.
+The cleanup covers 15 tracked eval.json summaries and 27 local evaluation
+files. Training checkpoints, shards, logs, specs, and metrics remain intact.
+The audited 10,000-seed results were archived at `f6e0f37`.
