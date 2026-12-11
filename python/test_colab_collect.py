@@ -51,7 +51,7 @@ class FakeColab:
         self.events.append(('upload', remote))
         self.files[remote] = local.read_bytes()
 
-    def download(self, remote, local):
+    def download(self, remote, local, *, size, sha256):
         self.events.append(('download', remote))
         self.assert_hidden(local)
         data = self.files[remote]
@@ -248,6 +248,147 @@ class ColabBridgeTests(unittest.TestCase):
             transport.stop()
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][-3:], ['stop', '-s', 'owned'])
+
+
+class ColabTransferTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.remote = self.root / 'remote'
+        self.remote.mkdir()
+        self.local = self.root / 'local'
+        self.local.mkdir()
+        self.transport = bridge.Colab('mock-colab', 'owner', self.root / 'config.json')
+        self.commands = []
+        self.corrupt_action = None
+        patcher = patch.object(bridge, 'REMOTE', str(self.remote))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(self.transport, 'command', side_effect=self.command)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def command(self, action, *args, code=None):
+        if action == 'exec':
+            with redirect_stdout(io.StringIO()) as stdout:
+                exec(code, {})
+            return stdout.getvalue()
+        source, destination = map(Path, args[-2:])
+        data = source.read_bytes()
+        self.commands.append((action, len(data)))
+        if self.corrupt_action == action:
+            data = bytes([data[0] ^ 1]) + data[1:]
+        destination.write_bytes(data)
+        return ''
+
+    def assert_clean(self):
+        self.assertFalse(list(self.remote.glob('transfer-*')))
+        self.assertFalse(list(self.local.glob('.colab-transfer-*')))
+
+    def test_size_boundary_and_chunked_round_trip(self):
+        self.assertEqual(bridge.TRANSFER_CHUNK_BYTES, 8 * 2**20)
+        with patch.object(bridge, 'TRANSFER_CHUNK_BYTES', 8):
+            for size, sizes in ((8, [8]), (9, [8, 1]), (19, [8, 8, 3])):
+                with self.subTest(size=size):
+                    original = self.local / 'original'
+                    original.write_bytes(bytes(range(size)))
+                    remote = self.remote / 'shard'
+                    received = self.local / 'received'
+                    self.commands.clear()
+                    self.transport.upload(original, str(remote))
+                    self.transport.download(str(remote), received, size=size, sha256=bridge.digest(original))
+                    self.assertEqual(received.read_bytes(), original.read_bytes())
+                    self.assertEqual(self.commands, [('upload', n) for n in sizes] + [('download', n) for n in sizes])
+                    self.assert_clean()
+
+    def test_checksum_mismatch_leaves_existing_artifacts_and_cleans_parts(self):
+        source = self.local / 'source'
+        source.write_bytes(b'0123456789')
+        remote = self.remote / 'checkpoint'
+        remote.write_bytes(b'existing remote')
+        local = self.local / 'checkpoint'
+        local.write_bytes(b'existing local')
+        with patch.object(bridge, 'TRANSFER_CHUNK_BYTES', 8):
+            self.corrupt_action = 'upload'
+            with self.assertRaisesRegex(bridge.BridgeError, 'uploaded artifact checksum'):
+                self.transport.upload(source, str(remote))
+            self.assertEqual(remote.read_bytes(), b'existing remote')
+            self.assert_clean()
+            remote.write_bytes(source.read_bytes())
+            self.corrupt_action = 'download'
+            with self.assertRaisesRegex(bridge.BridgeError, 'downloaded artifact checksum'):
+                self.transport.download(str(remote), local, size=10, sha256=bridge.digest(source))
+            self.assertEqual(local.read_bytes(), b'existing local')
+            self.assert_clean()
+
+
+class ColabCliErrorTests(unittest.TestCase):
+    def test_classifies_allowlisted_errors_without_printing_cli_output(self):
+        cases = [(1, '413 Client Error: Request Entity Too Large', 'payload_too_large', bridge.BridgeError),
+                 (1, 'HTTP/1.1 403 Forbidden', 'access_denied', bridge.AccessRestricted),
+                 (1, 'HTTP error: 429', 'rate_limited', bridge.AccessRestricted),
+                 (0, 'Verify that you are human', 'human_verification', bridge.AccessRestricted),
+                 (1, 'HTTP Error 503', 'service_unavailable', bridge.BridgeError),
+                 (1, 'Bob timed out', 'timeout', bridge.BridgeError),
+                 (1, 'unrecognized failure', 'unknown', bridge.BridgeError)]
+        for exit_code, raw, category, expected in cases:
+            with self.subTest(category=category):
+                transport = bridge.Colab('mock-colab', 'owned', Path('config.json'))
+                stderr = f'{raw} https://example.invalid/?token=signed_secret'
+                result = subprocess.CompletedProcess([], exit_code, '', stderr)
+                with patch.object(subprocess, 'run', return_value=result) as command:
+                    with self.assertRaisesRegex(expected, category) as caught:
+                        transport.command('upload')
+                    self.assertNotIn('signed_secret', str(caught.exception))
+                    self.assertNotIn('https:', str(caught.exception))
+                    if expected is bridge.AccessRestricted:
+                        with self.assertRaises(bridge.AccessRestricted):
+                            transport.command('exec')
+                    command.assert_called_once()
+
+    def test_standalone_denials_and_quota_exhaustion_latch_the_stop(self):
+        cases = [
+            ('ColabRequestError: Forbidden', 'access_denied'),
+            ('colab_cli.client.ColabRequestError: Failed to issue request GET /assignment: Forbidden', 'access_denied'),
+            ('Unauthorized', 'access_denied'),
+            ('colab_cli.client.TooManyAssignmentsError: allocation failed', 'quota_exhausted'),
+            ('[colab] GPU quota exhausted.', 'quota_exhausted'),
+            ('[colab] Allocation refused (precondition failed). This can mean too many active sessions.', 'quota_exhausted'),
+        ]
+        for diagnostic, label in cases:
+            with self.subTest(diagnostic=diagnostic):
+                transport = bridge.Colab('mock-colab', 'owned', Path('config.json'))
+                result = subprocess.CompletedProcess([], 1, '', diagnostic)
+                with patch.object(subprocess, 'run', return_value=result) as cli:
+                    with self.assertRaisesRegex(bridge.AccessRestricted, label):
+                        transport.command('sessions')
+                    with self.assertRaisesRegex(bridge.AccessRestricted, label):
+                        transport.command('new')
+                    cli.assert_called_once()
+
+    def test_successful_bridge_payload_and_normal_log_prose_are_not_cli_errors(self):
+        transport = bridge.Colab('mock-colab', 'owned', Path('config.json'))
+        stdout = ('worker explained authentication required on an earlier attempt\n'
+                  'Quota exhausted messages were absent\n'
+                  f'{bridge.MARKER}abc:{{"logs": "verify you are human"}}\n')
+        result = subprocess.CompletedProcess([], 0, stdout, '')
+        with patch.object(subprocess, 'run', return_value=result):
+            self.assertEqual(transport.command('exec'), stdout)
+        self.assertIsNone(transport.access_restriction)
+
+    def test_failure_in_a_part_never_tries_an_alternate_transfer(self):
+        transport = bridge.Colab('mock-colab', 'owned', Path('config.json'))
+        with tempfile.TemporaryDirectory() as temp, patch.object(bridge, 'TRANSFER_CHUNK_BYTES', 8):
+            source = Path(temp) / 'source'
+            source.write_bytes(b'1234567890')
+            result = subprocess.CompletedProcess([], 1, 'Challenge platform', 'HTTP Error 403')
+            with patch.object(transport, 'execute', return_value={}) as execute, \
+                 patch.object(subprocess, 'run', return_value=result) as cli:
+                with self.assertRaises(bridge.AccessRestricted):
+                    transport.upload(source, '/content/astra/output')
+                execute.assert_called_once()
+                cli.assert_called_once()
 
 
 if __name__ == '__main__':

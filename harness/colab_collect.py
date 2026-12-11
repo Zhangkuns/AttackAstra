@@ -28,6 +28,7 @@ SIMULATOR = SHARED / 'target/release/libastrals_sim.so'
 DEFAULT_INIT = SHARED / '.local/offline-training/p7-p2-ablation/p2-struct-anneal-100m/best.pt'
 REMOTE = '/content/astra'
 MARKER = '__ASTRA_COLAB_RESULT__='
+TRANSFER_CHUNK_BYTES = 8 * 2**20
 TAG = re.compile(r'colab[0-9]+')
 SHARD = re.compile(r'(colab[0-9]+)-([0-9]{5,})\.npz')
 CONTRACT = dict(method='on_policy_reverse_kl', kind='rollout_shards', batch_size=256,
@@ -41,6 +42,56 @@ RUST_PRIOR_INPUTS = ('src/legend/battle.rs', 'src/legend/battle/scroll.rs',
 
 class BridgeError(RuntimeError):
     pass
+
+
+class AccessRestricted(BridgeError):
+    pass
+
+
+def classify_cli_error(output, *, successful=False):
+    """Return a fixed label. CLI output can contain signed URLs and credentials."""
+    if re.search(r"verify (?:that )?you are human|human verification|captcha|turnstile|challenge-platform|proof.of.work", output, re.I):
+        return "human_verification"
+    statuses = re.findall(
+        r"\b(?:HTTP(?:/\d(?:\.\d+)?)?(?: error)?|status(?: code)?|response code)[:= ]+([45]\d{2})\b"
+        r"|\b([45]\d{2}) (?:Client Error|Server Error|Unauthorized|Forbidden|Too Many Requests|Payload Too Large)",
+        output, re.I,
+    )
+    codes = {left or right for left, right in statuses}
+    access_error = re.search(
+        r"^\s*(?:\[colab\]\s+|(?:[\w.]+\.)?ColabRequestError:[ \t]*"
+        r"(?:Failed to issue request [^\r\n]+?:[ \t]*)?)?"
+        r"(?:Forbidden|Unauthorized)[ \t]*[.!]?[ \t]*$",
+        output, re.I | re.M,
+    )
+    if codes & {"401", "403", "407", "451"} or access_error:
+        return "access_denied"
+    quota_error = re.search(
+        r"^[ \t]*(?:[\w.]+\.)?TooManyAssignmentsError(?:[ \t]*:.*|[ \t]*$)"
+        r"|^[ \t]*(?:\[colab\][ \t]+)?(?:GPU |compute(?: unit)? |Colab )?quota (?:is |has been )?exhausted[.!]?[ \t]*$"
+        r"|^[ \t]*\[colab\][ \t]+Allocation refused \(precondition failed\)\.",
+        output, re.I | re.M,
+    )
+    if quota_error:
+        return "quota_exhausted"
+    if "429" in codes:
+        return "rate_limited"
+    if successful:
+        return "unknown"
+    if re.search(r"access denied|permission denied|authentication required|not authorized", output, re.I):
+        return "access_denied"
+    if re.search(r"rate limit(?:ed| exceeded)?|too many requests", output, re.I):
+        return "rate_limited"
+    if "413" in codes or re.search(r"payload too large|request entity too large|request body too large", output, re.I):
+        return "payload_too_large"
+    if any(code.startswith("5") for code in codes):
+        return "service_unavailable"
+    if re.search(r"timed out|timeout", output, re.I):
+        return "timeout"
+    return "unknown"
+
+
+ACCESS_RESTRICTIONS = {"access_denied", "human_verification", "quota_exhausted", "rate_limited"}
 
 
 def emit(event, **fields):
@@ -134,6 +185,7 @@ class Colab:
         self.session = session
         self.config = config
         self.deadline = deadline
+        self.access_restriction = None
 
     def remaining(self):
         if self.deadline is None:
@@ -144,6 +196,8 @@ class Colab:
         return remaining
 
     def command(self, action, *args, code=None, timeout=120, cleanup=False, default_config=False):
+        if self.access_restriction and action != 'stop':
+            raise AccessRestricted(f'Colab access blocked ({self.access_restriction})')
         prefix = [] if default_config else ['--config', str(self.config)]
         stdin = {'input': code} if code is not None else {'stdin': subprocess.DEVNULL}
         try:
@@ -152,9 +206,16 @@ class Colab:
                                     timeout=timeout if cleanup else min(timeout, self.remaining()), **stdin)
         except subprocess.TimeoutExpired:
             raise BridgeError(f'colab {action} timed out') from None
+        # Inspect only for fixed failure labels, including challenges returned with exit 0.
+        # Bridge result lines contain remote training logs, which are application data.
+        stdout_lines = (line for line in result.stdout.splitlines() if not line.startswith(MARKER))
+        diagnostic = '\n'.join((result.stderr, *stdout_lines))
+        category = classify_cli_error(diagnostic, successful=result.returncode == 0)
+        if category in ACCESS_RESTRICTIONS:
+            self.access_restriction = category
+            raise AccessRestricted(f'colab {action} blocked ({category})')
         if result.returncode:
-            # CLI failures can contain signed URLs. Report the operation and exit status only.
-            raise BridgeError(f'colab {action} failed (exit {result.returncode})')
+            raise BridgeError(f'colab {action} failed (exit {result.returncode}, {category})')
         return result.stdout
 
     def check_name(self):
@@ -170,8 +231,10 @@ class Colab:
 
     def usage(self, phase):
         try:
-            output = self.command('usage', cleanup=True, timeout=15)
+            output = self.command('usage', cleanup=phase != 'before_start', timeout=15)
         except BridgeError as error:
+            if isinstance(error, AccessRestricted) and phase == 'before_start':
+                raise
             emit('colab_usage_unavailable', phase=phase, error=str(error))
         else:
             # The documented usage command reports rate and balance.
@@ -196,11 +259,96 @@ print({marker!r} + json.dumps(_astra_result, allow_nan=False), flush=True)
                 return result
         raise BridgeError('colab exec did not return a bridge response')
 
-    def upload(self, local_path, remote_path):
-        self.command('upload', '-s', self.session, local_path, remote_path)
+    @contextmanager
+    def transfer_directory(self):
+        directory = f'{REMOTE}/transfer-{uuid4().hex}'
+        try:
+            self.execute(f"from pathlib import Path\nPath({directory!r}).mkdir(mode=0o700)\n_astra_result = {{}}")
+            yield directory
+        finally:
+            transfer_error = sys.exception()
+            # Once access is restricted, do not make more data requests. The caller
+            # still releases the session it owns through the normal lifecycle.
+            if not self.access_restriction:
+                try:
+                    self.execute(f"import shutil\nfrom pathlib import Path\n"
+                                 f"transfer = Path({directory!r})\n"
+                                 "if transfer.exists():\n    shutil.rmtree(transfer)\n_astra_result = {}")
+                except BridgeError as error:
+                    emit('colab_transfer_cleanup_unavailable', error=str(error))
+                    if transfer_error is None or isinstance(error, AccessRestricted):
+                        raise
 
-    def download(self, remote_path, local_path):
-        self.command('download', '-s', self.session, remote_path, local_path)
+    def upload(self, local_path, remote_path):
+        size = local_path.stat().st_size
+        expected = digest(local_path)
+        with self.transfer_directory() as remote_stage:
+            if size <= TRANSFER_CHUNK_BYTES:
+                self.command('upload', '-s', self.session, local_path, f'{remote_stage}/artifact')
+                part_count = 0
+            else:
+                part_count = (size + TRANSFER_CHUNK_BYTES - 1) // TRANSFER_CHUNK_BYTES
+                with local_path.open('rb') as source, tempfile.TemporaryDirectory(dir=local_path.parent) as temporary:
+                    part_path = Path(temporary) / 'part'
+                    for index in range(part_count):
+                        self.remaining()
+                        part = source.read(TRANSFER_CHUNK_BYTES)
+                        part_path.write_bytes(part)
+                        self.command('upload', '-s', self.session, part_path, f'{remote_stage}/part-{index}')
+            self.execute(f'''import hashlib, os, shutil
+from pathlib import Path
+transfer = Path({remote_stage!r})
+artifact = transfer / 'artifact'
+if {part_count}:
+    with artifact.open('wb') as combined:
+        for index in range({part_count}):
+            with (transfer / f'part-{{index}}').open('rb') as part:
+                shutil.copyfileobj(part, combined)
+with artifact.open('rb') as combined:
+    if artifact.stat().st_size != {size} or hashlib.file_digest(combined, 'sha256').hexdigest() != {expected!r}:
+        raise ValueError('uploaded artifact checksum or size mismatch')
+os.replace(artifact, {str(remote_path)!r})
+_astra_result = {{}}
+''')
+
+    def download(self, remote_path, local_path, *, size, sha256):
+        with tempfile.TemporaryDirectory(dir=local_path.parent, prefix='.colab-transfer-') as temporary:
+            staged = Path(temporary) / 'artifact'
+            if size <= TRANSFER_CHUNK_BYTES:
+                self.command('download', '-s', self.session, remote_path, staged)
+            else:
+                part_count = (size + TRANSFER_CHUNK_BYTES - 1) // TRANSFER_CHUNK_BYTES
+                with self.transfer_directory() as remote_stage:
+                    self.execute(f'''import hashlib
+from pathlib import Path
+transfer = Path({remote_stage!r})
+sha = hashlib.sha256()
+with Path({str(remote_path)!r}).open('rb') as source:
+    for index in range({part_count}):
+        expected_size = min({TRANSFER_CHUNK_BYTES}, {size} - index * {TRANSFER_CHUNK_BYTES})
+        part = source.read(expected_size)
+        if len(part) != expected_size:
+            raise ValueError('remote artifact size mismatch')
+        (transfer / f'part-{{index}}').write_bytes(part)
+        sha.update(part)
+    if source.read(1) or sha.hexdigest() != {sha256!r}:
+        raise ValueError('remote artifact checksum or size mismatch')
+_astra_result = {{}}
+''')
+                    with staged.open('wb') as combined:
+                        for index in range(part_count):
+                            part = Path(temporary) / 'part'
+                            self.command('download', '-s', self.session, f'{remote_stage}/part-{index}', part)
+                            expected_size = min(TRANSFER_CHUNK_BYTES, size - index * TRANSFER_CHUNK_BYTES)
+                            if part.stat().st_size != expected_size:
+                                raise BridgeError('downloaded part size mismatch')
+                            with part.open('rb') as handle:
+                                shutil.copyfileobj(handle, combined)
+            self.remaining()
+            if staged.stat().st_size != size or digest(staged) != sha256:
+                raise BridgeError('downloaded artifact checksum or size mismatch')
+            self.remaining()
+            os.replace(staged, local_path)
 
 
 def remote_setup(transport, bundle, simulator_sha, gpu):
@@ -434,12 +582,12 @@ def import_shard(transport, shards, description, expected, args):
         if digest(final) != description['sha256']:
             raise BridgeError(f'shard collision at {filename}; refusing to overwrite or acknowledge')
     else:
+        size_limit = expected['batch_size'] * expected['max_decisions'] * 7000
+        if type(description['bytes']) is not int or not 0 < description['bytes'] <= size_limit:
+            raise BridgeError(f'implausible transfer size for {filename}')
         with tempfile.NamedTemporaryFile(dir=shards, prefix='.colab-', suffix='.tmp') as temporary:
             partial = Path(temporary.name)
-            transport.download(remote, partial)
-            size_limit = expected['batch_size'] * expected['max_decisions'] * 7000
-            if partial.stat().st_size <= 0 or partial.stat().st_size > size_limit:
-                raise BridgeError(f'implausible transfer size for {filename}')
+            transport.download(remote, partial, size=description['bytes'], sha256=description['sha256'])
             if partial.stat().st_size != description['bytes'] or digest(partial) != description['sha256']:
                 raise BridgeError(f'truncated or corrupt transfer of {filename}')
             provenance = validate_shard(partial, description, expected, args.collectors)
