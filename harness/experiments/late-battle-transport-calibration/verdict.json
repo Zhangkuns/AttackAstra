@@ -1,0 +1,11 @@
+{
+  "experiment": "late-battle-transport-calibration",
+  "commit": "f06c3fa396af937bb12fbe678fcbc48f7149aa4c",
+  "single_variable": "late_counterfactual_delta",
+  "metric": "calibration_score",
+  "value": 3.925630446028183,
+  "baseline": null,
+  "pass_criteria": ">0",
+  "fail_criteria": "<0",
+  "verdict": "pass"
+}

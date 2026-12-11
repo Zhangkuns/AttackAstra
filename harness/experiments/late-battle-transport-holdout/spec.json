@@ -1,0 +1,70 @@
+{
+  "checkpoint": ".local/late-computation-runtime/assets/annealed-best.pt",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library": ".local/late-computation-runtime/assets/libastrals_sim.so",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry": "harness/experiments/late-battle-fresh-holdout/seeds.json",
+  "seed_registry_sha256": "100067af8f23ec985d250d70314fcabf19b2425643bf03a50eee7b4b372f4a3f",
+  "gpu_memory_gib": 4,
+  "id": "late-battle-transport-holdout",
+  "title": "Confirm late-calculation timing with a calibrated activation intervention",
+  "commit": "9dd9dc89829ddb5021ba2751112f4a90793070db",
+  "single_variable": "activation_donor",
+  "output": ".local/late-timing-new/transport-holdout",
+  "config": {
+    "batch_size": 128,
+    "threads": 2,
+    "layers": [
+      0,
+      2,
+      4,
+      6
+    ],
+    "early_layer": 2,
+    "late_layer": 6,
+    "immediate_tolerance": 0.01,
+    "material_threshold": 0.05,
+    "battle_win_threshold": 0.5,
+    "bootstrap": 4000,
+    "analysis_seed": 20261211,
+    "min_delayed_roots": 40,
+    "min_delayed_campaigns": 25,
+    "min_mae_gain_pp": 0.25,
+    "middle_layer": 4,
+    "ridge_folds": 5,
+    "ridge_grid": [
+      0.01,
+      0.03,
+      0.1,
+      0.3,
+      1.0,
+      3.0,
+      10.0,
+      30.0,
+      100.0
+    ],
+    "min_margin_gain": 0.1
+  },
+  "collection_spec": "harness/experiments/late-battle-fresh-holdout/spec.json",
+  "collection_spec_sha256": "42ab699dfb626afb45b6dc42c379fedee806246a9f55cbe7e9ef24d24f4e8610",
+  "collection_runtime_commit": "fbc66a1ea05176ac0f7a8a553b6c059793ff983b",
+  "holdout_cache_dir": ".local/late-timing-new/checkout/.local/late-timing-new/holdout",
+  "calibration_eval": "harness/experiments/late-battle-transport-calibration/eval.json",
+  "calibration_eval_sha256": "58f8ddf7f2964bef846e31f1c3ec6dd36d9aa8c501099dc0062f920c86f72d13",
+  "dev_cache": ".local/late-computation-runtime/repo/.local/late-battle-probe-v1/dev2.npz",
+  "dev_cache_sha256": "17bddce0a68a093c4d9be73b078224ea406f6c14a3c4916e15cfd9ca9be483a1",
+  "acceptance": {
+    "metric": "timing_score",
+    "pass": ">0",
+    "fail": "<0"
+  },
+  "arms": {
+    "activation_donor": [
+      "unpatched",
+      "same-root layer 6",
+      "same-root layer 4",
+      "wrong-root layer 6"
+    ]
+  },
+  "notes": "Hold weights, observations, previews and legality constant. Map the actual later residual minus the layer-2 anchor in standardized token coordinates to the scale of the recipient. Edit only the global and differing action tokens after layer 2. All nonzero edits share the same normalized RMS per root, capped at the calibrated dev2 dose. The primary cohort is the preregistered delayed battle-benefit definition from v1. Require at least 40 such roots from 25 fresh campaigns. Pass requires all three margin-gain lower bounds above 0.10 and both readout-gain lower bounds above 0.25 pp. Readout compares layer 6 versus layer 2 and the preview-plus-family baseline across all fresh roots. Fail requires adequate delayed cohort and at least one upper bound below its criterion. Other outcomes tie. CI is clustered by campaign. Pair flips and full-policy argmax flips are secondary. The positive control transports an identifiable enemy HP change and the tested late update comes from the model itself."
+}

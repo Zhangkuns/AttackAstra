@@ -1,0 +1,51 @@
+{
+  "runtime_commit": "f8a28c3e8d15a8d0db1f2c8a36f530e6c38cb304",
+  "code_commit": "f06c3fa396af937bb12fbe678fcbc48f7149aa4c",
+  "cache_sha256": "17bddce0a68a093c4d9be73b078224ea406f6c14a3c4916e15cfd9ca9be483a1",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "torch_version": "2.11.0+cu128",
+  "eligible_tune_roots": 173,
+  "eligible_check_roots": 159,
+  "check_campaigns": 80,
+  "dose_selected": 2.0,
+  "dose_scores_tune": {
+    "0.25": 0.672234022548433,
+    "0.5": 1.3726697932778067,
+    "1.0": 2.714834665287437,
+    "2.0": 4.748055838436061
+  },
+  "normalized_delta_cap": 0.35725136995315554,
+  "mean_abs_input_margin_shift": 2.546055703792932,
+  "gains": {
+    "correct_minus_clean": {
+      "mean": 4.632747935049189,
+      "ci95": [
+        4.025630446028183,
+        5.234398438741028
+      ],
+      "roots": 159,
+      "campaigns": 80
+    },
+    "correct_minus_reversed": {
+      "mean": 7.524085275781979,
+      "ci95": [
+        6.4162936150065395,
+        8.659129942378517
+      ],
+      "roots": 159,
+      "campaigns": 80
+    }
+  },
+  "same_layer_gain": {
+    "mean": 1.9641564567134064,
+    "ci95": [
+      1.7652637352822516,
+      2.1684741081553476
+    ],
+    "roots": 159,
+    "campaigns": 80
+  },
+  "calibration_score": 3.925630446028183
+}

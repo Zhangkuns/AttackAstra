@@ -653,7 +653,7 @@
     {
       "id": "late-battle-transport-calibration",
       "title": "Calibrate cross-depth transport with known immediate health information",
-      "status": "running",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "late-battle-probe-oracle-v3"
@@ -666,6 +666,26 @@
       "artifacts": [
         "harness/probe_late_battle_transport.py",
         "harness/experiments/late-battle-transport-calibration"
+      ],
+      "outcome": "Runtime f8a28c3, code f06c3fa. Both verdicts pass. The known enemy-HP activation shift was transported on 159 eligible dev2 roots from 80 campaigns. Correct-minus-clean +4.633 logit margin (95% CI 4.026 to 5.234) and correct-minus-reversed +7.524 (6.416 to 8.659)."
+    },
+    {
+      "id": "late-battle-transport-holdout",
+      "title": "Confirm late-calculation timing with a calibrated activation intervention",
+      "status": "running",
+      "owner": "generator",
+      "depends_on": [
+        "late-battle-fresh-holdout",
+        "late-battle-transport-calibration"
+      ],
+      "acceptance": {
+        "metric": "timing_score",
+        "pass": ">0",
+        "fail": "<0"
+      },
+      "artifacts": [
+        "harness/eval_late_battle_transport.py",
+        "harness/experiments/late-battle-transport-holdout"
       ]
     }
   ]

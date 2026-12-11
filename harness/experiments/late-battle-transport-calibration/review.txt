@@ -1,0 +1,1 @@
+Independent read-only review by gpt-6.2-sol (high): PASS. On 159 eligible roots across 80 campaigns, dose 2.0 gives aligned logit-margin gains of 4.6327 (95% CI 4.0256 to 5.2344) over the clean input and 7.5241 (6.4163 to 8.6591) over reversal. Both bounds exceed 0.10. This validates transport of the known enemy-HP perturbation in the specified development split.
