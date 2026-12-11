@@ -687,6 +687,26 @@
         "harness/eval_late_battle_transport.py",
         "harness/experiments/late-battle-transport-holdout"
       ]
+    },
+    {
+      "id": "dagger-fwdkl-fresh-heldout-v1",
+      "title": "Paired zero-search held-out re-evaluation of frozen fixed vs live Forward KL best checkpoints",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-fwdkl-v1",
+        "dagger-live-fwdkl-v1"
+      ],
+      "acceptance": {
+        "metric": "fixed_minus_live_wins",
+        "baseline": 0,
+        "pass": ">=10",
+        "fail": "<=-10"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-fwdkl-fresh-heldout-v1"
+      ],
+      "outcome": "Frozen inputs verified. Evaluator 319cffb. Range 83000000000000..83000000000255 preregistered."
     }
   ]
 }

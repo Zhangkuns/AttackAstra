@@ -805,3 +805,8 @@ roots in 80 dev2 campaigns (`f8a28c3`). The aligned logit-margin shift was +4.63
 versus no injection and +7.524 versus reversal. Preregistered the independent
 fresh-holdout evaluation at code `9dd9dc8`. Its donor controls are the same root's
 layer 4 and a different campaign's layer 6 with matched normalized RMS.
+
+2026-12-11 — Preregistered `dagger-fwdkl-fresh-heldout-v1` at evaluator `319cffb`.
+Verified the two frozen Forward KL checkpoints, shared annealed anchor and
+native simulator hashes. Replaced the candidate range used in teacher-v2
+acceptance with 83000000000000..83000000000255 before evaluation.
