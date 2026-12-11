@@ -844,3 +844,8 @@ same-root layer 4 (−0.794 to +0.699), and −0.459 versus wrong-root layer 6
 RMS was at the cap. The HP calibration applies to the tested input signal.
 The timing verdict applies to this checkpoint, delayed-benefit label and
 intervention. Campaign win-rate attribution remains an open question.
+
+2026-12-11 — Verified the paired gated-search evaluator against four existing
+dev2 seeds. The gate smoke checks the battle phase, configured action indices,
+legal alternatives and top-action confidence. The GPU smoke checks exact
+rollout budgets and that the greedy arm performs zero search.
