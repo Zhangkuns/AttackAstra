@@ -1,0 +1,152 @@
+{
+  "experiment": "native-search-cpu-rust-v1",
+  "commit": "d320176c6ecbc86c1059cafa125be965e5079b70",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "main_sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "benchmark_raw_sha256": "f7a85f128006f6638bebabd43f9e83718c8800015d88b5fc95bf386168698a47",
+  "mode": "native",
+  "shapes": [
+    {
+      "batch": 64,
+      "capacity": 64,
+      "k": 4,
+      "workers": 4,
+      "sims": 128,
+      "repeats": 3,
+      "wall_seconds": {
+        "baseline": [
+          1.5896843409864232,
+          2.4334922450361773,
+          1.736839221091941
+        ],
+        "compact": [
+          1.6666051399661228,
+          3.287663077004254,
+          1.7268399300519377
+        ],
+        "native": [
+          0.8440265649696812,
+          0.786693895002827,
+          0.5082538870628923
+        ]
+      },
+      "median_seconds": {
+        "baseline": 1.736839221091941,
+        "compact": 1.7268399300519377,
+        "native": 0.786693895002827
+      },
+      "speedups": {
+        "compact": 1.0057905141443553,
+        "native": 2.195059528262555,
+        "combined": 2.2077700515086613
+      },
+      "counters": {
+        "searched_decisions": 192,
+        "simulations": 24576,
+        "simulated_actions": 61241,
+        "auto_actions": 1103,
+        "interior_actions": 35562,
+        "leaf_evaluations": 24576,
+        "leaf_batches": 886
+      },
+      "result_sha256": "e5d0a5925e064067980dd4f52d8a3f1e7ba2772b852a8a823615004239bbd307"
+    },
+    {
+      "batch": 128,
+      "capacity": 128,
+      "k": 4,
+      "workers": 4,
+      "sims": 128,
+      "repeats": 3,
+      "wall_seconds": {
+        "baseline": [
+          3.3385211819550022,
+          6.4152108079288155,
+          4.7109369890531525
+        ],
+        "compact": [
+          3.1432424649829045,
+          4.958617753931321,
+          3.1182901239953935
+        ],
+        "native": [
+          1.4453648589551449,
+          1.4953327709808946,
+          1.4776360259857029
+        ]
+      },
+      "median_seconds": {
+        "baseline": 4.7109369890531525,
+        "compact": 3.1432424649829045,
+        "native": 1.4776360259857029
+      },
+      "speedups": {
+        "compact": 1.498750745936736,
+        "native": 2.1272102261354298,
+        "combined": 3.1881579131847277
+      },
+      "counters": {
+        "searched_decisions": 384,
+        "simulations": 49152,
+        "simulated_actions": 122981,
+        "auto_actions": 2071,
+        "interior_actions": 71758,
+        "leaf_evaluations": 49146,
+        "leaf_batches": 913
+      },
+      "result_sha256": "5239baa1c40f88a7135fe80c3de7e6be3d17af730ac763fc498bcf7c44cf1298"
+    },
+    {
+      "batch": 64,
+      "capacity": 512,
+      "k": 8,
+      "workers": 2,
+      "sims": 128,
+      "repeats": 3,
+      "wall_seconds": {
+        "baseline": [
+          1.3739540500100702,
+          1.3711607460863888,
+          1.423864607932046
+        ],
+        "compact": [
+          1.3411709120264277,
+          1.3272890839725733,
+          1.341420253040269
+        ],
+        "native": [
+          0.40162255708128214,
+          0.39611300197429955,
+          0.40018885605968535
+        ]
+      },
+      "median_seconds": {
+        "baseline": 1.3739540500100702,
+        "compact": 1.3411709120264277,
+        "native": 0.40018885605968535
+      },
+      "speedups": {
+        "compact": 1.024443669102627,
+        "native": 3.3513449755492477,
+        "combined": 3.4332641431803252
+      },
+      "counters": {
+        "searched_decisions": 192,
+        "simulations": 24576,
+        "simulated_actions": 56549,
+        "auto_actions": 909,
+        "interior_actions": 31064,
+        "leaf_evaluations": 24576,
+        "leaf_batches": 289
+      },
+      "result_sha256": "1f84cc2e587ef3d91588ed56931def465f688265b578dd689c2ef3386da4d8f1"
+    }
+  ],
+  "parity_all_shapes_ok": true,
+  "combined_speedup_b64": 2.2077700515086613,
+  "native_over_compact_b64": 2.195059528262555,
+  "combined_speedup_b128": 3.1881579131847277,
+  "native_over_compact_b128": 2.1272102261354298,
+  "combined_speedup_b64_cap512": 3.4332641431803252,
+  "native_over_compact_b64_cap512": 3.3513449755492477
+}
