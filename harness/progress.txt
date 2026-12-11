@@ -416,3 +416,53 @@ observed while measuring: the bench logs `coach drew 0 rings, 0 labels`. That is
      behaviour 20fd9d4 added, and it is exactly why it was worth adding.
 unchanged: no code was touched after efa2098. `bash mod/tools/verify.sh` -> ALL CHECKS PASSED
      (smoke 219, native 28, Intuition p95 8.295 ms <= 30 ms).
+
+## 2026-12-11T02:48Z  resident Legend DAgger on GPU 1
+
+Code 5842743 and preregistration b4530f9. One BF16 trainer and three fast-inference
+collectors run on physical GPU 1 with concurrent shard intake and student weight
+reloads between shards. GPU-only phase1.json measures six post-warmup shards:
+98.71 s median and 110.10 shards/hour inferred from collector durations.
+GPU 1 sampled at 87–96%, ~8,994 MiB, and 503–534 W. Bounded smoke verified two
+unique updates and follow-up collection with student v2. Unit tests 19/19 and
+full Python suite 309/309. CUDA BF16 graph replay reflected in-place updates to
+logits and both critics without recapture.
+
+CPU attach da82fc0, phase2.json snapshot at 02:45:08Z. The 29 GPU shards that
+started and completed after attachment took 94.03 s median (115.40 shards/hour,
+1,652 rows/s inferred from durations). CPU collectors' first shards:
+
+- c0: 787.85 s, 51,237 rows, student v11, 3 optimizer steps, max KL 0.06285.
+- c1: 743.68 s, 48,846 rows, student v11, 10 optimizer steps, max KL 0.05673.
+- c2: 786.86 s, 52,026 rows, student v12, 13 optimizer steps, max KL 0.07599.
+- c3: 776.69 s, 51,253 rows, student v12, 9 optimizer steps, max KL 0.05315.
+
+CPU median 781.78 s. Estimated 18.61 CPU shards/hour and 263 CPU rows/s from
+one completed shard per CPU collector, with a combined estimate of 134.01
+shards/hour (~1,915 rows/s). All eight resident PIDs alive. GPU 1 sampled at
+97%, 8,996 MiB, and 557 W. No workflow PID on GPU 0. CPU collectors have
+CUDA hidden and disjoint affinities 0–7, 8–15, 16–23, and 24–31.
+
+Trainer received 47 distinct shards and 2,416,126 rows with no duplicate
+intake and max queue depth 2. It took 4,274 optimizer steps. 45 shards hit the
+0.05 KL guard, including 8 with zero steps. The two complete updates took
+27.174 and 27.758 s. Trainer dev2 started at 135 and ranged from 119 to 134
+thereafter (130 in the snapshot). An independent verdict is pending.
+The guard at train_legend_opd.py:426–428,494 checks the minibatch mean of
+KL(current student || archived collector student) before optimizer.step().
+The search gate at lines 279–280 checks the student's max probability against
+0.9 before querying the frozen teacher.
+
+Colab bridge 66f832b passed nine offline tests. A100 (db24dfd), L4 (58abc24),
+and H100 legacy (2cfca60) all reached the 120 s timeout in colab new. The H100
+retry followed a transient sessions preflight failure. Socket capture
+(proxy-socket.txt) identified H100 colab new PID 2586870 connected to
+127.0.0.1:7897. The documented Public API mode H100 probe (52ee96c) ended in
+colab sessions preflight with ColabRequestError Forbidden on GET
+/v1beta/runtimes. No remote shard imported. The legacy server list showed no
+active session and usage checks showed 0 active assignments and 1,000.00 CU
+before and after. The remote collection rate and simulator ABI could not be
+measured. Local jobs were left running.
+
+Simulator SHA256: 13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b
+Initial checkpoint SHA256: 67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b

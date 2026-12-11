@@ -353,7 +353,7 @@
     {
       "id": "collect-train-concurrent",
       "title": "Let a training run pick up shards written while it is training",
-      "status": "planned",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-throughput"
@@ -364,10 +364,13 @@
         "fail": "the shard list is still read once at start, or a shard is trained on twice"
       },
       "artifacts": [
-        "python/train_legend_opd.py"
+        "python/train_legend_opd.py",
+        "harness/run_gpu1_loop.sh",
+        "harness/experiments/dagger-gpu1-loop-v1",
+        "harness/experiments/dagger-gpu1-cpu4-attach"
       ],
-      "outcome": null,
-      "note": "Today train_from_shards reads the shard list once (train_legend_opd.py:713), so collection and training are decoupled in time but not concurrent. The fix is a rescan loop with a seen-set, and it is what would let the 157 shards/hour feed a training run continuously instead of in a second pass."
+      "outcome": "Verified intake in 5842743. Unit tests 19/19, Python suite 309/309, bounded CUDA smoke, and resident dagger-gpu1-loop-v1. The trainer picked up 47 distinct shards written after launch, once per shard in this invocation, with no duplicates and a maximum queue depth of 2. Collectors hot-reloaded latest.pt between shards. The KL guard stopped 45 updates early, including 8 that took no optimizer steps. The first four CPU shards took 3/10/13/9 steps. Dev2 started at 135 and ranged from 119 to 134 after launch (130 at the snapshot). These are trainer diagnostics pending independent evaluation.",
+      "note": "Follow mode rescans the atomically published shard queue and uses a per-invocation seen set. The observed run meets concurrent, once-only intake. Gradient updates on every shard were not achieved due to the existing behavior KL guard."
     }
   ]
 }
