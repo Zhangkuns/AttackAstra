@@ -1151,6 +1151,24 @@
         "harness/experiments/native-search-cpu-rust-v1"
       ],
       "outcome": "pass: 2.207770052x combined and 2.195059528x versus compact on b64. The 2.0x median gate passed; one paired repeat measured 1.884x. This fixture times CPU search with deterministic mock inference."
+    },
+    {
+      "id": "dagger-kaggle-t4x2-sims128-rust-v1",
+      "title": "Bounded 5-hour dual-T4 Rust tree-search sims=128 collection",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "pass": ">=350000",
+        "fail": "<350000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-kaggle-t4x2-sims128-rust-v1"
+      ],
+      "outcome": "Preregistered. Private dataset v3 ready. Kernel submission pending."
     }
   ]
 }

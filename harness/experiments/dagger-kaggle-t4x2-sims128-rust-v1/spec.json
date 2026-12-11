@@ -1,0 +1,71 @@
+{
+  "id": "dagger-kaggle-t4x2-sims128-rust-v1",
+  "title": "Bounded 5-hour dual-T4 Rust tree-search sims=128 collection",
+  "commit": "ce7549e8e7bcda2bd0864c21fba64953b6b554a8",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "python_archive_sha256": "34dd31152d774e2666dfebe6b78ed960d19742a47031a74b309f3005b62eb9c4",
+  "commit_marker_sha256": "5477bdded4faeec25709087980a5322c56c84dbe3a679d19735bb7b48a5d07c3",
+  "config": {
+    "batch_size": 64,
+    "workers": 4,
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "torch_threads": 1,
+    "cuda_memory_gib": 12.0,
+    "fast_precision": "fp16",
+    "frozen_teacher": false,
+    "argmax_agreement_min": 0.95,
+    "max_seconds": 18000,
+    "soft_stop_s": 18300,
+    "hard_stop_s": 19800,
+    "telemetry_interval_s": 60,
+    "log_tail_interval_s": 15,
+    "parity_seed_base": 94019000000000,
+    "collectors": [
+      {
+        "tag": "gpu0c0",
+        "seed_base": 94010000000000,
+        "search_seed": 94010000000000,
+        "seed": 4000
+      },
+      {
+        "tag": "gpu1c0",
+        "seed_base": 94010100000000,
+        "search_seed": 94010100000000,
+        "seed": 4001
+      }
+    ]
+  },
+  "runner_sha256": "d81f28932419ab3254ab9bada935d1308831c8976fd707b74115e5edaaa73c0f",
+  "kernel_slug": "fdssdvs/attackastra-t4x2-sims128-rust-v1",
+  "accelerator": "NvidiaTeslaT4",
+  "private_dataset": "fdssdvs/attackastra-sims128-inputs",
+  "private_dataset_version": 3,
+  "session_timeout_s": 20700,
+  "single_variable": "rust_tree_search_5h_bounded_collection",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-kaggle-t4x2-sims128-rust-v1",
+  "acceptance": {
+    "metric": "verified_total_rows",
+    "pass": ">=350000",
+    "fail": "<350000"
+  },
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "local_package_smoke": {
+    "smoke_pass": true,
+    "native_search": true,
+    "compact_previews": true,
+    "crc": true,
+    "shard_sha256": "9dde55eb53ea3da7542c180d71af37e08a6a32db2c991cd6a54991d8225a7864",
+    "rollout_rows": 1263,
+    "searched_rows": 519,
+    "elapsed_seconds": 9.98126972001046
+  },
+  "seed_review": "3553f687-078b-45ca-8733-01338be91adb",
+  "notes": "Bounded production collection. This has no controlled GPU A/B baseline. The deadline stops admission at a shard boundary. Live counts are provisional until terminal files pass integrity and provenance validation. Runtime verifies the input hashes and commit marker before use."
+}
