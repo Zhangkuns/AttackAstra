@@ -731,3 +731,9 @@ condition flipped 0/15 actions. Raw per-root metrics and runtime hashes archived
 2026-12-11 — Preregistered `late-battle-probe-ridge-cv-v2` (`9464c1b`).
 This is a readout-only reanalysis of the v1 cache. The sole config change selects
 ridge strength by campaign-grouped dev2 cross-validation. The final cache is reused.
+
+2026-12-11 — `late-battle-probe-ridge-cv-v2` completed at runtime `7f62db9`.
+Both verdicts are tie. Final layer 6 vs layer 2 MAE gain is −0.027 pp (95% CI
+−0.367 to +0.308) after dev2-only regularization selection. The final cache was
+reused. Preregistered a simulator-labelled stage-2 activation sensitivity
+control to check the intervention at its original dose budget (`7b47e67`).

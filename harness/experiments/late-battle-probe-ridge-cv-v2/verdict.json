@@ -1,0 +1,11 @@
+{
+  "experiment": "late-battle-probe-ridge-cv-v2",
+  "commit": "9464c1bffd450b9b65e65a941f1496479fa5e24f",
+  "single_variable": "ridge_l2",
+  "metric": "readout_score",
+  "value": 0.0,
+  "baseline": 0,
+  "pass_criteria": ">0",
+  "fail_criteria": "<0",
+  "verdict": "tie"
+}

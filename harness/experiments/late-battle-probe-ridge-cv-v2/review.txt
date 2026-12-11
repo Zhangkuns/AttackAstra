@@ -1,0 +1,2 @@
+Independent read-only review by gpt-6.2-sol (high).
+Verdict tie. The campaign-bootstrap 95% interval for layer 6 over layer 2 spans the preregistered +0.25 pp gain. Dev2 cross-validation selected L2 = 10 for both layers. Final data was reused from v1.

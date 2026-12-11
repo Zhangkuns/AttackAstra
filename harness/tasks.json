@@ -577,7 +577,7 @@
     {
       "id": "late-battle-probe-ridge-cv-v2",
       "title": "Select probe regularization with campaign-grouped dev2 cross-validation",
-      "status": "running",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "late-battle-probe-v1"
@@ -591,6 +591,26 @@
       "artifacts": [
         "harness/probe_late_battle_ridge_cv.py",
         "harness"
+      ],
+      "outcome": "Runtime 7f62db9, code 9464c1b. Both verdicts tie. Stronger grouped-CV ridge improved absolute model fit, but layer 6 gain over layer 2 was −0.02665 pp (95% CI −0.36742 to +0.30847), and gain over preview+family was −0.71815 pp (95% CI −1.69043 to +0.26291), on the reused final cache."
+    },
+    {
+      "id": "late-battle-probe-oracle-v3",
+      "title": "Validate sensitivity of the layer-2 patch with simulator-measured information",
+      "status": "running",
+      "owner": "generator",
+      "depends_on": [
+        "late-battle-probe-v1"
+      ],
+      "acceptance": {
+        "metric": "oracle_control_score",
+        "pass": ">0",
+        "fail": "<0",
+        "baseline": 0
+      },
+      "artifacts": [
+        "harness/probe_late_battle_oracle.py",
+        "harness/experiments/late-battle-probe-oracle-v3"
       ]
     }
   ]
