@@ -649,6 +649,24 @@
       "artifacts": [
         "harness/experiments/late-battle-fresh-holdout"
       ]
+    },
+    {
+      "id": "late-battle-transport-calibration",
+      "title": "Calibrate cross-depth transport with known immediate health information",
+      "status": "running",
+      "owner": "generator",
+      "depends_on": [
+        "late-battle-probe-oracle-v3"
+      ],
+      "acceptance": {
+        "metric": "calibration_score",
+        "pass": ">0",
+        "fail": "<0"
+      },
+      "artifacts": [
+        "harness/probe_late_battle_transport.py",
+        "harness/experiments/late-battle-transport-calibration"
+      ]
     }
   ]
 }

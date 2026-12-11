@@ -795,3 +795,7 @@ recovered. Trainer dev2 is diagnostic only.
 2026-12-11 — Preregistered four fresh held-out shards for the delayed-consequence
 study (`b7a2a79`). Reuse frozen v1 collection on 1,024 new campaign seeds.
 Calibration uses the cached dev2 cohort while the held-out shards are collected.
+
+2026-12-11 — Preregistered a residual transport calibration on dev2 (`f06c3fa`).
+Change observed enemy HP and measure whether its actual deeper-layer activation
+change transports the observed margin effect when injected after layer 2.
