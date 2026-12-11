@@ -715,3 +715,9 @@ ranges. Simulator SHA-256 remains
 GPU 1 unittest discovery at code `0ce947af0d060cd53620eaa8eb383aea78dd8942` passed all 334 tests in
 117.451s. The preregistration changes only eager CUDA precision and records
 the new code pin. The same 32-campaign warmup and formal shards are used.
+
+2026-12-11 — Preregistered `late-battle-probe-v1` at runtime code `9b3b431`.
+Frozen annealed P2, paired greedy simulator branches, dev2-only readout fitting,
+and final-only validation of layer 2 versus layer 6 and a matched early activation
+intervention. Code smoke completed on dev and acceptance partitions with four seeds
+per split. Run uses pinned copies of the checkpoint and simulator.

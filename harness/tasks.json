@@ -556,6 +556,22 @@
         "harness/experiments/dagger-colab-t4-hf-fp16-v1"
       ],
       "outcome": "Collector 0ce947a. Local GPU 1 suite: 334 tests passed in 117.451s. T4 comparison preregistered with the same warmup and formal workload as the FP32 reference."
+    },
+    {
+      "id": "late-battle-probe-v1",
+      "title": "Test late availability of a delayed board consequence in frozen P2",
+      "status": "running",
+      "owner": "generator",
+      "acceptance": {
+        "metric": "mechanism_score",
+        "pass": ">0",
+        "fail": "<0",
+        "baseline": 0
+      },
+      "artifacts": [
+        "harness/probe_late_battle.py",
+        "harness/experiments/late-battle-probe-v1"
+      ]
     }
   ]
 }
