@@ -662,3 +662,18 @@ not start. Total 22.34s and 0/2 shards verified. Stop succeeded and the
 endpoint was verified absent (0 active assignments, 997.54 CU, 0.00 CU/hr).
 Evidence is in
 `.local/offline-training/p7-p2-ablation/dagger-colab-t4-drive-probe-evidence/run-v2/summary.json`.
+
+## Colab T4 GitHub and private HF probe (2026-12-11 UTC)
+
+Started `dagger-colab-t4-hf-probe-v1` after spec `3273fb1` passed
+preflight. Public GitHub branch `neontrainingeffcient` points to the pinned
+collector commit `cdbc8816b5cc080fea0b0829523c3e42cd5028bd`.
+The private Hugging Face Dataset `Barbin/attackastra-t4-probe` staged the
+3,151,000-byte simulator (SHA-256
+`13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b`, 8.14s)
+and 85,827,459-byte initial checkpoint (SHA-256
+`67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b`,
+174.12s) at revision `1e8384d798bd0c97f45bcafdeab04bebcfab5388`.
+Background task 6253 launched the bounded standalone probe with eager
+CUDA FP32, two workers, 32 warmup campaigns and two 256-campaign shards.
+Runtime evidence and shard verification are pending.

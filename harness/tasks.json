@@ -520,6 +520,24 @@
         "harness/experiments/dagger-colab-t4-drive-probe-v2"
       ],
       "outcome": "Spec f276e97, runtime 9b56279. T4 allocated in 5.03s. Drive mount requested interactive consent after 5.81s (drive_auth_needed), before warmup or collection. Total 22.34s, 0 of 2 verified shards. Dedicated runtime released and verified absent. 0 active assignments, balance 997.54 CU, 0.00 CU/hr."
+    },
+    {
+      "id": "dagger-colab-t4-hf-probe-v1",
+      "title": "Measure standalone Colab T4 eager FP32 throughput via GitHub + private HF Dataset",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-colab-t4-drive-probe-v2"
+      ],
+      "acceptance": {
+        "metric": "t4_shards_collected_and_verified",
+        "fail": "Setup, collection, or verification failure, or owned T4 left active",
+        "pass": "Two valid T4 shards round-tripped via private HF dataset with matching SHA-256 and owned T4 released"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-hf-probe-v1"
+      ],
+      "outcome": "Spec 3273fb1 passed preflight. Collector code cdbc881 is pinned from public GitHub. Verified the HF Dataset is private and staged both hashed inputs at 1e8384d798bd0c97f45bcafdeab04bebcfab5388. Background task 6253 launched. Runtime and shard round trip pending."
     }
   ]
 }
