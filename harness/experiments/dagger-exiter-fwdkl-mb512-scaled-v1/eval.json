@@ -1,0 +1,25 @@
+{
+  "dev2_wins": 126,
+  "episodes": 256,
+  "win_rate": 0.4921875,
+  "baseline": 135,
+  "search_expansions": 0,
+  "source": "independent eval_legend_model.py, preregistered dev2, greedy",
+  "evaluator_commit": "9d555721960e0561584e96575d63b66a78ed9a31",
+  "training_commit": "9d555721960e0561584e96575d63b66a78ed9a31",
+  "checkpoint": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-mb512-scaled-v1/best.pt",
+  "checkpoint_sha256": "cecf427c8ac2754e6072eb4ec24b6ad4f19e5b01e47697f4da780f58ec52149a",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "gpu_uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+  "trainer_diagnostics": {
+    "shards": 24,
+    "source_rows": 1238350,
+    "optimizer_steps": 2438,
+    "kl_stops": 14,
+    "zero_step": 9,
+    "trainer_peak_dev2": 135,
+    "trainer_final_dev2": 134,
+    "train_seconds": 318.662
+  }
+}
