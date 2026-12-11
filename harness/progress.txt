@@ -957,3 +957,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — `dagger-local-dual6000-sims128-tune-v1` timed out at 900s under runtime `4af885a` and collector `ae411f0`. GPU0 wrote zero first shards, GPU1 wrote six totaling 88,095 rows. All owned collectors exited. Preregistered `dagger-local-dual6000-sims128-tune-v2` with 4500s per round, fresh seeds, and separate 64/128 campaign layouts per GPU. The T4 probe validated the private HF input staging and requested a dedicated runtime.
 
 2026-12-11 — Independent review confirmed `dagger-local-dual6000-sims128-tune-v1` fail (1/4), including CRC and row-dimension checks for six partial-run shards. The collector manifest preregistration hash matches the seed registry at runtime `4af885a`. The runner summary records the separate experiment spec hash.
+
+2026-12-11 — `dagger-colab-t4-hf-sims128-probe-v1` at `0ce947a` exceeded the 1500s collection deadline. Eager FP16 on a T4 produced 0/2 formal sims=128 shards. Verified both inputs, temporary credential cleanup and release (3/5 mechanical checks); observed 0.61 CU debit. No formal rate was measured.
