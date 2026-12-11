@@ -902,3 +902,8 @@ Independent review verified all ordered evaluation rows, the historical
 seed records checked, pinned hashes, and matching shard order and training
 configuration except lr. Trainer code revisions have equivalent update math
 for this configuration and differ in diagnostics and optional features.
+
+2026-12-11 — Preregistered `dagger-ablation-10k-heldout-v1` at evaluator `5e7d413`.
+Pilot and ablation checkpoints are frozen: P2 plus best and last from 15 runs.
+Paired zero-search cohort 85000000000000..85000000009999, with matched fixed
+Forward vs Reverse as primary (±120 wins).

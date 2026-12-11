@@ -767,6 +767,25 @@
         "harness/experiments/dagger-exiter-fwdkl-lr1e5-v1"
       ],
       "outcome": "Trainer/evaluator a913fc0, spec b98f949. Final 1e-5 vs 2e-5: 133 vs 145 of 256, -12 wins, exact paired p=0.200678. Mechanical and independent verdicts fail. KL stops: 1/24 vs 15/24."
+    },
+    {
+      "id": "dagger-ablation-10k-heldout-v1",
+      "title": "Paired 10,000-seed zero-search re-evaluation of DAgger/ExIt checkpoints",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-fwdkl-lr1e5-v1"
+      ],
+      "acceptance": {
+        "metric": "fwdkl_lr2e5_best_minus_revkl_ctrl_best_wins",
+        "baseline": 0,
+        "pass": ">=120",
+        "fail": "<=-120"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-ablation-10k-heldout-v1"
+      ],
+      "outcome": "Evaluator 5e7d413. 31 frozen checkpoints, all paired on 10,000 preregistered seeds."
     }
   ]
 }

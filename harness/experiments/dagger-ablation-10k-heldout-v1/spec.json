@@ -1,0 +1,315 @@
+{
+  "id": "dagger-ablation-10k-heldout-v1",
+  "title": "Paired 10,000-seed zero-search re-evaluation of DAgger/ExIt checkpoints",
+  "commit": "5e7d413ca603e7360e64f5ca3ad39f18d7855164",
+  "single_variable": "heldout_10k_ablation_suite",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-ablation-10k-heldout-v1",
+  "gpu_memory_gib": 8,
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "checkpoints": {
+    "p2_baseline": {
+      "path": ".local/offline-training/p7-p2-ablation/p2-struct-anneal-100m/best.pt",
+      "sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+      "weight_sha256": "87509e5cfab90f94c2ec4013ab249f7ebd17a08d58ca27f1a6e576541f802de2",
+      "source_experiment": "p2-struct-anneal-100m",
+      "kind": "baseline",
+      "training_commit": null,
+      "prior_dev2_wins": 135
+    },
+    "dagger_training_v1_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-parallel-v1/best.pt",
+      "sha256": "17d7b01e3231d8432dfbe0520cb11287d0355a1619ec8427e344ebd9a905df42",
+      "weight_sha256": "31cded29227794f2f27d1565888df5cc80122350a5b6bcf38c5618bb454251be",
+      "source_experiment": "dagger-training-v1",
+      "kind": "best",
+      "training_commit": "c81382f52106277e823bc27971b8eb249f8045dc",
+      "prior_dev2_wins": 142
+    },
+    "dagger_training_v1_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-parallel-v1/best.pt.last.pt",
+      "sha256": "ec52c064e2403bb081b85947d58ca92aa01fe1dd9e39588792da4758904c0afd",
+      "weight_sha256": "9fb7661047af32c6b6675b79713d7a442a3472dd2d120c6b550d62604f25b6de",
+      "source_experiment": "dagger-training-v1",
+      "kind": "last",
+      "training_commit": "c81382f52106277e823bc27971b8eb249f8045dc",
+      "prior_dev2_wins": null
+    },
+    "dagger_kl_raise_v1_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-kl-raise-v1/best.pt",
+      "sha256": "b943caa4253d7fb3dd0a8be3a474e07278c1953af46ceb38fddc056699de0a5d",
+      "weight_sha256": "17349510b5d6e023eb64624ac15cd0ffc24d8489efa3f49d5f0fc4c77b04b373",
+      "source_experiment": "dagger-kl-raise-v1",
+      "kind": "best",
+      "training_commit": "629e8161720a48e8b65b9ed9e8d9a0ebf18b8dc7",
+      "prior_dev2_wins": 127
+    },
+    "dagger_kl_raise_v1_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-kl-raise-v1/best.pt.last.pt",
+      "sha256": "b69b0d852c65dfbe4342b5093819bf0a79cc2828417653b5e86aaa5efdae8bae",
+      "weight_sha256": "d995fc733aa742d5551eb74588f4dc4f4151c979cd3995bec9dff05fd7d2c018",
+      "source_experiment": "dagger-kl-raise-v1",
+      "kind": "last",
+      "training_commit": "629e8161720a48e8b65b9ed9e8d9a0ebf18b8dc7",
+      "prior_dev2_wins": null
+    },
+    "revkl_live_146_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-gpu1-loop-v1/best.pt",
+      "sha256": "247805acd4fec3e4c6d9fe9c1d67abde69bed772a55de602e4e26e371626d3cb",
+      "weight_sha256": "3d6327fbaebc00d14fc17d8c14303ab07a51a41d5eb09477f0a60a2ca8ec5815",
+      "source_experiment": "dagger-gpu1-loop-v1",
+      "kind": "best",
+      "training_commit": "5842743e8e1bf121b1ca28a1602027ef139b8799",
+      "prior_dev2_wins": 148
+    },
+    "revkl_live_146_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-gpu1-loop-v1/best.pt.last.pt",
+      "sha256": "1a6e962d91c4394ba59926107ade71de711bfa362689f95fd2ccd735707d920d",
+      "weight_sha256": "ade9ef87f622aa73b242d16d6f52c28747ff682117d51a3fcfd9c32803ce1307",
+      "source_experiment": "dagger-gpu1-loop-v1",
+      "kind": "last",
+      "training_commit": "5842743e8e1bf121b1ca28a1602027ef139b8799",
+      "prior_dev2_wins": null
+    },
+    "revkl_ctrl_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-revkl-ctrl-v1/best.pt",
+      "sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+      "weight_sha256": "cc27a6b478de39219a196a41dc631b15e362b5bccdc08af4a901b532b14bee38",
+      "source_experiment": "dagger-exiter-revkl-ctrl-v1",
+      "kind": "best",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": 133
+    },
+    "revkl_ctrl_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-revkl-ctrl-v1/best.pt.last.pt",
+      "sha256": "da27acfc05ac6b184982545f2a7256b0e7afb7b324498915aec4680616986400",
+      "weight_sha256": "cc27a6b478de39219a196a41dc631b15e362b5bccdc08af4a901b532b14bee38",
+      "source_experiment": "dagger-exiter-revkl-ctrl-v1",
+      "kind": "last",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": null
+    },
+    "fwdkl_lr2e5_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-v1/best.pt",
+      "sha256": "16eb5a4454da3c316be158b024f54bfd89f96936d928870fd0792857bf286b13",
+      "weight_sha256": "b58d9c52061ac9c1c7bf3267bbb8dc1a032fcacd47649686554d4e54517cc79d",
+      "source_experiment": "dagger-exiter-fwdkl-v1",
+      "kind": "best",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": 149
+    },
+    "fwdkl_lr2e5_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-v1/best.pt.last.pt",
+      "sha256": "3ab0cab5498fd6de60cedd117b4556c8b4ca7b52a8d3483d589d5362cff97108",
+      "weight_sha256": "24a7f52c4181b81985910c36a1e686186a871b83e710714d42d741fb6665559b",
+      "source_experiment": "dagger-exiter-fwdkl-v1",
+      "kind": "last",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": 129
+    },
+    "revkl_disable_ppo_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-disable-ppo-v1/best.pt",
+      "sha256": "b20d1083547d61d41110af21fe4aced14238e023ffb7abd2003b12714dc2442a",
+      "weight_sha256": "58c503c8e773ee5f4358630a7808926b9146a676f716541ecf5d0510cce74f62",
+      "source_experiment": "dagger-exiter-disable-ppo-v1",
+      "kind": "best",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": 134
+    },
+    "revkl_disable_ppo_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-disable-ppo-v1/best.pt.last.pt",
+      "sha256": "f9bd190696238312d19c3f07c24dfa6ac3d78d2a4c528989b6f89925a2fdce3d",
+      "weight_sha256": "dcda084a11e5a60ea38e15d6e34787a655f51dc7eff5ef03abdf4bb50f7ef7bf",
+      "source_experiment": "dagger-exiter-disable-ppo-v1",
+      "kind": "last",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": null
+    },
+    "revkl_nokl_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-nokl-v1/best.pt",
+      "sha256": "dbf280b883f4287c4759148c16bc22afe5485d5734985555f83a6e7ca24df4cb",
+      "weight_sha256": "cd22f6c857e5860a87171b8a3110b44b16141cb891ef76a40613e60bf5ac4e68",
+      "source_experiment": "dagger-exiter-nokl-v1",
+      "kind": "best",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": 129
+    },
+    "revkl_nokl_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-nokl-v1/best.pt.last.pt",
+      "sha256": "4fb208ebe6710ff2954ae779a736ae9e63aa49a33d1e2cfebf25c55743f0afb2",
+      "weight_sha256": "b3205d171aa89807f4b14ea42d513497a19b7c4b7e4073668df29ffc315a4f2c",
+      "source_experiment": "dagger-exiter-nokl-v1",
+      "kind": "last",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": null
+    },
+    "revkl_replay8_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-replay-v1/best.pt",
+      "sha256": "96033a33ce87c40df663a950fd6b60decabdd7e4869f46c62533332826c4e1a5",
+      "weight_sha256": "b00a9a69fb76e65518e9b486359233cfef0869b195f3bdfbc22025f00d312aee",
+      "source_experiment": "dagger-exiter-replay-v1",
+      "kind": "best",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": 136
+    },
+    "revkl_replay8_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-replay-v1/best.pt.last.pt",
+      "sha256": "702707d1b9b50588af7b4b45c52428fbcc78d3ac4693563c9ac1d358014d80b5",
+      "weight_sha256": "0ef0dde402a51b7ad4e865b0867df7373af01d806513c8944ac1c90c65bd9bbd",
+      "source_experiment": "dagger-exiter-replay-v1",
+      "kind": "last",
+      "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+      "prior_dev2_wins": null
+    },
+    "fwdkl_replay8_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-replay-v1/best.pt",
+      "sha256": "9982c9989bfc0b7fdb365dd71da06c1f36c7fd961542e694b26e7d1e034bc877",
+      "weight_sha256": "9c821df6e842c258e2520247343b16ccb7894e7248840797be3ce19023633457",
+      "source_experiment": "dagger-exiter-fwdkl-replay-v1",
+      "kind": "best",
+      "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+      "prior_dev2_wins": 129
+    },
+    "fwdkl_replay8_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-replay-v1/best.pt.last.pt",
+      "sha256": "bfd020877dd3e1425e5de7a7c6f516ae10bba1c85986018874dd034035691ff0",
+      "weight_sha256": "052749af258f8af8d922a2d5d3df73bb2f833b0c688dba353a43ce8f603b8dcf",
+      "source_experiment": "dagger-exiter-fwdkl-replay-v1",
+      "kind": "last",
+      "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+      "prior_dev2_wins": null
+    },
+    "fwdkl_mb512_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-mb512-scaled-v1/best.pt",
+      "sha256": "cecf427c8ac2754e6072eb4ec24b6ad4f19e5b01e47697f4da780f58ec52149a",
+      "weight_sha256": "7fe6a1e696c52b86729667a49d1db7bb9bea30ef548a8a0c53809d384d92c5b5",
+      "source_experiment": "dagger-exiter-fwdkl-mb512-scaled-v1",
+      "kind": "best",
+      "training_commit": "9d555721960e0561584e96575d63b66a78ed9a31",
+      "prior_dev2_wins": 126
+    },
+    "fwdkl_mb512_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-mb512-scaled-v1/best.pt.last.pt",
+      "sha256": "0b5513585500e7ea1762ce64494e35520b9396ee689e583cbd290ceab103a064",
+      "weight_sha256": "227883fea2fbe7f2ddd2817a4d58ec48e4e1a39c1b7a4053fa98d3aba174c5dd",
+      "source_experiment": "dagger-exiter-fwdkl-mb512-scaled-v1",
+      "kind": "last",
+      "training_commit": "9d555721960e0561584e96575d63b66a78ed9a31",
+      "prior_dev2_wins": null
+    },
+    "fwdkl_mb1024_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-mb1024-scaled-v1/best.pt",
+      "sha256": "0d5745aa2d4bae89dd3a3bc26cae16cd021dd98c1f95d7c12c26e35e3a003e89",
+      "weight_sha256": "aa764c39b90a7150cc0723774181a4636f2c73a9d5f50d3faf8d26fb8cbc6637",
+      "source_experiment": "dagger-exiter-fwdkl-mb1024-scaled-v1",
+      "kind": "best",
+      "training_commit": "9d555721960e0561584e96575d63b66a78ed9a31",
+      "prior_dev2_wins": 123
+    },
+    "fwdkl_mb1024_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-mb1024-scaled-v1/best.pt.last.pt",
+      "sha256": "8f4aadeab7b43e6f0b11c6b54f5c0678812577e0075a9688a9765b7849aef2c1",
+      "weight_sha256": "aa764c39b90a7150cc0723774181a4636f2c73a9d5f50d3faf8d26fb8cbc6637",
+      "source_experiment": "dagger-exiter-fwdkl-mb1024-scaled-v1",
+      "kind": "last",
+      "training_commit": "9d555721960e0561584e96575d63b66a78ed9a31",
+      "prior_dev2_wins": null
+    },
+    "fwdkl_klwin4_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-klwin4-v1/best.pt",
+      "sha256": "9c4709aa39b274c397e51708204d01ed1147206bd8faae6bdaa04c7e0d3b51f5",
+      "weight_sha256": "ae3c3d2be99553b0f543ed134a3288caf987e71938bca6b518d524bb515967ef",
+      "source_experiment": "dagger-exiter-fwdkl-klwin4-v1",
+      "kind": "best",
+      "training_commit": "e6194c049b36a0d8d54544f58839a121bf712704",
+      "prior_dev2_wins": 136
+    },
+    "fwdkl_klwin4_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-klwin4-v1/best.pt.last.pt",
+      "sha256": "d249d3c5c67ec9c620556e8e813564731ef2e7a1299bd500b6228b378ca8ba15",
+      "weight_sha256": "1d66e1105d02fb00c974a492264a8ecbcbf90bf91818e97be9d8aaf54407b7e4",
+      "source_experiment": "dagger-exiter-fwdkl-klwin4-v1",
+      "kind": "last",
+      "training_commit": "e6194c049b36a0d8d54544f58839a121bf712704",
+      "prior_dev2_wins": null
+    },
+    "fwdkl_lr1e5_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-lr1e5-v1/best.pt",
+      "sha256": "04efc76f0c8fec31045a3214f13d549bfea6ea4e92490dfcd943a981710aef90",
+      "weight_sha256": "9b46d702e98105cee994bb6f6711a20f4f29063baa46bef271a2ab423ac227e7",
+      "source_experiment": "dagger-exiter-fwdkl-lr1e5-v1",
+      "kind": "best",
+      "training_commit": "a913fc0c4cc9418c3fc375b46fea1a91c105ccd8",
+      "prior_dev2_wins": 133
+    },
+    "fwdkl_lr1e5_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-exiter-fwdkl-lr1e5-v1/best.pt.last.pt",
+      "sha256": "4eecaa94219d03cd31d9c7182a00061a941ab00b143dfb6ca233acfded16944b",
+      "weight_sha256": "9b46d702e98105cee994bb6f6711a20f4f29063baa46bef271a2ab423ac227e7",
+      "source_experiment": "dagger-exiter-fwdkl-lr1e5-v1",
+      "kind": "last",
+      "training_commit": "a913fc0c4cc9418c3fc375b46fea1a91c105ccd8",
+      "prior_dev2_wins": 133
+    },
+    "live_fwdkl_b05_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-live-fwdkl-v1/best.pt",
+      "sha256": "c6e0f9a8bef5d4bcaa173c1aa997f896b794d938060d82259dd9768a875f12c6",
+      "weight_sha256": "f8047e7e636f6e44e361a3dcb5cc942ea46590113d3aa02aabfa330649435493",
+      "source_experiment": "dagger-live-fwdkl-v1",
+      "kind": "best",
+      "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+      "prior_dev2_wins": 141
+    },
+    "live_fwdkl_b05_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-live-fwdkl-v1/best.pt.last.pt",
+      "sha256": "c3bebdcf28ede7a9cf25120096715775723189c4d416e02223b6d17658065c2c",
+      "weight_sha256": "6e7b829cd3f656ac5d2ae2279559c63a49d5b14634a4c3d9f37134c5ac99c98d",
+      "source_experiment": "dagger-live-fwdkl-v1",
+      "kind": "last",
+      "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+      "prior_dev2_wins": null
+    },
+    "live_fwdkl_b00_best": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-live-fwdkl-beta0-v1/best.pt",
+      "sha256": "49648f4ad53a632a1bcd0fb790d405352bd930129e3a7988696baef1f97122a8",
+      "weight_sha256": "f70312cf13e2239dc799acbc4877034a232ac177bab38a39b4cded98fe732568",
+      "source_experiment": "dagger-live-fwdkl-beta0-v1",
+      "kind": "best",
+      "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+      "prior_dev2_wins": 128
+    },
+    "live_fwdkl_b00_last": {
+      "path": ".local/offline-training/p7-p2-ablation/dagger-live-fwdkl-beta0-v1/best.pt.last.pt",
+      "sha256": "628ed5d37c36dac6b3debb9669c8e28165eb18586d351c8c31bc7f5de55932f7",
+      "weight_sha256": "96703145275e47999f946d7d0bada32f7c189e2caad52c1bf792c45a0d308cf4",
+      "source_experiment": "dagger-live-fwdkl-beta0-v1",
+      "kind": "last",
+      "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+      "prior_dev2_wins": null
+    }
+  },
+  "config": {
+    "seed_base": 85000000000000,
+    "episodes": 10000,
+    "seed_range": "85000000000000..85000000009999",
+    "mode": "model",
+    "greedy": true,
+    "search_expansions": 0,
+    "batch_size": 1024,
+    "workers": 16,
+    "threads": 1,
+    "max_decisions": 512,
+    "max_battle_actions": 128,
+    "gpus": [
+      0,
+      1
+    ],
+    "parallel_slots_per_gpu": 2
+  },
+  "acceptance": {
+    "metric": "fwdkl_lr2e5_best_minus_revkl_ctrl_best_wins",
+    "baseline": 0,
+    "pass": ">=120",
+    "fail": "<=-120"
+  },
+  "notes": "P2 and both best and last checkpoints of 15 DAgger/ExIt training runs use a disjoint shared cohort. Marginal binomial SE is at most 0.50 percentage points at 10,000 episodes versus 3.125 at 256. Primary is matched fixed 24-shard Forward vs Reverse KL, with operational margin ±120 wins (±1.20 pp). Exact two-sided McNemar p-values for predefined ablations, best vs last, and comparisons to P2 are separate. Historical live and unequal-budget comparisons are descriptive. The leaderboard and top-rank comparison are exploratory. Historical dev2 is checkpoint-selection evidence, recorded only where independently evaluated."
+}
