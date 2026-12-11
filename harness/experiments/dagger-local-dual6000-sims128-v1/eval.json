@@ -239,5 +239,14 @@
     },
     "historical_reservations_checked": 13086,
     "method": "Exact produced intervals, explicit registry entries/ranges, and conservative 1B-wide envelopes above non-production launch seed base declarations."
+  },
+  "independent_review": {
+    "verdict": "pass",
+    "review_conversation": "4815786d-1419-4ec4-be1c-49a45ccabed4",
+    "reviewed_eval_commit": "17eef51",
+    "verified_shards": 171,
+    "verified_rows": 5065554,
+    "verified_searched_rows": 2069644,
+    "notes": "Independent ZIP/NumPy audit verified all shard CRCs, SHA-256 values, byte counts, 19-array schema, legal probabilities and actions, provenance, and weight version 0. Collector exits, manifests, telemetry, and throughput matched the archive. The two runs account for 26,304 campaign seeds in ten mutually disjoint ranges with no intersection across 63 historical sources. Campaign coverage was inferred from shard range markers and completion records. Seven unique search_seed values, each equal to its collector campaign base."
   }
 }
