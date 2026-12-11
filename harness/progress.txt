@@ -937,3 +937,9 @@ The audited 10,000-seed results were archived at `f6e0f37`.
 2026-12-11 — Preregistered the `late-battle-fresh-holdout-10k` collection at
 collector code `b7a2a79`. The same sampler and paired continuations will
 label action disagreements from 10,240 new campaigns in 40 disjoint shards.
+
+2026-12-11 — Preregistered `late-battle-transport-holdout-10k` at evaluator
+code `9dd9dc8`. Confirmatory minimum is 10,240 registered campaigns with at
+least 400 delayed roots from 300 campaigns. The collection runs at `7435fc3`.
+The HP positive control, four intervention arms, and effect-size thresholds
+carry over. Both protocols passed the experiment preflight before execution.

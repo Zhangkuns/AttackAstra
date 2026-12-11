@@ -1,0 +1,70 @@
+{
+  "checkpoint": ".local/late-computation-runtime/assets/annealed-best.pt",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library": ".local/late-computation-runtime/assets/libastrals_sim.so",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry": "harness/experiments/late-battle-fresh-holdout-10k/seeds.json",
+  "seed_registry_sha256": "10dc2a9bc5a9367e72509c48049724acd7b503f0d6d5435c438623dacf1a7be1",
+  "gpu_memory_gib": 4,
+  "id": "late-battle-transport-holdout-10k",
+  "title": "Replicate the delayed-computation mechanism test with 10,240 fresh campaigns",
+  "commit": "9dd9dc89829ddb5021ba2751112f4a90793070db",
+  "single_variable": "activation_donor",
+  "output": ".local/late-timing-10k/transport-holdout",
+  "config": {
+    "batch_size": 128,
+    "threads": 2,
+    "layers": [
+      0,
+      2,
+      4,
+      6
+    ],
+    "early_layer": 2,
+    "late_layer": 6,
+    "immediate_tolerance": 0.01,
+    "material_threshold": 0.05,
+    "battle_win_threshold": 0.5,
+    "bootstrap": 4000,
+    "analysis_seed": 20261211,
+    "min_delayed_roots": 400,
+    "min_delayed_campaigns": 300,
+    "min_mae_gain_pp": 0.25,
+    "middle_layer": 4,
+    "ridge_folds": 5,
+    "ridge_grid": [
+      0.01,
+      0.03,
+      0.1,
+      0.3,
+      1.0,
+      3.0,
+      10.0,
+      30.0,
+      100.0
+    ],
+    "min_margin_gain": 0.1
+  },
+  "collection_spec": "harness/experiments/late-battle-fresh-holdout-10k/spec.json",
+  "collection_spec_sha256": "0428c7845aa8cfc7460d45a53fb2d8f9d77ed692635476f0bdb2aaf02ef884f0",
+  "collection_runtime_commit": "7435fc347d921e7e3b8a7250a5ba4730d5cf5308",
+  "holdout_cache_dir": ".local/late-timing-10k/collection-checkout/.local/late-timing-10k/holdout",
+  "calibration_eval": "harness/experiments/late-battle-transport-calibration/eval.json",
+  "calibration_eval_sha256": "58f8ddf7f2964bef846e31f1c3ec6dd36d9aa8c501099dc0062f920c86f72d13",
+  "dev_cache": ".local/late-computation-runtime/repo/.local/late-battle-probe-v1/dev2.npz",
+  "dev_cache_sha256": "17bddce0a68a093c4d9be73b078224ea406f6c14a3c4916e15cfd9ca9be483a1",
+  "acceptance": {
+    "metric": "timing_score",
+    "pass": ">0",
+    "fail": "<0"
+  },
+  "arms": {
+    "activation_donor": [
+      "unpatched",
+      "same-root layer 6",
+      "same-root layer 4",
+      "wrong-root layer 6"
+    ]
+  },
+  "notes": "Repeat the frozen calibrated intervention with independent campaigns. Keep the checkpoint, dev2 fits and dose, delayed eligibility definition, donor arms and decision thresholds. Require 10,240 registered campaigns, 400 eligible delayed roots and 300 eligible campaigns. Positive evidence requires all three margin-gain lower bounds to exceed +0.10 logit and both readout-gain lower bounds to exceed +0.25 percentage points. With an adequate cohort, any upper bound below its threshold gives fail. Otherwise the result is tie. Clip the injected update to the preregistered normalized RMS cap. Cluster by campaign. Report full-policy switches to the delayed alternative as secondary. The evaluation must receive all 40 hashed shards before reading holdout outcomes."
+}

@@ -801,6 +801,25 @@
         "harness/collect_late_battle_holdout.py",
         "harness/experiments/late-battle-fresh-holdout-10k"
       ]
+    },
+    {
+      "id": "late-battle-transport-holdout-10k",
+      "title": "Replicate the delayed-computation mechanism test with 10,240 fresh campaigns",
+      "status": "running",
+      "owner": "generator",
+      "depends_on": [
+        "late-battle-fresh-holdout-10k",
+        "late-battle-transport-calibration"
+      ],
+      "acceptance": {
+        "metric": "timing_score",
+        "pass": ">0",
+        "fail": "<0"
+      },
+      "artifacts": [
+        "harness/eval_late_battle_transport.py",
+        "harness/experiments/late-battle-transport-holdout-10k"
+      ]
     }
   ]
 }
