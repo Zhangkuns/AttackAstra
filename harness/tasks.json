@@ -414,6 +414,46 @@
         "harness/experiments/dagger-exiter-replay-v1"
       ],
       "outcome": "All five preregistered runs completed with independent greedy dev2 evaluation and read-only verdict review. Wins out of 256 were 133 tie (matched Reverse KL), 149 pass (Forward KL), 134 tie (disable PPO), 129 fail (disable behavior KL halt), and 136 tie (replay window 8). Fixed archived DAgger beta=0.5 dataset, fresh initial checkpoint per run."
+    },
+    {
+      "id": "dagger-fwdkl-followup",
+      "title": "Test larger minibatches, sliding replay and student-only live rollout",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-fixed-data"
+      ],
+      "acceptance": {
+        "metric": "dev2_wins",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-exiter-fwdkl-mb1024-v1",
+        "harness/experiments/dagger-exiter-fwdkl-replay-v1",
+        "harness/experiments/dagger-live-fwdkl-v1",
+        "harness/experiments/dagger-live-fwdkl-beta0-v1"
+      ],
+      "outcome": "Code 9b56279. Independent greedy dev2 wins out of 256: minibatch 1024 131 tie, replay window 8 129 fail, live beta=0.5 141 tie, live beta=0 128 fail. Read-only reviewer matched all verdicts. Fixed-data Forward KL reference 149 pass. Each live run consumed 32 unique shards, including 27 hot-reloaded. Pure student rollout retained search labels and had zero teacher overrides."
+    },
+    {
+      "id": "dagger-colab-t4-drive-probe",
+      "title": "Measure standalone Colab T4 collection and Drive round trip",
+      "status": "failed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-colab-t4-throughput"
+      ],
+      "acceptance": {
+        "metric": "t4_shards_collected_and_verified",
+        "pass": "Two valid T4 shards round-tripped via Drive with matching SHA-256 and owned T4 released",
+        "fail": "Mount, collection, or verification failure, or owned T4 left active"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-drive-probe"
+      ],
+      "outcome": "Code 9b56279. gwscli uploaded runtime.tar.gz (1,360,527 bytes in 4.388s) and init.pt (85,827,459 bytes in 151.125s). Owned T4 allocation succeeded. Colab Drive mount requested account-holder authorization (drive_auth_needed), so no collector launched. Owned session released and verified absent. Before and after snapshots show 0 active assignments and 998.20 CU. No T4 throughput or shard round trip measured."
     }
   ]
 }

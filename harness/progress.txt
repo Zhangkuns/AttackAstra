@@ -517,3 +517,47 @@ Frozen-v62 batch-resampling audit (task 5292) for g0-00020 measured sample
 mean behavior KL 0.03949 and p99 per-row 0.65484. Of 400 resampled batches
 per size, 9.0% at 256, 4.2% at 512, and 0 at 1024 and 2048 exceeded 0.05.
 This measures the guard's sensitivity to sampling noise on that shard.
+
+Forward KL follow-up and standalone T4 Drive probe
+--------------------------------------------------
+Trainer 9b56279 normalizes Battle PPO across accumulated microbatches and
+logs its mean over eligible rows. The gradient parity regression compares
+one full batch to four uneven microbatches. CUDA-exposed Python tests
+passed 329/329. The change preserves the Battle PPO gradient denominator
+when minibatch and microbatch are both 256. Launcher overrides advertise
+minibatch, microbatch, replay size, distillation loss and rollout beta.
+Simulator SHA-256 remains
+13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b.
+
+| Arm | Evidence | Shards | Updates | KL stops | Zero-step | Dev2 wins / 256 | Verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Fixed Forward KL reference | 5696f33 | 24 | 5665 | 15 | 0 | 149 | pass |
+| Minibatch 1024, microbatch 256 | 1077028 | 24 | 2440 | 0 | 0 | 131 | tie |
+| Replay window 8 | 78ab4a7 | 24 | 9302 | 3 | 0 | 129 | fail |
+| Live Forward KL beta=0.5 | 77599f3 | 32 | 5497 | 22 | 0 | 141 | tie |
+| Live Forward KL beta=0 | 73793be | 32 | 3621 | 29 | 3 | 128 | fail |
+
+The reference used code 84a1d84. Both fixed follow-ups use the same 24
+beta=0.5 archives, init and seed as the reference and change one config
+field each. Increasing minibatch to 1024 reduced KL stops and optimizer
+steps, so this experiment does not isolate estimator variance. Replay
+with PPO and guard retained reduced stops and produced a fail verdict.
+Each live arm published 35 shards and consumed 32 distinct, including
+27 collected after hot reload. Beta=0.5 had 377,714 teacher overrides in
+755,477 searched rows. Beta=0 had 0 overrides in 681,534 searched rows.
+Those counts cover published shards. Live beta is the matched comparison.
+Read-only review confirmed all five independent greedy zero-search dev2
+verdicts and the config differences. Baseline 135, pass >=145, fail <=130.
+Checkpoint selection and independent evaluation use the same dev2 split.
+
+Spec 58510ab registers the standalone T4 probe at 9b56279. Gwscli uploaded
+runtime.tar.gz (1,360,527 bytes, 4.388s) and init.pt (85,827,459 bytes,
+151.125s) into the private attackastra-t4-drive-20261210 Drive folder.
+Returned sizes matched. The T4 allocated in 4.87s. The mount reached
+Google Drive Authorization needed after 5.92s and stopped at that prompt.
+The owned runtime was released. Both snapshots show 998.20 CU and 0 active
+assignments. The historical user runtime was already absent in the preflight.
+No collector started and no shard was verified, so T4 collection and
+round-trip throughput remain unavailable. The ignored evidence is in
+.local/offline-training/p7-p2-ablation/dagger-colab-t4-drive-probe-evidence.
+The next attempt needs an account holder's interactive Colab Drive mount.
