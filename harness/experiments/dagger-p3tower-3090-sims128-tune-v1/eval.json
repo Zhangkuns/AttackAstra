@@ -115,5 +115,13 @@
   "r3_gate": {
     "gpu0": false
   },
-  "runner_sha256": "fba5fc9b5c1b28ca29a1e0cc0c0df916f690f90a7b94d5407d6fe1c796070fc5"
+  "runner_sha256": "fba5fc9b5c1b28ca29a1e0cc0c0df916f690f90a7b94d5407d6fe1c796070fc5",
+  "independent_review": {
+    "verdict": "pass",
+    "checks_passed": 4,
+    "checks_total": 4,
+    "review_conversation": "03252574-e456-47f3-a76b-71d3a281f383",
+    "reviewed_eval_commit": "458635cfc9382b39cd31c0ab64038bb0d2ee1239",
+    "notes": "Recomputed both rates, telemetry and gates, reconciled 10 mirrored shard records and 640 disjoint campaign seeds, and checked cleanup. Actual NPZ arrays and SHA-256 were checked on-host by the benchmark runner; independent reviewer audited mirrored records."
+  }
 }

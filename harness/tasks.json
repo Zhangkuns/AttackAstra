@@ -876,7 +876,7 @@
     {
       "id": "dagger-p3tower-3090-sims128-tune-v1",
       "title": "Tune sims=128 BF16 collector concurrency on the p3tower RTX 3090",
-      "status": "in_progress",
+      "status": "done",
       "owner": "generator",
       "depends_on": [
         "dagger-exiter-revkl-ctrl-v1"
@@ -889,7 +889,14 @@
       "artifacts": [
         "harness/experiments/dagger-p3tower-3090-sims128-tune-v1"
       ],
-      "audit_pending": true
+      "independent_review": {
+        "verdict": "pass",
+        "checks_passed": 4,
+        "checks_total": 4,
+        "review_conversation": "03252574-e456-47f3-a76b-71d3a281f383",
+        "reviewed_eval_commit": "458635cfc9382b39cd31c0ab64038bb0d2ee1239",
+        "notes": "Recomputed both rates, telemetry and gates, reconciled 10 mirrored shard records and 640 disjoint campaign seeds, and checked cleanup. Actual NPZ arrays and SHA-256 were checked on-host by the benchmark runner; independent reviewer audited mirrored records."
+      }
     },
     {
       "id": "dagger-colab-t4-hf-sims128-probe-v1",
@@ -959,6 +966,24 @@
         "reviewed_eval_commit": "5e5f4bcaf64d6f59aefc9568c3bedaeb3a7f2f41",
         "notes": "Local read-only audit confirmed allocation timeout, no CPU observation, 0/4 formal shards, zero active assignments/sessions, no observed CU debit. Remote cleanup and release were unexercised."
       }
+    },
+    {
+      "id": "dagger-p3tower-3090-sims128-v1",
+      "title": "Collect approximately 1M verified sims=128 BF16 rollout rows using independently audited layouts",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-p3tower-3090-sims128-tune-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "fail": "<900000",
+        "pass": ">=900000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-p3tower-3090-sims128-v1"
+      ],
+      "launch_status": "preregistered"
     }
   ]
 }

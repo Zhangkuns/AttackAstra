@@ -1,0 +1,64 @@
+{
+  "id": "dagger-p3tower-3090-sims128-v1",
+  "title": "Collect approximately 1M verified sims=128 BF16 rollout rows using independently audited layouts",
+  "commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+  "single_variable": "collector_run_length",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py              | 22 +++++++---\n .../dagger-p3tower-3090-sims128-tune-v1/eval.json  | 10 ++++-\n harness/probe_late_battle.py                       | 51 +++++++++++++++++++---\n harness/progress.txt                               |  2 +\n harness/tasks.json                                 | 11 ++++-\n 5 files changed, 82 insertions(+), 14 deletions(-)",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-p3tower-3090-sims128-v1",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "acceptance": {
+    "metric": "verified_total_rows",
+    "fail": "<900000",
+    "pass": ">=900000"
+  },
+  "config": {
+    "gpus": [
+      {
+        "index": 0,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+        "power_limit_w": 350
+      }
+    ],
+    "pools": [
+      {
+        "collectors": 3,
+        "workers": 6,
+        "cuda_memory_gib": 6.5,
+        "batch_size": 64,
+        "iterations": 23,
+        "seed_base": 93210000000000,
+        "rng_base": 3000,
+        "predicted_rows": 1012851,
+        "tuning_round": "r2",
+        "benchmark_rows_per_hour": 196454.89757492166,
+        "benchmark_wall_rows_per_hour": 188526.19287736292
+      }
+    ],
+    "target_rows": 1000000,
+    "minimum_verified_rows": 900000,
+    "seed_stride": 100000000,
+    "timeout_s": 32400,
+    "telemetry_interval_s": 30,
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "frozen_teacher": false,
+    "fast_inference": true,
+    "fast_precision": "bf16",
+    "torch_threads": 1
+  },
+  "tuning_id": "dagger-p3tower-3090-sims128-tune-v1",
+  "tuning_eval_commit": "458635cfc9382b39cd31c0ab64038bb0d2ee1239",
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "downstream_model": "EntityV2(d_model=512, layers=16)",
+  "runner_sha256": "127ffa3b635977dbfe9fe1cd383d3964f9d7643eea2ae2d5c0f0515407ecd405",
+  "notes": "Fixed audited layouts and checkpoint. Bounded iterations from the summed row yield of the second benchmark shard from each selected collector. Verify CRC, schema, provenance, coverage, shard hashes, and non-overlapping seeds before acceptance.",
+  "remote_output": "~/attackastra-collect/runs/dagger-p3tower-3090-sims128-v1",
+  "remote_host": "zks-P3-TWR-G2",
+  "remote_python": "/home/zks/anaconda3/envs/lerobot/bin/python",
+  "remote_torch": "2.10.0+cu128",
+  "remote_triton": "3.6.0"
+}

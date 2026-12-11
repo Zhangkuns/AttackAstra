@@ -971,3 +971,7 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Independent read-only review confirmed high-memory T4 v2 allocation fail (0/5) at `5e5f4bc`. No active instance or observed compute unit debit.
 
 2026-12-11 — Archived `dagger-p3tower-3090-sims128-tune-v1` collector `ae411f0` benchmark evidence (4/4 mechanical checks). RTX 3090 R1/R2 second-shard summed 188,439/196,455 rows/h, respective pool wall 184,867/188,526 rows/h. R2 +4.25%, R3 gate closed. No benchmark-owned PID left. Independent review pending.
+
+2026-12-11 — Independent read-only review confirmed RTX 3090 tuning pass 4/4 at `458635c`. R2 winner 196,455 summed and 188,526 measured pool-wall rows/h. Raw NPZ validation was on p3tower, mirrored telemetry, manifests and logs audited independently.
+
+2026-12-11 — Preregistered `dagger-p3tower-3090-sims128-v1` on collector `ae411f0`, target 1,000,000, acceptance 900,000 verified rows. Audited layout, fixed checkpoint, distinct campaign and RNG seed ranges, and bounded per-collector iterations [23].
