@@ -983,7 +983,8 @@
       "artifacts": [
         "harness/experiments/dagger-p3tower-3090-sims128-v1"
       ],
-      "launch_status": "preregistered"
+      "launch_status": "verified_running",
+      "supervisor_pid": 3574134
     }
   ]
 }

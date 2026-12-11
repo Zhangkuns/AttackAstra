@@ -1,0 +1,78 @@
+{
+  "status": "running",
+  "spec_commit": "9ffe0155a2df5cb1121cebac733c57818b65d92f",
+  "supervisor": {
+    "pid": 3574134,
+    "runtime": {
+      "head": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+      "code_commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+      "spec_sha256": "668af6ddc21512d2cf1ff5668268ace05d5d36e8e4bb6d0b5205713de5f3dd5b",
+      "runner_sha256": "127ffa3b635977dbfe9fe1cd383d3964f9d7643eea2ae2d5c0f0515407ecd405"
+    },
+    "started_unix": 1797004329.6619606
+  },
+  "launches": [
+    {
+      "gpu": 0,
+      "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+      "tag": "gpu0c0",
+      "pid": 3574147,
+      "seed_base": 93210000000000,
+      "seed": 3000
+    },
+    {
+      "gpu": 0,
+      "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+      "tag": "gpu0c1",
+      "pid": 3574148,
+      "seed_base": 93210100000000,
+      "seed": 3001
+    },
+    {
+      "gpu": 0,
+      "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+      "tag": "gpu0c2",
+      "pid": 3574149,
+      "seed_base": 93210200000000,
+      "seed": 3002
+    }
+  ],
+  "observation": {
+    "observed_at": "2026-12-11T15:53:13.920376+00:00",
+    "supervisor_pid": 3574134,
+    "supervisor_alive": true,
+    "collectors": {
+      "3574147": {
+        "alive": true,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b"
+      },
+      "3574148": {
+        "alive": true,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b"
+      },
+      "3574149": {
+        "alive": true,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b"
+      }
+    },
+    "gpu_telemetry": {
+      "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b": {
+        "gpu_util_pct": "100",
+        "memory_mib": "2457",
+        "power_w": "348.55"
+      }
+    },
+    "collector_log_sizes": {
+      "gpu0c0": 0,
+      "gpu0c1": 0,
+      "gpu0c2": 0
+    },
+    "completed_shard_files": {
+      "gpu0c0": 0,
+      "gpu0c1": 0,
+      "gpu0c2": 0
+    }
+  },
+  "expected_total_rows": 1012851,
+  "estimated_collection_hours": 5.372468326769129
+}

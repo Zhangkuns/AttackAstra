@@ -975,3 +975,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Independent read-only review confirmed RTX 3090 tuning pass 4/4 at `458635c`. R2 winner 196,455 summed and 188,526 measured pool-wall rows/h. Raw NPZ validation was on p3tower, mirrored telemetry, manifests and logs audited independently.
 
 2026-12-11 — Preregistered `dagger-p3tower-3090-sims128-v1` on collector `ae411f0`, target 1,000,000, acceptance 900,000 verified rows. Audited layout, fixed checkpoint, distinct campaign and RNG seed ranges, and bounded per-collector iterations [23].
+
+2026-12-11 — Verified `dagger-p3tower-3090-sims128-v1` startup, collector `ae411f0`, run spec `9ffe015`, supervisor PID 3574134, 3 live UUID-bound collectors. Estimated 5.37 hours at measured benchmark wall rates. Production acceptance pending final shard validation.
