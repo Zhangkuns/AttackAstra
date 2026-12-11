@@ -19,8 +19,8 @@ import torch
 
 from astrals import Batch
 from legend_tree_search import Inference, Root
-from train_legend_opd import (Rollout, StudentWeights, collect, collect_to_shards, collector_rng,
-                              make_optimizer, masked_log_policy, parse_args, publish_student, reverse_kl,
+from train_legend_opd import (Rollout, ShardQueue, StudentWeights, collect, collect_to_shards, collector_rng,
+                              forward_kl, make_optimizer, masked_log_policy, parse_args, publish_student, reverse_kl,
                               root_deltas, seed_splits, stop_after_shard, teacher_log_policy, train_from_shards, update)
 from train_legend_ppo import DynamicSeedGenerator, PPOPolicy, REGISTRY, last_checkpoint_path
 from train_offline import (ABI, CHECKPOINT_FORMAT, CONTRACT, PolicyAdapter, checkpoint_model,
@@ -126,6 +126,57 @@ class LegendOPDTests(unittest.TestCase):
         self.assertEqual(int(student.argmax()), 1)
         self.assertGreater(float(student[0, 1]), .90)
         self.assertLess(float(loss.detach()), .001)
+
+    def test_masked_forward_kl_value_and_gradient(self):
+        legal = torch.tensor([[True, False, True, True]])
+        target = torch.tensor([[.25, 0., .75, 0.]]).log().requires_grad_()
+        logits = torch.tensor([[.4, 100., -.3, .2]], requires_grad=True)
+        log_student = masked_log_policy(logits, legal)
+        kl = forward_kl(log_student, target, legal)
+        expected = .25 * (torch.log(torch.tensor(.25)) - log_student[0, 0])
+        expected += .75 * (torch.log(torch.tensor(.75)) - log_student[0, 2])
+        torch.testing.assert_close(kl[0], expected)
+        self.assertEqual(forward_kl(target, target, legal).item(), 0.)
+        kl.sum().backward()
+        self.assertIsNone(target.grad)
+        torch.testing.assert_close(logits.grad, log_student.detach().exp() - target.detach().exp())
+        self.assertEqual(logits.grad[0, 1].item(), 0.)
+
+    def test_forward_ablation_retains_reverse_diagnostics_and_disables_both_ppo_terms(self):
+        model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True).eval()
+        rollout = synthetic_rollout(model)
+        rollout.searched[:] = [True, False, True, False]
+        rollout.override[0] = True
+        rollout.root_actions[0, 0] = 1
+        rollout.root_adjustments[0, 0] = .7
+        rollout.behavior_logp[:, :2] = np.log([.99, .01])
+        # Either PPO term would propagate this NaN if it were still executed.
+        rollout.sampled_logp.fill(np.nan)
+        argv = ["--init", "i.pt", "--out", "o.pt", "--disable-ppo", "--battle-ppo-weight", ".25",
+                "--camp-ppo-weight", ".25", "--kl-limit", "0", "--epochs", "2", "--minibatch", "2",
+                "--microbatch", "1"]
+        def stats(extra):
+            args = parse_args(argv + extra)
+            return update(model, torch.optim.SGD(model.parameters(), lr=0), rollout, args,
+                          np.random.default_rng(8))
+
+        forward = stats(["--distill-loss", "forward_kl"])
+        reverse = stats([])
+        self.assertEqual(forward["distill_loss"], "forward_kl")
+        self.assertEqual(reverse["distill_loss"], "reverse_kl")
+        for key in ("rev_kl", "anchor_kl", "policy_kl", "max_policy_kl"):
+            self.assertAlmostEqual(forward[key], reverse[key], places=6)
+        self.assertNotAlmostEqual(forward["distill_kl"], reverse["distill_kl"], places=4)
+        self.assertNotAlmostEqual(forward["distill_anchor_kl"], reverse["distill_anchor_kl"], places=4)
+        self.assertEqual(forward["optimizer_steps"], 4)
+        self.assertFalse(forward["kl_stopped"])
+        self.assertGreater(forward["max_policy_kl"], .05)
+        self.assertNotIn("camp_ppo", forward)
+        self.assertNotIn("battle_ppo", forward)
+        guarded = stats(["--distill-loss", "forward_kl", "--kl-limit", ".001"])
+        self.assertTrue(guarded["kl_stopped"])
+        self.assertEqual(guarded["optimizer_steps"], 0)
+        self.assertGreater(guarded["max_policy_kl"], .001)
 
     def test_seeds_exclude_every_non_train_split(self):
         registry = json.loads(REGISTRY.read_text())["splits"]
@@ -345,6 +396,91 @@ class LegendOPDTests(unittest.TestCase):
                 self.assertIn("ppo_optimizer", load_checkpoint(full))
             with self.assertRaisesRegex(SystemExit, "fresh trainer output"):
                 train_from_shards(args, Event())
+
+    def test_live_replay_preserves_budget_targets_and_sparse_previews(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            initial = tiny_checkpoint()
+            init = save_checkpoint(root / "init.pt", initial)
+            out, weights = root / "best.pt", root / "latest.pt"
+            directory = root / "shards"
+            directory.mkdir()
+            (directory / "manifest.json").write_text(json.dumps({"kind": "rollout_shards", "frozen_teacher": True}))
+            for number, rows in enumerate((1, 6, 8), 1):
+                ids = np.arange(rows) + 100 * number
+                action_ids = ids % 3
+                rollout = Rollout.allocate(rows, np.zeros((rows, 6), np.int16), np.ones((rows, 3), bool),
+                                           k=1, uses_preview=True, frozen_teacher=True)
+                rollout.obs[:] = ids[:, None]
+                rollout.legal[:] = True
+                rollout.preview_shape = (3, 10)
+                rollout.previews = [(np.array([action]), np.full((1, 10), row_id, np.int16))
+                                    for action, row_id in zip(action_ids, ids)]
+                rollout.teacher_reference[:] = ids[:, None] + .25
+                rollout.behavior_logp[:] = -ids[:, None] - .5
+                rollout.root_actions[:, 0] = action_ids
+                rollout.root_adjustments[:, 0] = ids * .5
+                rollout.actions[:] = action_ids
+                rollout.sampled_logp[:] = ids * -.125
+                rollout.searched[:] = True
+                rollout.battle[:] = False
+                rollout.override[:] = action_ids == 0
+                rollout.on_policy[:] = action_ids != 1
+                rollout.dagger[:] = action_ids == 1
+                rollout.returns[:] = ids + 1
+                rollout.advantages[:] = ids - 1
+                rollout.provenance = {"weights_version": number, "weights_mtime_ns": 1234 + number}
+                path = directory / f"test-{number:05}.npz"
+                rollout.save(path)
+                os.utime(path, ns=(number, number))
+
+            args = parse_args(["--init", str(init), "--out", str(out), "--train-from", str(directory),
+                               "--follow-shards", "--max-shards", "3", "--replay-window", "2",
+                               "--publish-weights", str(weights), "--eval-episodes", "1",
+                               "--distill-loss", "forward_kl", "--disable-ppo", "--kl-limit", "0"])
+            samples = []
+
+            def check_sample(model, optimizer, rollout, supplied_args, rng):
+                ids = rollout.obs[:, 0]
+                samples.append(ids)
+                self.assertEqual(len(set(ids)), len(ids))
+                action_ids = ids % 3
+                np.testing.assert_array_equal(rollout.teacher_reference[:, 0], ids + .25)
+                np.testing.assert_array_equal(rollout.behavior_logp[:, 0], -ids - .5)
+                np.testing.assert_array_equal(rollout.root_actions[:, 0], action_ids)
+                np.testing.assert_array_equal(rollout.root_adjustments[:, 0], ids * .5)
+                np.testing.assert_array_equal(rollout.actions, action_ids)
+                np.testing.assert_array_equal(rollout.sampled_logp, ids * -.125)
+                np.testing.assert_array_equal(rollout.returns, ids + 1)
+                np.testing.assert_array_equal(rollout.advantages, ids - 1)
+                np.testing.assert_array_equal(rollout.dagger, action_ids == 1)
+                chosen_previews = rollout.dense_previews(np.arange(len(ids)))[np.arange(len(ids)), action_ids, 0]
+                np.testing.assert_array_equal(chosen_previews, ids)
+                return {"distill_loss": supplied_args.distill_loss}
+
+            with patch("train_legend_opd.update", side_effect=check_sample), \
+                 patch("train_legend_opd.evaluate_campaigns", return_value=({"wins": 1, "total_cleared": 12}, None)):
+                self.assertEqual(train_from_shards(args, Event()), 0)
+            self.assertEqual([len(ids) for ids in samples], [1, 6, 8])
+            self.assertEqual([np.bincount(ids // 100, minlength=4).tolist() for ids in samples],
+                             [[0, 1, 0, 0], [0, 1, 5, 0], [0, 0, 4, 4]])
+            metrics = [json.loads(line) for line in metrics_path(out).read_text().splitlines()]
+            self.assertEqual([row["replay_window_count"] for row in metrics], [1, 2, 2])
+            self.assertEqual(metrics[2]["replay_source_shards"], ["test-00002.npz", "test-00003.npz"])
+            self.assertEqual(list(metrics[1]["replay_source_rows"].values()), [1, 5])
+            self.assertEqual([row["shard_weights_version"] for row in metrics], [1, 2, 3])
+            self.assertEqual(load_checkpoint(weights)["source_shard"], "test-00003.npz")
+            self.assertEqual(load_checkpoint(out)["training"]["distill_loss"], "forward_kl")
+
+    def test_replay_rejects_incompatible_source_contracts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directories = [Path(temp) / name for name in ("a", "b")]
+            for directory, temperature in zip(directories, (.5, .25)):
+                directory.mkdir()
+                (directory / "manifest.json").write_text(json.dumps({"kind": "rollout_shards",
+                                                                    "camp_rollout_temp": temperature}))
+            with self.assertRaisesRegex(SystemExit, "incompatible replay contract field camp_rollout_temp"):
+                ShardQueue(directories, False, replay=True).scan()
 
     def test_collector_reloads_between_shards_and_restarts_without_reuse(self):
         with tempfile.TemporaryDirectory() as temp:
