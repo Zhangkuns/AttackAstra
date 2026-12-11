@@ -1,0 +1,167 @@
+{
+  "closed_loop_checks_passed": 7,
+  "checks": {
+    "trainer_started_idle_first": true,
+    "shard1_live_intake_v0": true,
+    "deduplication_verified": true,
+    "weight_v1_published_and_relayed": true,
+    "shard2_reloaded_v1_and_disjoint_seeds": true,
+    "trainer_completed_closed_loop": true,
+    "cleanup_and_runtime_release": true
+  },
+  "status": "pass",
+  "commit": "0ce947af0d060cd53620eaa8eb383aea78dd8942",
+  "spec_commit": "ff2475b70c4959621a84ca000557013813921162",
+  "run_id": "live-20261211T093631Z",
+  "hf_revisions": {
+    "rev1": "b1c4f180a68cb974f180bba07af648fb3447b001",
+    "rev_w1": "4ef1bc933de689557d2e3240d33d1b8cb146a5ea",
+    "rev2": "72dc1ee2787f2399a87966e0ad5f8ca4c199a01b"
+  },
+  "simulator_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "orchestrator_sha256": "e71c5120557a7c4ed201cb00eadc3f4a0c67bf61babe63e37eb3f8c5d3cc725b",
+  "shards": {
+    "colab0-00001.npz": {
+      "shard": "colab0-00001.npz",
+      "iteration": 1,
+      "shard_tag": "colab0",
+      "seed_first": 90000001000000,
+      "seed_last": 90000001000255,
+      "weights_version": 0,
+      "weights_mtime_ns": 1796981825063776338,
+      "rollout_win_rate": 0.6796875,
+      "mean_clears": 10.02734375,
+      "rollout_rows": 51846,
+      "searched_rows": 20703,
+      "override_rate": 0.1446650243926001,
+      "battle_timeouts": 4,
+      "decision_caps": 0,
+      "teacher_choose_mismatches": 723,
+      "search_seconds": 287.35356034999757,
+      "search_simulations": 331248,
+      "dagger_overrides": 10379,
+      "dagger_eligible": 20703,
+      "collect_seconds": 316.9366772589999,
+      "write_seconds": 6.363442148000104,
+      "seconds": 323.3001201950001,
+      "sha256": "7d40eed3e58d955356e5abb13ddf2c34b80626e5b9f2e6786c79ec34b4da5dfe",
+      "revision": "b1c4f180a68cb974f180bba07af648fb3447b001"
+    },
+    "colab0-00002.npz": {
+      "shard": "colab0-00002.npz",
+      "iteration": 2,
+      "shard_tag": "colab0",
+      "seed_first": 90000001000256,
+      "seed_last": 90000001000511,
+      "weights_version": 1,
+      "weights_mtime_ns": 1796982378696495289,
+      "rollout_win_rate": 0.64453125,
+      "mean_clears": 9.93359375,
+      "rollout_rows": 50771,
+      "searched_rows": 21147,
+      "override_rate": 0.17104080957109755,
+      "battle_timeouts": 3,
+      "decision_caps": 0,
+      "teacher_choose_mismatches": 660,
+      "search_seconds": 280.69329079800036,
+      "search_simulations": 338352,
+      "dagger_overrides": 10528,
+      "dagger_eligible": 21147,
+      "collect_seconds": 309.54588795300015,
+      "write_seconds": 6.5057499099998495,
+      "seconds": 316.05164566400003,
+      "sha256": "682daa6da24e55883d3767b6145519c7dd3ba07f2d96d7a8e54013c7b60c0bb5",
+      "revision": "72dc1ee2787f2399a87966e0ad5f8ca4c199a01b"
+    }
+  },
+  "relay_v1": {
+    "sha256": "fe041fab1362822e07cc2f2f2980f4379a223066ff83d4226eb5188a84e609f2",
+    "bytes": 28706763,
+    "download_seconds": 5.76408999399996,
+    "revision": "4ef1bc933de689557d2e3240d33d1b8cb146a5ea",
+    "upload_seconds": 55.47649297199678
+  },
+  "trainer_idle": {
+    "event": "trainer_idle",
+    "queue_depth": 0,
+    "waiting_manifests": 1,
+    "weights_version": 0
+  },
+  "trainer_done": {
+    "event": "train_done",
+    "shards": 2,
+    "best_dev2": 126,
+    "weights_version": 2,
+    "interrupted": false
+  },
+  "weights_reloaded": {
+    "event": "weights_reloaded",
+    "weights_version": 1,
+    "weights_mtime_ns": 1796982378696495289,
+    "source_shard": "colab0-00001.npz",
+    "reload_seconds": 0.04085311700009697
+  },
+  "first_shard_repeat_intake": {
+    "inode": 238827579,
+    "mtime_ns": 1796982284117435125,
+    "skipped": [
+      "colab0-00001.npz"
+    ]
+  },
+  "round2_duplicate": {
+    "inode": 238827579,
+    "mtime_ns": 1796982284117435125,
+    "skipped": [
+      "colab0-00001.npz"
+    ]
+  },
+  "wall_seconds": 1127.4543130499078,
+  "round1_collector_wall_seconds": 424.1199882660294,
+  "round2_collector_wall_seconds": 471.7228492459981,
+  "round1_intake_seconds": 11.499155040015467,
+  "round2_intake_seconds": 10.55836248502601,
+  "owned_runtime_absent_after": true,
+  "remote_credential_cleanup": true,
+  "stop_succeeded": true,
+  "latest_v1_sha256": "fe041fab1362822e07cc2f2f2980f4379a223066ff83d4226eb5188a84e609f2",
+  "trainer": {
+    "exit_code": 0,
+    "iterations": [
+      {
+        "iteration": 1,
+        "shard": "colab0-00001.npz",
+        "rows": 51846,
+        "shard_weights_version": 0,
+        "weights_version": 1,
+        "update_seconds": 25.843677517026663,
+        "optimizer_steps": 406,
+        "kl_stopped": false,
+        "dev2_wins": null
+      },
+      {
+        "iteration": 2,
+        "shard": "colab0-00002.npz",
+        "rows": 50771,
+        "shard_weights_version": 1,
+        "weights_version": 2,
+        "update_seconds": 19.69697988103144,
+        "optimizer_steps": 328,
+        "kl_stopped": true,
+        "dev2_wins": 126
+      }
+    ]
+  },
+  "cu_before": 996.95,
+  "cu_after": 996.66,
+  "cu_debit": 0.29,
+  "active_assignments": {
+    "before": 0,
+    "after": 0
+  },
+  "transient_exec_timeouts": {
+    "round1": 2,
+    "round2": 3
+  }
+}

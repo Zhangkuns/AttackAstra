@@ -617,7 +617,7 @@
     {
       "id": "dagger-colab-t4-hf-live-v1",
       "title": "Verify bounded Colab T4 to private HF to local GPU 1 live intake and weight feedback loop",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-colab-t4-hf-fp16-v1"
@@ -631,7 +631,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-t4-hf-live-v1"
       ],
-      "outcome": "Runtime 0ce947a, spec ff2475b. Harness check passed. Orchestrator and all generated commands compile; bounded run launched as task-6405."
+      "outcome": "Runtime 0ce947a, spec ff2475b, run live-20261211T093631Z. Mechanical and independent read-only verdicts PASS (7/7). HF round 1 b1c4f180a68cb974f180bba07af648fb3447b001, v1 relay 4ef1bc933de689557d2e3240d33d1b8cb146a5ea, round 2 72dc1ee2787f2399a87966e0ad5f8ca4c199a01b. Trainer consumed 51846 v0 rows and 50771 v1 rows once each, published v2, exited 0. First shard inode/mtime unchanged across both duplicate skips. Elapsed 1127.45s; balance 996.95 to 996.66 CU, zero assignments before and after. Owned T4 stopped and credential removed. Five transient exec poll timeouts recovered."
     }
   ]
 }

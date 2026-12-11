@@ -773,3 +773,21 @@ runtime `0ce947a`) as task-6405 after `check_experiment.py` passed. Verified
 trainer CLI parsing, staged hashes, and compilation of the orchestrator and
 all nine Colab snippets. Scratch orchestrator SHA-256
 `e71c5120557a7c4ed201cb00eadc3f4a0c67bf61babe63e37eb3f8c5d3cc725b`.
+
+2026-12-11 — `live-20261211T093631Z` finished at runtime `0ce947a` and
+spec `ff2475b`. All six downloaded artifacts and both intake files rehashed.
+Mechanical verdict PASS (7/7). Independent read-only review pending.
+
+2026-12-11 — Archived `dagger-colab-t4-hf-live-v1` (runtime `0ce947a`,
+spec `ff2475b`, run `live-20261211T093631Z`). Mechanical and independent
+read-only verdicts both PASS, 7/7. HF pinned revisions: round 1
+`b1c4f180a68cb974f180bba07af648fb3447b001`, v1 relay
+`4ef1bc933de689557d2e3240d33d1b8cb146a5ea`, round 2
+`72dc1ee2787f2399a87966e0ad5f8ca4c199a01b`. GPU 1 trainer waited before
+collection. It consumed 51,846 v0 rows, published v1, then consumed
+50,771 v1 rows from the resumed T4 collector. First shard replay and
+round-2 intake preserved its inode and mtime. Both 256-seed ranges were
+disjoint. The trainer published v2 and exited 0 after exactly two updates.
+Elapsed 1127.45s, 0.29 CU debit, zero assigned runtimes before/after.
+Remote credential removed. Two plus three transient polling timeouts
+recovered. Trainer dev2 is diagnostic only.
