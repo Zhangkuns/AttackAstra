@@ -1,0 +1,52 @@
+{
+  "metric": "shards_per_hour",
+  "shards": 12,
+  "iterations_per_collector": 1,
+  "iterations_planned": 24,
+  "partial": true,
+  "stopped_early": "Measured on 8 iterations per collector (1 each) rather than 24: enough for a stable iteration wall (177-208 s, spread 15%) and the run was left going. The throughput figure uses the completed iterations.",
+  "mean_iteration_seconds": 183.0,
+  "real_wall_seconds": 275,
+  "shards_per_hour": 157.4,
+  "rows": 626634,
+  "rows_per_second": 2283,
+  "simulations": 3958208,
+  "simulations_per_second": 14418,
+  "collection_processes": 8,
+  "simulator_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "gpu_utilization_sampled": {
+    "0": "85-89%",
+    "1": "78-86%"
+  },
+  "cpu_idle_during_run": "~88% of 128 cores",
+  "verdict": "tie",
+  "verdict_reason": "Measured 157.4 shards/hour against the spec's pass bar of >=200: it does not clear the bar, so it is not a pass. It is a tie rather than a fail because the spec also declared <130 to be a fail, and 157.4 is above that. Read plainly: the change did not clear its own bar, so do not describe it as a win.",
+  "scaling_curve": [
+    {
+      "shape": "1 per card",
+      "processes": 2,
+      "mean_iteration_seconds": 113.1,
+      "shards_per_hour": 64,
+      "step": null,
+      "gpu": "42/22%"
+    },
+    {
+      "shape": "2 per card",
+      "processes": 4,
+      "mean_iteration_seconds": 124.2,
+      "shards_per_hour": 116,
+      "step": 1.82,
+      "gpu": "~70/60%"
+    },
+    {
+      "shape": "4 per card",
+      "processes": 8,
+      "mean_iteration_seconds": 183.0,
+      "shards_per_hour": 157.4,
+      "step": 1.34,
+      "gpu": "89/81%"
+    }
+  ],
+  "ceiling": "GPU utilization is now 85-89% on both cards while the CPU is 88% idle, so the next doubling is predicted to buy much less than 1.34x: the forwards on the shared cards are becoming the wall, not the process count. The honest reading is that 8 collectors is near this shape's ceiling, and further gains need a cheaper forward or shards that cost less search per row -- not more processes.",
+  "lesson": "Collection throughput does scale with processes, but sub-linearly and with a visible GPU ceiling: 64 -> 116 -> 156 shards/hour for 2 -> 4 -> 8 processes (1.82x then 1.34x). Decoupling collection from training is what makes the process count adjustable at all, and that part is vindicated."
+}
