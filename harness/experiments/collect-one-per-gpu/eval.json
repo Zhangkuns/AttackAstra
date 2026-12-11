@@ -1,0 +1,23 @@
+{
+  "metric": "shards_per_hour",
+  "shards": 36,
+  "iterations_per_collector": 18,
+  "iterations_planned": 24,
+  "stopped_early": "Stopped at 18/24 iterations per collector so the four-per-card run would not be measured against a card that still had a collector on it. The throughput figure uses the completed iterations only.",
+  "mean_iteration_seconds": 111.8,
+  "real_wall_seconds": 2012,
+  "shards_per_hour": 64.4,
+  "rows": 1864085,
+  "rows_per_second": 926,
+  "simulations": 11750272,
+  "simulations_per_second": 5839,
+  "collection_processes": 2,
+  "simulator_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "gpu_utilization_sampled": {
+    "0": "40-47%",
+    "1": "19-22%"
+  },
+  "verdict": "fail",
+  "verdict_reason": "The spec predicted 2x (>=150 shards/hour). Measured 64 shards/hour, which is the single-collector rate: 60 shards/hour was the baseline. One collector per card does not double throughput, it just uses half the machine.",
+  "lesson": "An iteration takes 111.8s at one collector per card against 124.2s at two, so the second process per card costs only 11% wall. The earlier 1.54x at four collectors was therefore real scaling, not contention, and halving the process count was the wrong direction."
+}
