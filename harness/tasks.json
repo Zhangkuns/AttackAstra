@@ -538,6 +538,24 @@
         "harness/experiments/dagger-colab-t4-hf-probe-v1"
       ],
       "outcome": "Spec 3273fb1, collector cdbc881, private HF result 6f283ac. Tesla T4 with 2 vCPUs completed a 32-campaign warmup and two full 256-campaign shards (105601 rows, 154.57 rows/s and 10.54 shards/hour collection-only, 151.81 rows/s and 10.35 shards/hour including local writes). All four files matched SHA-256 after download, both shards passed Rollout.load(), and the dedicated T4 was verified absent. Total 962.03s excluding input staging, account balance 997.54 to 997.32 CU, active assignments 0 before and after."
+    },
+    {
+      "id": "dagger-colab-t4-hf-fp16-v1",
+      "title": "Compare eager CUDA FP16 against the standalone Colab T4 FP32 reference",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-colab-t4-hf-probe-v1"
+      ],
+      "acceptance": {
+        "metric": "t4_shards_collected_and_verified",
+        "fail": "Setup, collection, or verification failure, or owned T4 left active",
+        "pass": "Two valid T4 shards round-tripped via private HF dataset with matching SHA-256 and owned T4 released"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-hf-fp16-v1"
+      ],
+      "outcome": "Collector 0ce947a. Local GPU 1 suite: 334 tests passed in 117.451s. T4 comparison preregistered with the same warmup and formal workload as the FP32 reference."
     }
   ]
 }

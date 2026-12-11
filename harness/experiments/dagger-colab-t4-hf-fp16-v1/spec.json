@@ -1,0 +1,35 @@
+{
+  "id": "dagger-colab-t4-hf-fp16-v1",
+  "title": "Compare standalone Colab T4 eager FP16 throughput with the eager FP32 baseline",
+  "commit": "0ce947af0d060cd53620eaa8eb383aea78dd8942",
+  "single_variable": "cuda_fp16",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-colab-t4-hf-fp16-v1/run",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "config": {
+    "colab_gpu": "T4",
+    "code_source": "github:Zhangkuns/AttackAstra@0ce947af0d060cd53620eaa8eb383aea78dd8942",
+    "transfer_backend": "hf_private_dataset",
+    "hf_repo": "Barbin/attackastra-t4-probe",
+    "live_intake": false,
+    "colab_collectors": 1,
+    "colab_workers": 2,
+    "fast_inference": false,
+    "warmup_batch_size": 32,
+    "max_shards": 2,
+    "deadline_s": 1800,
+    "batch_size": 256,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "cuda_fp16": true
+  },
+  "acceptance": {
+    "metric": "t4_shards_collected_and_verified",
+    "fail": "Setup, collection, or verification failure, or owned T4 left active",
+    "pass": "Two valid T4 shards round-tripped via private HF dataset with matching SHA-256 and owned T4 released"
+  },
+  "notes": "Change eager CUDA policy autocast only. FP32 critics, fixed input revision and weight version, independent 32-campaign warmup and two matched formal 256-campaign shards. Identical seeds and workload settings; report throughput and trajectory diagnostics separately. Code source SHA tracks the FP16 implementation.",
+  "reference_spec": "harness/experiments/dagger-colab-t4-hf-probe-v1/spec.json"
+}

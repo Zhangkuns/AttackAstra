@@ -703,3 +703,15 @@ removed and the dedicated endpoint verified absent. Wall time excluding
 initial staging was 962.03s. Account snapshots: 997.54 to 997.32 CU,
 0 active assignments before and after. Evidence is in
 `.local/offline-training/p7-p2-ablation/dagger-colab-t4-hf-probe-v1/run/summary.json`.
+
+## Colab T4 eager FP16 probe preparation
+
+Add opt-in eager CUDA policy autocast for the student and frozen teacher,
+preserving the FP32 critics and checks. The CUDA test suite was started on
+local GPU 1 from the working tree at b13c894. No T4 was allocated at this
+checkpoint. The benchmark will retain the reference warmup and formal seed
+ranges. Simulator SHA-256 remains
+`13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b`.
+GPU 1 unittest discovery at code `0ce947af0d060cd53620eaa8eb383aea78dd8942` passed all 334 tests in
+117.451s. The preregistration changes only eager CUDA precision and records
+the new code pin. The same 32-campaign warmup and formal shards are used.
