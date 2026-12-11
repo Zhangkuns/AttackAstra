@@ -1,0 +1,88 @@
+{
+  "id": "dagger-local-dual6000-sims128-tune-v1",
+  "title": "Tune sims=128 collector concurrency independently on two RTX PRO 6000 GPUs",
+  "commit": "ae411f035ad0d28c2a0932d685eb932dc0858c07",
+  "dirty": true,
+  "diff_stat": " harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "single_variable": "per_gpu_collector_concurrency",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-local-dual6000-sims128-tune-v1",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "config": {
+    "gpus": [
+      {
+        "index": 0,
+        "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+        "power_limit_w": 300
+      },
+      {
+        "index": 1,
+        "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+        "power_limit_w": 600
+      }
+    ],
+    "rounds": {
+      "r1": [
+        {
+          "collectors": 4,
+          "batch_size": 64,
+          "workers": 12,
+          "iterations": 2
+        },
+        {
+          "collectors": 6,
+          "batch_size": 64,
+          "workers": 9,
+          "iterations": 2
+        }
+      ],
+      "r2": [
+        {
+          "collectors": 6,
+          "batch_size": 64,
+          "workers": 8,
+          "iterations": 2
+        },
+        {
+          "collectors": 8,
+          "batch_size": 64,
+          "workers": 7,
+          "iterations": 2
+        }
+      ],
+      "r3": [
+        {
+          "collectors": 4,
+          "batch_size": 128,
+          "workers": 12,
+          "iterations": 2
+        },
+        {
+          "collectors": 6,
+          "batch_size": 128,
+          "workers": 9,
+          "iterations": 2
+        }
+      ]
+    },
+    "seed_base": 93100000000000,
+    "seed_stride": 10000000,
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "frozen_teacher": false,
+    "fast_inference": true,
+    "fast_precision": "bf16",
+    "cuda_memory_gib": 10.0,
+    "torch_threads": 1,
+    "round_timeout_s": 900,
+    "telemetry_interval_s": 10
+  },
+  "acceptance": {
+    "metric": "tune_checks_passed",
+    "pass": ">=4",
+    "fail": "<=3"
+  },
+  "notes": "R1 and R2 vary process count within each card thread budget. Disjoint tuning campaigns are not production data. Optional R3 is an exploratory batch-size follow-up only if either card improves >10% in R2 and has median utilization <85% and median power <95% of cap. Rank settings independently using summed per-collector second-shard collect+write rates. Also report actual pool wall time and the second-shard maximum-duration proxy. No inference about hardware-only effects."
+}

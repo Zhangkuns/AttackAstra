@@ -853,6 +853,23 @@
         "python_tests_passed": 337,
         "tpu_hardware_verified": false
       }
+    },
+    {
+      "id": "dagger-local-dual6000-sims128-tune-v1",
+      "title": "Tune sims=128 collector concurrency independently on two RTX PRO 6000 GPUs",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-revkl-ctrl-v1"
+      ],
+      "acceptance": {
+        "metric": "tune_checks_passed",
+        "pass": ">=4",
+        "fail": "<=3"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-local-dual6000-sims128-tune-v1"
+      ]
     }
   ]
 }
