@@ -48,5 +48,31 @@
     }
   ],
   "ceiling": "GPU utilization is now 85-89% on both cards while the CPU is 88% idle, so the next doubling is predicted to buy much less than 1.34x: the forwards on the shared cards are becoming the wall, not the process count. The honest reading is that 8 collectors is near this shape's ceiling, and further gains need a cheaper forward or shards that cost less search per row -- not more processes.",
-  "lesson": "Collection throughput does scale with processes, but sub-linearly and with a visible GPU ceiling: 64 -> 116 -> 156 shards/hour for 2 -> 4 -> 8 processes (1.82x then 1.34x). Decoupling collection from training is what makes the process count adjustable at all, and that part is vindicated."
+  "lesson": "Collection throughput does scale with processes, but sub-linearly and with a visible GPU ceiling: 64 -> 116 -> 156 shards/hour for 2 -> 4 -> 8 processes (1.82x then 1.34x). Decoupling collection from training is what makes the process count adjustable at all, and that part is vindicated.",
+  "cards_are_not_equivalent": {
+    "measured_by": "grouping the 8 collectors by the card they ran on (q even -> card 0, odd -> card 1)",
+    "card_0": {
+      "name": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition",
+      "power_limit_w": 300,
+      "max_power_w": 325,
+      "mean_iteration_seconds": 195.8,
+      "collectors": 4,
+      "shards_per_hour": 73.6
+    },
+    "card_1": {
+      "name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+      "power_limit_w": 600,
+      "max_power_w": 600,
+      "mean_iteration_seconds": 169.2,
+      "collectors": 4,
+      "shards_per_hour": 85.1
+    },
+    "ratio_per_collector": 1.16,
+    "at_one_collector_per_card": {
+      "card_0_seconds": 111.6,
+      "card_1_seconds": 114.6,
+      "note": "nearly equal when idle, so the gap is contention, not raw speed"
+    },
+    "consequence": "An equal 4/4 split wastes the faster card: card 1 stays 16% quicker per collector even at the same load, and card 0 degrades more under contention (111.6 -> 195.8 s, 1.75x) than card 1 does (114.6 -> 169.2 s, 1.48x). Placement should be weighted, not round-robin. Every earlier measurement in this repo that assumed 'two cards = 2x' carried this error."
+  }
 }
