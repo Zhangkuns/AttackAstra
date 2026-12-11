@@ -959,3 +959,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Independent review confirmed `dagger-local-dual6000-sims128-tune-v1` fail (1/4), including CRC and row-dimension checks for six partial-run shards. The collector manifest preregistration hash matches the seed registry at runtime `4af885a`. The runner summary records the separate experiment spec hash.
 
 2026-12-11 — `dagger-colab-t4-hf-sims128-probe-v1` at `0ce947a` exceeded the 1500s collection deadline. Eager FP16 on a T4 produced 0/2 formal sims=128 shards. Verified both inputs, temporary credential cleanup and release (3/5 mechanical checks); observed 0.61 CU debit. No formal rate was measured.
+
+2026-12-11 — Independent audit confirmed `dagger-colab-t4-hf-sims128-probe-v1` fail (3/5). The last formal sample at 1489.861s showed no completed formal shard. The run used 0.61 CU, and the owned runtime was released.

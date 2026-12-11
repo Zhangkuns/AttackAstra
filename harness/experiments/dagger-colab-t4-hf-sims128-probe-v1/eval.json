@@ -34,7 +34,7 @@
       "shards_expected": 2,
       "shards_verified": 0,
       "collect_stage_budget_seconds": 1500,
-      "last_observed_elapsed_seconds": 1490,
+      "last_observed_elapsed_seconds": 1489.8609770780895,
       "polls": 62,
       "rows_per_hour": null,
       "telemetry": {
@@ -64,5 +64,13 @@
       "active_assignments_after": 0
     },
     "wall_seconds_excluding_input_upload": 1688.2583290410694
+  },
+  "independent_review": {
+    "verdict": "fail",
+    "checks_passed": 3,
+    "checks_total": 5,
+    "review_conversation": "4ed9d6e9-7970-44e4-8f20-8959bc31aace",
+    "reviewed_eval_commit": "ff88af7d00036e4766a90c4383dc41111da8fffd",
+    "notes": "Independent review reproduced 62 formal polls, zero verified formal shards, 0.61 CU debit and confirmed cleanup and release. Warmup throughput was measured only at sims=16."
   }
 }

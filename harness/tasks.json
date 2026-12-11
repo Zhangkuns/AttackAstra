@@ -906,7 +906,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-t4-hf-sims128-probe-v1"
       ],
-      "outcome": "Code 0ce947a, spec 41471be. Eager FP16 Tesla T4 at sims=128 exceeded its 1500-second collection deadline with 0/2 formal shards. Runtime inputs verified, remote credential cleaned up, and runtime released. Observed debit 0.61 CU. Mechanical verdict fail (3/5)."
+      "outcome": "Code 0ce947a, spec 41471be. Eager FP16 Tesla T4 at sims=128 exceeded its 1500-second collection deadline with 0/2 formal shards. Runtime inputs verified, remote credential cleaned up, and runtime released. Observed debit 0.61 CU. Mechanical verdict fail (3/5). Independent verdict fail (3/5), with 62 formal polls and zero verified formal shards."
     },
     {
       "id": "dagger-local-dual6000-sims128-tune-v2",
