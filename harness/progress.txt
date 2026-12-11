@@ -849,3 +849,8 @@ intervention. Campaign win-rate attribution remains an open question.
 dev2 seeds. The gate smoke checks the battle phase, configured action indices,
 legal alternatives and top-action confidence. The GPU smoke checks exact
 rollout budgets and that the greedy arm performs zero search.
+
+2026-12-11 — Preregistered `gated-battle-search-fresh-v1` at code `8df3ede`.
+Compare no search with the timing study gate and 32 simulations on 1,024
+new paired campaigns. The primary endpoint uses the paired 95% interval
+for Legend 12 clear rate.

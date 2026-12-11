@@ -709,6 +709,24 @@
         "harness/experiments/dagger-fwdkl-fresh-heldout-v1"
       ],
       "outcome": "Evaluator 319cffb, spec cda479e. On 256 fresh paired seeds, baseline/fixed/live won 114/133/124. Fixed minus live was +9 wins. Mechanical and independent read-only verdicts both tie."
+    },
+    {
+      "id": "gated-battle-search-fresh-v1",
+      "title": "Does low-confidence battle search improve paired Legend 12 clear rate?",
+      "status": "running",
+      "owner": "generator",
+      "depends_on": [
+        "late-battle-transport-holdout"
+      ],
+      "acceptance": {
+        "metric": "win_gain_score",
+        "pass": ">0",
+        "fail": "<0"
+      },
+      "artifacts": [
+        "harness/eval_gated_battle_search.py",
+        "harness/experiments/gated-battle-search-fresh-v1"
+      ]
     }
   ]
 }

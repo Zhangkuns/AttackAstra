@@ -1,0 +1,50 @@
+{
+  "id": "gated-battle-search-fresh-v1",
+  "title": "Does low-confidence battle search improve paired Legend 12 clear rate?",
+  "commit": "8df3ede639fac9fe80b6eeac00a59e0287d6008b",
+  "single_variable": "gated_battle_search",
+  "arms": {
+    "gated_battle_search": [
+      false,
+      true
+    ]
+  },
+  "output": ".local/gated-battle-search-fresh-v1/output",
+  "gpu_memory_gib": 4,
+  "checkpoint": ".local/late-computation-runtime/assets/annealed-best.pt",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library": ".local/late-computation-runtime/assets/libastrals_sim.so",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry": "harness/experiments/gated-battle-search-fresh-v1/seeds.json",
+  "seed_registry_sha256": "d639748681427e10041a0b4e453fc3a177e93bdad55ffef30598753391723eb7",
+  "config": {
+    "episodes": 1024,
+    "batch_size": 128,
+    "workers": 6,
+    "scratch_workers": 6,
+    "threads": 2,
+    "root_steps": [
+      2,
+      6,
+      14,
+      30
+    ],
+    "tau": 0.9,
+    "sims": 32,
+    "k": 4,
+    "min_visits": 4,
+    "strength": 0.06,
+    "search_seed": 217,
+    "leaf_critic": "battle",
+    "max_decisions": 512,
+    "max_battle_actions": 128,
+    "bootstrap": 20000,
+    "analysis_seed": 2026121102
+  },
+  "acceptance": {
+    "metric": "win_gain_score",
+    "pass": ">0",
+    "fail": "<0"
+  },
+  "notes": "Frozen annealed P2, same reference FP32 inference and paired initial campaign seeds. The gate reuses the previous timing study: zero-based battle action indices 2, 6, 14 and 30, with at least two legal actions and top legal softmax probability below 0.90. Search executes the existing 32-simulation top-4 Advisor only on gated battle decisions. Both arms execute greedy actions at every other decision. Primary endpoint is victory among all assigned campaigns, counting truncations as non-wins. Bootstrap the paired campaign win differences at 95%. Pass if the lower bound exceeds zero, fail if the upper bound is below zero, otherwise tie. Exact two-sided McNemar p-value, overrides, search cost, and battle clear distribution are secondary. The four registered blocks are disjoint from the previous timing study and checked historical seed registries."
+}
