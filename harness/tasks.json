@@ -1092,7 +1092,8 @@
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-v1"
       ],
-      "launch_status": "preregistered"
+      "launch_status": "verified_running",
+      "supervisor_pid": 4168384
     }
   ]
 }
