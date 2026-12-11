@@ -1,0 +1,11 @@
+{
+  "experiment": "late-battle-probe-oracle-v3",
+  "commit": "7b47e67fe6e68bcfd961dba4b8232aa96e37e8da",
+  "single_variable": "early_patch_direction_and_dose",
+  "metric": "oracle_control_score",
+  "value": -1.0,
+  "baseline": 0,
+  "pass_criteria": ">0",
+  "fail_criteria": "<0",
+  "verdict": "fail"
+}

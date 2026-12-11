@@ -737,3 +737,12 @@ Both verdicts are tie. Final layer 6 vs layer 2 MAE gain is −0.027 pp (95% CI
 −0.367 to +0.308) after dev2-only regularization selection. The final cache was
 reused. Preregistered a simulator-labelled stage-2 activation sensitivity
 control to check the intervention at its original dose budget (`7b47e67`).
+
+2026-12-11 — `late-battle-probe-oracle-v3` completed at runtime `9df7a9d`.
+Both verdicts are fail for the activation sensitivity control. On 258 eligible
+roots from 151 campaigns, advancing the simulator correction changed the aligned
+logit margin by −0.003925 versus clean and −0.007849 versus the sign-reversed
+patch. The 15 original delayed roots had 0 switches in all three arms. This patch
+direction and dose do not validate the causal test. The two readout experiments
+remain tie. A follow-up can calibrate a patch on a trusted consequence with a
+known downstream policy effect before collecting a larger fresh cohort.

@@ -1,0 +1,2 @@
+Independent read-only review by gpt-6.2-sol (high).
+Verdict fail. The oracle cohort contains 258 roots from 151 campaigns. Both oracle margin contrasts have upper 95% bounds below the +0.05 threshold and below zero. The result evaluates the response to the early activation edit at its preregistered dose. The timing hypothesis remains unresolved.

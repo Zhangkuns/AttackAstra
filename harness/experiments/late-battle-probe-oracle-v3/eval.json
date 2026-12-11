@@ -1,0 +1,51 @@
+{
+  "code_commit": "7b47e67fe6e68bcfd961dba4b8232aa96e37e8da",
+  "runtime_commit": "9df7a9d9c131c4b85ff44550bf7a4fa687d795f9",
+  "parent_runtime_commit": "faed69ce53d019e33d0038b9fb0200496e820d1e",
+  "parent_eval_sha256": "bc48cb0288fd555396bd67bdf64544132ebc1be6fb23938301686a997700153a",
+  "input_hashes": {
+    "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+    "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+    "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc"
+  },
+  "cache_sha256": {
+    "dev2": "17bddce0a68a093c4d9be73b078224ea406f6c14a3c4916e15cfd9ca9be483a1",
+    "final": "a5b2a398988367ac562824df0c230bbda07ab50c29806951ba1a63bb089ecb3b"
+  },
+  "mean_abs_delta": 0.12913191678419528,
+  "patch_abs_gap_cap": 0.13452735132501056,
+  "oracle_cohort_roots": 258,
+  "adequate_cohort": true,
+  "patch_margin_movement": {
+    "oracle_minus_none": {
+      "mean": -0.003925012987713481,
+      "ci95": [
+        -0.004727748492554303,
+        -0.003135047096653375
+      ],
+      "roots": 258,
+      "campaigns": 151
+    },
+    "oracle_minus_reversed": {
+      "mean": -0.007848636124485223,
+      "ci95": [
+        -0.00945431215753815,
+        -0.006257159809682561
+      ],
+      "roots": 258,
+      "campaigns": 151
+    }
+  },
+  "correct_pair_choices": {
+    "none": 84,
+    "oracle": 84,
+    "reversed": 85
+  },
+  "original_delayed_roots": 15,
+  "original_delayed_actual_alternative": {
+    "none": 0,
+    "oracle": 0,
+    "reversed": 0
+  },
+  "oracle_control_score": -1.0
+}

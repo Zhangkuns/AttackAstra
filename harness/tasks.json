@@ -597,7 +597,7 @@
     {
       "id": "late-battle-probe-oracle-v3",
       "title": "Validate sensitivity of the layer-2 patch with simulator-measured information",
-      "status": "running",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "late-battle-probe-v1"
@@ -611,7 +611,8 @@
       "artifacts": [
         "harness/probe_late_battle_oracle.py",
         "harness/experiments/late-battle-probe-oracle-v3"
-      ]
+      ],
+      "outcome": "Runtime 9df7a9d, code 7b47e67. Both verdicts fail for the oracle sensitivity control. The eligible cohort has 258 roots in 151 campaigns. The aligned oracle margin changed −0.003925 versus none and −0.007849 versus reversed (95% upper bounds −0.003135 and −0.006257). Original delayed roots changed to the alternative 0/15 times. The broader timing mechanism remains unresolved."
     }
   ]
 }
