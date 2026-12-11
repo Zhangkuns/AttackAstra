@@ -1031,7 +1031,9 @@
       "artifacts": [
         "harness/experiments/dagger-kaggle-t4x2-sims128-tune-v1"
       ],
-      "launch_status": "staging_private_inputs"
+      "launch_status": "submitted",
+      "dataset_version": 1,
+      "kernel_version": 1
     }
   ]
 }
