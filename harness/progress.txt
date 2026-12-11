@@ -595,3 +595,30 @@ accepted its first step (pre-step KL 0.00700), rejected the next minibatch
 shards because it sums only minibatches that advanced the optimizer.
 
 Removed mandatory per-commit worktree builds from AGENTS.md at the user's request. Task 5913 was cancelled during the archive commit build after six commits (9d55572 through b1d44c3) built, and its temporary worktree was removed.
+
+## Forward KL window-4 ablation (2026-12-11 UTC)
+
+`dagger-exiter-fwdkl-klwin4-v1` used trainer `e6194c0`, spec `ad9528e`,
+and evidence `fdfc019`. Reference `dagger-exiter-fwdkl-v1` used trainer
+`84a1d84` and evidence `5696f33`. Fixed 24 archived shards (1,238,350 rows),
+initial checkpoint, and training seed 0. Forward KL + PPO with minibatch and
+microbatch 256, LR 2e-5, default Adam, two epochs, and KL threshold 0.05.
+The guard takes a row-weighted mean over four candidate minibatches and
+first checks candidate 4 in each shard. Code review confirmed the intervening
+battle PPO normalization yields the same denominator with one microbatch.
+The evaluator script is unchanged between commits. Simulator SHA-256
+`13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b`.
+CUDA-exposed Python suite passed 332/332.
+
+| KL window | Optimizer steps / 9698 | Stopped shards / 24 | Zero-step shards | Shards with raw KL > 0.05 | Raw peak KL | Window peak KL | Independent dev2 / 256 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 5665 | 15 | 0 | 15 | 0.06103 | 0.06103 | 149 pass |
+| 4 | 8973 | 3 | 0 | 16 | 0.06689 | 0.05116 | 136 tie |
+
+Read-only review confirmed both specs and eval verdicts on greedy zero-search
+dev2 (baseline 135, pass >=145, fail <=130). Window 4 gained 3308 updates
+and scored 13 fewer wins than window 1 at this training seed. The separate
+evaluator scored each checkpoint selected by trainer-side dev2. Trainer-side
+dev2 at shards 4/8/12/16/20/24 was 127/122/133/138/152/129 for window 1 and
+127/136/128/120/123/114 for window 4. Shard 5 advanced from 13/396 to 396/396
+updates and shard 16 advanced from 1/386 to 373/386.

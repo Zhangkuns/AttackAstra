@@ -483,6 +483,25 @@
         "AGENTS.md"
       ],
       "outcome": "Removed the rule and command listing. The in-progress build was cancelled and its temporary worktree was cleaned up."
+    },
+    {
+      "id": "dagger-fwdkl-klwin4",
+      "title": "Compare four-minibatch KL early stopping on fixed Forward KL shards",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-fwdkl-followup"
+      ],
+      "acceptance": {
+        "metric": "dev2_wins",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-exiter-fwdkl-klwin4-v1"
+      ],
+      "outcome": "Trainer e6194c0, evidence fdfc019. With the same data, initialization, seed, minibatch=microbatch=256, lr=2e-5, Forward KL and PPO, window 4 yielded independent greedy zero-search dev2 136/256 tie versus 149/256 pass for window 1 (84a1d84, evidence 5696f33). Independent read-only review agreed. Window 4 ran 8973 of 9698 candidate updates and stopped 3 of 24 shards, compared with 5665 steps and 15 stopped shards at window 1. Neither arm had a zero-step shard."
     }
   ]
 }
