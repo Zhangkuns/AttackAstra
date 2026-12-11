@@ -58,6 +58,15 @@ def synthetic_rollout(model, device="cpu"):
 
 
 class LegendOPDTests(unittest.TestCase):
+    def test_cuda_fp16_cli_requires_eager_cuda(self):
+        argv = ["--init", "i.pt", "--out", "o.pt"]
+        self.assertFalse(parse_args(argv).cuda_fp16)
+        self.assertTrue(parse_args(argv + ["--cuda-fp16", "--device", "cuda:0"]).cuda_fp16)
+        for flags in (["--device", "cpu"], ["--device", "cuda", "--fast-inference"],
+                      ["--device", "cuda", "--cpu-bf16"]):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit):
+                parse_args(argv + ["--cuda-fp16", *flags])
+
     def test_adam_cli_settings_reach_optimizer(self):
         argv = ["--init", "i.pt", "--out", "o.pt", "--device", "cpu"]
         model = torch.nn.Linear(2, 1)
@@ -663,6 +672,33 @@ class LegendOPDTests(unittest.TestCase):
             self.assertEqual(first["weights_mtime_ns"], old_stat.st_mtime_ns)
             self.assertEqual(watcher.reload(model, "cpu")["weights_version"], 2)
             self.assertIsNone(watcher.reload(model, "cpu"))
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA unavailable")
+    def test_eager_cuda_fp16_policy_and_critic_parity(self):
+        device = "cuda:0"
+        model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True).eval().to(device)
+        modes = []
+        handle = model.policy.register_forward_pre_hook(
+            lambda *unused: modes.append(torch.is_autocast_enabled("cuda")))
+        try:
+            with Batch(np.asarray([1, 2], dtype=np.uint64), workers=1, scenario="legend-full-random") as env:
+                obs, legal = env.observe()
+                self.assertTrue(legal.any())
+                self.assertTrue((~legal).any())
+                slots = np.arange(2)
+                fp32 = Inference(model, device, 2, use_fast=False)(env, obs, legal, slots)
+                fp16 = Inference(model, device, 2, use_fast=False, cuda_fp16=True)(env, obs, legal, slots)
+        finally:
+            handle.remove()
+        self.assertEqual(modes, [False, True])
+        for logits, values in (fp32, fp16):
+            self.assertEqual(logits.dtype, np.float32)
+            self.assertEqual(values.dtype, np.float32)
+            self.assertTrue(np.isfinite(logits[legal]).all())
+            self.assertTrue(np.isneginf(logits[~legal]).all())
+            self.assertTrue(np.isfinite(values).all())
+        np.testing.assert_allclose(fp32[0][legal], fp16[0][legal], atol=.05, rtol=.05)
+        np.testing.assert_allclose(fp32[1], fp16[1], atol=.05, rtol=.05)
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA unavailable")
     def test_bf16_captured_graph_observes_in_place_policy_and_both_critics(self):

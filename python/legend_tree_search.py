@@ -162,10 +162,11 @@ class Reward:
 
 
 class Inference:
-    def __init__(self, model, device, batch_size, *, use_fast=True, cpu_bf16=False):
+    def __init__(self, model, device, batch_size, *, use_fast=True, cpu_bf16=False, cuda_fp16=False):
         self.model = model
         self.device = torch.device(device)
         self.cpu_bf16 = cpu_bf16 and self.device.type == "cpu"
+        self.cuda_fp16 = cuda_fp16 and self.device.type == "cuda"
         bb = unwrap_entity_v2(model)
         self.preview = bb is not None and bb.config.preview_dim > 0
         self.runner = (FastEvalRunner(model, batch_size, device,
@@ -190,6 +191,9 @@ class Inference:
             prev_t = None if preview is None else torch.as_tensor(preview, device=self.device)
             if self.cpu_bf16:
                 with torch.autocast("cpu", dtype=torch.bfloat16):
+                    output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)
+            elif self.cuda_fp16:
+                with torch.autocast("cuda", dtype=torch.float16):
                     output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)
             else:
                 output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)

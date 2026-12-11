@@ -246,7 +246,8 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
     capacity = min(n * min(args.k, args.sims), args.batch_size)
     if infer is None:
         infer = Inference(model, args.device, args.batch_size, use_fast=args.fast_inference,
-                          cpu_bf16=getattr(args, "cpu_bf16", False))
+                          cpu_bf16=getattr(args, "cpu_bf16", False),
+                          cuda_fp16=getattr(args, "cuda_fp16", False))
     if args.frozen_teacher and teacher_infer is None:
         raise ValueError("frozen teacher requires a separate inference model")
     active = np.ones(n, dtype=bool)
@@ -577,6 +578,7 @@ def parse_args(argv=None):
     parser.add_argument("--forever", action="store_true", help="collect until SIGINT or SIGTERM")
     parser.add_argument("--watch-weights", type=Path, help="reload student weights between collection shards")
     parser.add_argument("--cpu-bf16", action="store_true", help="autocast CPU collection policy forwards")
+    parser.add_argument("--cuda-fp16", action="store_true", help="autocast eager CUDA collection policy forwards")
     parser.add_argument("--follow-shards", action="store_true", help="wait for new --train-from shards")
     parser.add_argument("--poll-interval", type=float, default=2.0)
     parser.add_argument("--max-shards", type=int, default=0, help="trainer shard limit (0 is unlimited)")
@@ -637,6 +639,9 @@ def parse_args(argv=None):
     parser.add_argument("--eval-episodes", type=int, default=256)
     parser.add_argument("--eval-batch-size", type=int, default=256)
     args = parser.parse_args(argv)
+    if args.cuda_fp16 and (not re.fullmatch(r"cuda(?::[0-9]+)?", args.device)
+                           or args.fast_inference or args.cpu_bf16):
+        parser.error("--cuda-fp16 requires a CUDA device and is incompatible with --fast-inference and --cpu-bf16")
     args.leaf_critic = "battle"
     if min(args.iterations, args.batch_size, args.workers, args.torch_threads, args.sims, args.k,
            args.min_visits, args.max_decisions, args.max_battle_actions, args.epochs, args.minibatch,
@@ -814,6 +819,7 @@ class CollectorManifest:
         self.provenance = dict(
             shard_tag=self.tag, seed_base=seed_base, seed=args.seed, search_seed=args.search_seed,
             iterations=None if args.forever else args.iterations, device=args.device, cpu_bf16=args.cpu_bf16,
+            cuda_fp16=getattr(args, "cuda_fp16", False),
             fast_inference=args.fast_inference, fast_precision=os.environ.get("ASTRA_FAST_PRECISION", "bf16"),
             workers=args.workers, torch_threads=args.torch_threads, commit=self.settings["commit"],
             watch_weights=str(args.watch_weights.resolve()) if args.watch_weights else None,
@@ -914,9 +920,11 @@ def collect_to_shards(args, stopping) -> int:
         manifest = CollectorManifest(args, seed_base, held_out)
         manifest.register()
         _, model, teacher = build_model_and_teacher(args, device)
-        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference, cpu_bf16=args.cpu_bf16)
+        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference,
+                          cpu_bf16=args.cpu_bf16, cuda_fp16=getattr(args, "cuda_fp16", False))
         teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference,
-                                   cpu_bf16=args.cpu_bf16) if teacher is not None else None)
+                                   cpu_bf16=args.cpu_bf16, cuda_fp16=getattr(args, "cuda_fp16", False))
+                         if teacher is not None else None)
         weights = StudentWeights(args.init, args.watch_weights)
         written = 0
         while not stopping.is_set() and (args.forever or written < args.iterations):
@@ -1227,8 +1235,10 @@ def main(argv=None):
         baseline = greedy_dev2() if args.eval_baseline else None
         if baseline is not None:
             emit(metrics_file, dict(iteration=0, **baseline))
-        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference, cpu_bf16=args.cpu_bf16)
-        teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference, cpu_bf16=args.cpu_bf16)
+        infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference,
+                          cpu_bf16=args.cpu_bf16, cuda_fp16=getattr(args, "cuda_fp16", False))
+        teacher_infer = (Inference(teacher, device, args.batch_size, use_fast=args.fast_inference,
+                                   cpu_bf16=args.cpu_bf16, cuda_fp16=getattr(args, "cuda_fp16", False))
                          if teacher is not None else None)
         for iteration in range(1, args.iterations + 1):
             started = time.monotonic()
