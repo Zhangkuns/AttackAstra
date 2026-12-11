@@ -1,0 +1,272 @@
+{
+  "tune_checks_passed": 1,
+  "status": "fail",
+  "failed_stage": "r1",
+  "blocker": "r1 reached the 2400s round timeout (gpu1c0 exited 0 with 2/2 shards, summed shard duration 2338.07s; gpu0c0 finished 1/2 shards in 1238.13s and was terminated with exit -9)",
+  "commit": "a5ad81eaa177a73502775619a86440553ecf55e8",
+  "spec_commit": "1c28a7c",
+  "submission_commit": "1d4f8f2",
+  "runner_sha256": "b9386524901b0e9278c969286ae8145a879bafc636f9d83cdff0d17fcb875301",
+  "log_sha256": "28faa58df485571994d38ee6de1c5a9749e1ea4d630c3a05fff722897d7a9bab",
+  "summary_sha256": "f05df042bedbb4ab8db0ffaa0d7cefb6a7145425c9ac097be354ddf2b3a1b9cb",
+  "parity_sha256": "e6c6d54198599613621480eff4a11ec118586dd305b1ec6ae724a558f50bff0e",
+  "input_hashes": {
+    "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+    "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+    "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "python_archive_sha256": "f9267320e33c8a22ed3cf99052b4b3a61a612c9f81bca9f32892c9d128d38b3c"
+  },
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "runtime": {
+    "cards": [
+      [
+        "Tesla T4",
+        "GPU-593959b8-ff11-723e-3552-2ca322dbf2e8",
+        "15360",
+        "70.00"
+      ],
+      [
+        "Tesla T4",
+        "GPU-91e2b730-b063-b809-15d7-599f42a598b3",
+        "15360",
+        "70.00"
+      ]
+    ],
+    "vcpus": 4,
+    "effective_cpus": 4,
+    "memtotal": "MemTotal:       32869292 kB",
+    "torch": "2.11.0+cu130",
+    "cuda": "13.0",
+    "triton": "3.6.0"
+  },
+  "parity": {
+    "selected_mode": "compiled",
+    "modes": {
+      "eager": {
+        "mode": "eager",
+        "finite": true,
+        "argmax_agreement": 1.0,
+        "rows_per_sec": 3576.1789557500274,
+        "max_abs_diff": 0.19390106201171875,
+        "critic_max_abs_diff": 0.0029239505529403687
+      },
+      "graph": {
+        "mode": "graph",
+        "finite": true,
+        "argmax_agreement": 0.984375,
+        "rows_per_sec": 5315.171510397419,
+        "max_abs_diff": 0.17840576171875,
+        "critic_max_abs_diff": 0.007169872522354126
+      },
+      "compiled": {
+        "mode": "compiled",
+        "finite": true,
+        "argmax_agreement": 1.0,
+        "rows_per_sec": 7396.881120485668,
+        "max_abs_diff": 0.12354278564453125,
+        "critic_max_abs_diff": 0.007497996091842651
+      }
+    }
+  },
+  "rounds": {},
+  "partial_r1_diagnostics": {
+    "exits": {
+      "gpu0c0": -9,
+      "gpu1c0": 0
+    },
+    "planned_shards": 4,
+    "completed_shards_verified": 3,
+    "rows": 43480,
+    "searched_rows": 17549,
+    "gpu1_summed_shard_seconds": 2338.071274511,
+    "crc_schema_provenance_and_campaign_seed_checks_passed": true,
+    "hashes_note": "Shard SHA-256 values are of the recovered files. The manifests list filenames and collector settings without upstream per-shard digests. Source provenance uses the pinned archive hash, because the manifests were generated in an unpacked archive.",
+    "shards": [
+      {
+        "shard": "gpu0c0-00001.npz",
+        "iteration": 1,
+        "shard_tag": "gpu0c0",
+        "seed_first": 94021000000000,
+        "seed_last": 94021000000063,
+        "weights_version": 0,
+        "weights_mtime_ns": 1797007676094130287,
+        "rollout_win_rate": 0.90625,
+        "mean_clears": 11.6875,
+        "rollout_rows": 15010,
+        "searched_rows": 6094,
+        "override_rate": 0.19510994420741712,
+        "battle_timeouts": 0,
+        "decision_caps": 0,
+        "teacher_choose_mismatches": 18,
+        "search_seconds": 1212.4705953889995,
+        "search_simulations": 780032,
+        "dagger_overrides": 6094,
+        "dagger_eligible": 6094,
+        "collect_seconds": 1236.652683706,
+        "write_seconds": 1.4730868640001518,
+        "seconds": 1238.125771297,
+        "gpu": 0,
+        "recovery_sha256": "7198f6077096a09b2a43cae9ef7f9232fb4df534cf3b5862d979a079bed6f9f1",
+        "diagnostic_rows_per_hour": 43643.38523007605
+      },
+      {
+        "shard": "gpu1c0-00001.npz",
+        "iteration": 1,
+        "shard_tag": "gpu1c0",
+        "seed_first": 94021010000000,
+        "seed_last": 94021010000063,
+        "weights_version": 0,
+        "weights_mtime_ns": 1797007676094130287,
+        "rollout_win_rate": 0.859375,
+        "mean_clears": 11.53125,
+        "rollout_rows": 14539,
+        "searched_rows": 5793,
+        "override_rate": 0.19230105299499395,
+        "battle_timeouts": 0,
+        "decision_caps": 0,
+        "teacher_choose_mismatches": 24,
+        "search_seconds": 1171.6483062129998,
+        "search_simulations": 741504,
+        "dagger_overrides": 5793,
+        "dagger_eligible": 5793,
+        "collect_seconds": 1195.774645702,
+        "write_seconds": 1.4405025379999188,
+        "seconds": 1197.215148988,
+        "gpu": 1,
+        "recovery_sha256": "96b2e7191d1700ef47fcee1b74965868fb2abdfbef07a6fe27c5e4e57ffeb5ca",
+        "diagnostic_rows_per_hour": 43718.457826267135
+      },
+      {
+        "shard": "gpu1c0-00002.npz",
+        "iteration": 2,
+        "shard_tag": "gpu1c0",
+        "seed_first": 94021010000064,
+        "seed_last": 94021010000127,
+        "weights_version": 0,
+        "weights_mtime_ns": 1797007676094130287,
+        "rollout_win_rate": 0.796875,
+        "mean_clears": 10.640625,
+        "rollout_rows": 13931,
+        "searched_rows": 5662,
+        "override_rate": 0.20151889791593078,
+        "battle_timeouts": 1,
+        "decision_caps": 0,
+        "teacher_choose_mismatches": 27,
+        "search_seconds": 1133.6548039710035,
+        "search_simulations": 724736,
+        "dagger_overrides": 5662,
+        "dagger_eligible": 5662,
+        "collect_seconds": 1139.634897693,
+        "write_seconds": 1.2212271879998298,
+        "seconds": 1140.856125523,
+        "gpu": 1,
+        "recovery_sha256": "69f161b3f90af7460f8e0960e7e57d97d0547ab29561a5cd91821bd12b0db88f",
+        "diagnostic_rows_per_hour": 43959.618463729705
+      }
+    ],
+    "manifests": [
+      {
+        "gpu": 0,
+        "recovery_sha256": "3a14ffe657c04703edb1fe5ee5acd54631810f28834a12529bc1d6f07889688d",
+        "log_sha256": "b84313e975aaaafdc3ed3031d66e0520f6f6f90a047a49b02962f0f7458ad911",
+        "complete": false,
+        "collector": {
+          "last_reserved": 2,
+          "seed_next": 94021000000128,
+          "shard_tag": "gpu0c0",
+          "seed_base": 94021000000000,
+          "seed": 4510,
+          "search_seed": 94021000000000,
+          "iterations": 2,
+          "device": "cuda:0",
+          "cpu_bf16": false,
+          "cuda_fp16": false,
+          "fast_inference": true,
+          "fast_precision": "fp16",
+          "workers": 4,
+          "torch_threads": 1,
+          "commit": "unknown",
+          "watch_weights": null,
+          "complete": false
+        },
+        "shards": [
+          "gpu0c0-00001.npz"
+        ]
+      },
+      {
+        "gpu": 1,
+        "recovery_sha256": "d95780d9ef853cf3e72087f864de1aaa9e922c4c603ce2ce7e7a6ab4160ebe4c",
+        "log_sha256": "b28a1c2e6c1400a4242dd18ea4e902ba02fa5fda834498f3a26b689ecdd25360",
+        "complete": true,
+        "collector": {
+          "last_reserved": 2,
+          "seed_next": 94021010000128,
+          "shard_tag": "gpu1c0",
+          "seed_base": 94021010000000,
+          "seed": 4511,
+          "search_seed": 94021010000000,
+          "iterations": 2,
+          "device": "cuda:0",
+          "cpu_bf16": false,
+          "cuda_fp16": false,
+          "fast_inference": true,
+          "fast_precision": "fp16",
+          "workers": 4,
+          "torch_threads": 1,
+          "commit": "unknown",
+          "watch_weights": null,
+          "complete": true
+        },
+        "shards": [
+          "gpu1c0-00001.npz",
+          "gpu1c0-00002.npz"
+        ]
+      }
+    ],
+    "telemetry": {
+      "samples": 239,
+      "both_active_samples": 233,
+      "both_active_gpu": [
+        {
+          "index": 0,
+          "uuid": "GPU-593959b8-ff11-723e-3552-2ca322dbf2e8",
+          "gpu_util_pct": {
+            "median": 69.0,
+            "mean": 68.7381974248927
+          },
+          "gpu_power_w": {
+            "median": 66.08,
+            "mean": 65.23188841201717
+          }
+        },
+        {
+          "index": 1,
+          "uuid": "GPU-91e2b730-b063-b809-15d7-599f42a598b3",
+          "gpu_util_pct": {
+            "median": 71.0,
+            "mean": 69.96137339055794
+          },
+          "gpu_power_w": {
+            "median": 64.91,
+            "mean": 64.31236051502145
+          }
+        }
+      ],
+      "both_active_host_cpu_pct": {
+        "median": 53.819358049265986,
+        "mean": 54.02001556823187
+      },
+      "recovery_sha256": "9fd47259b2e85991c9ab21d6eda1a0c5e5bd55f7d99f5e887b4b0e2bb375a15f"
+    }
+  },
+  "wall_seconds": 2503.92678627,
+  "formal_shards": 0,
+  "partial_r1_shards_verified": 3,
+  "rows_per_hour": null,
+  "checks": {
+    "pinned_dual_t4_inputs_and_parity": true,
+    "complete_rounds_and_cleanup": false,
+    "verified_shards_and_seed_isolation": false,
+    "throughput_and_telemetry": false
+  }
+}
