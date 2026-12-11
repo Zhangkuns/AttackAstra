@@ -935,7 +935,15 @@
       "metrics": {
         "tune_checks_passed": 1
       },
-      "blocker": "gpu0c0 collector manifest differs (runner compared collector commit 2106e4e against startup HEAD 91cddd7 after harness-only commit; python/ diff empty)"
+      "blocker": "gpu0c0 collector manifest differs (runner compared collector commit 2106e4e against startup HEAD 91cddd7 after harness-only commit; python/ diff empty)",
+      "independent_review": {
+        "verdict": "fail",
+        "checks_passed": 1,
+        "checks_total": 4,
+        "review_conversation": "eea336a3-2eb3-49c5-b820-1efbfbc1ee45",
+        "reviewed_eval_commit": "bce5256c5ddb1b42c9995f3b3118708940cd70dc",
+        "notes": "Independently verified CRC, schema and provenance for all 32 NPZs, R1 file sizes and hashes, both rounds of log-derived rates, and cleanup of all 16 collectors. The startup and R2 manifest commits have identical Python trees. R2 lacked persisted exact pool wall times and GPU1 met the conditional R3 trigger, but R3 did not run. The original sweep failed acceptance."
+      }
     },
     {
       "id": "dagger-colab-t4-hf-sims128-probe-v2",
