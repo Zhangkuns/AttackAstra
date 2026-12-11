@@ -1098,7 +1098,7 @@
     {
       "id": "native-search-cpu-base-v1",
       "title": "Measure CPU-only Python search baseline",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [],
       "acceptance": {
@@ -1108,12 +1108,13 @@
       },
       "artifacts": [
         "harness/experiments/native-search-cpu-base-v1"
-      ]
+      ],
+      "outcome": "pass: b64_parity_ok=1 cleared the preregistered gate. The pinned runner asserts exact counter/digest equality for every trial. The archive stores one common reference per shape, so the individual parity comparisons cannot be reconstructed from the archive."
     },
     {
       "id": "native-search-cpu-compact-v1",
       "title": "Measure compact previews with Python tree management",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "native-search-cpu-base-v1"
@@ -1125,12 +1126,13 @@
       },
       "artifacts": [
         "harness/experiments/native-search-cpu-compact-v1"
-      ]
+      ],
+      "outcome": "tie: 1.005790514x on b64 missed the 1.05x pass gate and was above the 0.95x fail threshold. Compact was slower in two of three primary repeats. The b128 median is secondary and noisy."
     },
     {
       "id": "native-search-cpu-rust-v1",
       "title": "Measure native tree management with compact previews",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "native-search-cpu-compact-v1"
@@ -1142,7 +1144,8 @@
       },
       "artifacts": [
         "harness/experiments/native-search-cpu-rust-v1"
-      ]
+      ],
+      "outcome": "pass: 2.207770052x combined and 2.195059528x versus compact on b64. The 2.0x median gate passed; one paired repeat measured 1.884x. This fixture times CPU search with deterministic mock inference."
     }
   ]
 }

@@ -145,5 +145,8 @@
   "parity_all_shapes_ok": true,
   "compact_speedup_b64": 1.0057905141443553,
   "compact_speedup_b128": 1.498750745936736,
-  "compact_speedup_b64_cap512": 1.024443669102627
+  "compact_speedup_b64_cap512": 1.024443669102627,
+  "verdict": "tie",
+  "reviewer_conversation_id": "7b67f293-35e3-485d-b79e-e1008fd0fe0e",
+  "review_notes": "1.005790514x on b64 missed the 1.05x pass gate and was above the 0.95x fail threshold. Compact was slower in two of three primary repeats. The b128 median is secondary and noisy."
 }

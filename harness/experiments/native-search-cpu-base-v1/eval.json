@@ -143,5 +143,8 @@
     }
   ],
   "parity_all_shapes_ok": true,
-  "b64_parity_ok": 1
+  "b64_parity_ok": 1,
+  "verdict": "pass",
+  "reviewer_conversation_id": "7b67f293-35e3-485d-b79e-e1008fd0fe0e",
+  "review_notes": "b64_parity_ok=1 cleared the preregistered gate. The pinned runner asserts exact counter/digest equality for every trial. The archive stores one common reference per shape, so the individual parity comparisons cannot be reconstructed from the archive."
 }

@@ -148,5 +148,8 @@
   "combined_speedup_b128": 3.1881579131847277,
   "native_over_compact_b128": 2.1272102261354298,
   "combined_speedup_b64_cap512": 3.4332641431803252,
-  "native_over_compact_b64_cap512": 3.3513449755492477
+  "native_over_compact_b64_cap512": 3.3513449755492477,
+  "verdict": "pass",
+  "reviewer_conversation_id": "7b67f293-35e3-485d-b79e-e1008fd0fe0e",
+  "review_notes": "2.207770052x combined and 2.195059528x versus compact on b64. The 2.0x median gate passed; one paired repeat measured 1.884x. This fixture times CPU search with deterministic mock inference."
 }
