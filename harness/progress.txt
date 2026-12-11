@@ -858,3 +858,12 @@ for Legend 12 clear rate.
 2026-12-11 — Preregistered `dagger-revkl-fresh-heldout-v1` at evaluator `2c8d094`.
 Compare matched 24-shard Forward and Reverse KL checkpoints and add the
 146-shard live Reverse KL reference on the existing 83e12 paired cohort.
+
+2026-12-11 — Completed `gated-battle-search-fresh-v1` at runtime `2c8d094`
+(code `8df3ede`). Mechanical and independent verdicts PASS. In 1,024 paired
+campaigns, greedy won 517 (50.49%) and gated search won 610 (59.57%). Search
+won 170 pairs lost by greedy, while greedy won 77 pairs lost by search.
+Paired gain +9.082 pp (95% CI +6.055 to +12.012). The gate triggered at
+14,025 of 162,764 battle decisions. Search changed 2,219 actions across 853
+campaigns. Truncations counted as non-wins (24 greedy and 13 search). The
+verified checkpoint, simulator, seeds and four shard hashes are in eval.json.

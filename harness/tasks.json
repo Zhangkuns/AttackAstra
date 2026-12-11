@@ -713,7 +713,7 @@
     {
       "id": "gated-battle-search-fresh-v1",
       "title": "Does low-confidence battle search improve paired Legend 12 clear rate?",
-      "status": "running",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "late-battle-transport-holdout"
@@ -726,7 +726,8 @@
       "artifacts": [
         "harness/eval_gated_battle_search.py",
         "harness/experiments/gated-battle-search-fresh-v1"
-      ]
+      ],
+      "outcome": "Runtime and registration 2c8d094, code 8df3ede. Independent and mechanical verdicts PASS. Across 1,024 paired campaigns, greedy won 517 and gated search won 610. Search-only wins 170, greedy-only wins 77. Net gain +9.082 pp (paired 95% CI +6.055 to +12.012). Search ran at 14,025 battle decisions and changed 2,219 actions across 853 campaigns. Greedy truncated 24 campaigns and search truncated 13. Both counted as non-wins."
     },
     {
       "id": "dagger-revkl-fresh-heldout-v1",

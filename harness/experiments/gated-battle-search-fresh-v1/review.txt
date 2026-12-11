@@ -1,0 +1,3 @@
+Independent read-only review by gpt-6.2-sol (high).
+
+**PASS** at runtime commit `2c8d09484ccf4abdb0c09301415be273de6edaa8`. The 1,024 pairs reconcile to 440 wins in both arms, 337 wins in neither, 170 search-only wins, and 77 greedy-only wins. With truncations counted as non-wins, gated search won 610/1,024 campaigns versus 517/1,024 for greedy, a gain of \((170-77)/1{,}024 \times 100 = 9.08203125\) percentage points. The reported paired-bootstrap 95% CI was [6.0546875, 12.01171875] percentage points, so its lower bound exceeds zero under the preregistered rule. The verdict applies to Legend 12 campaign clears across the four fresh seed blocks with the frozen annealed P2 checkpoint, reference FP32 inference, and the specified low-confidence battle-search gate.

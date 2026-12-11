@@ -1,0 +1,11 @@
+{
+  "experiment": "gated-battle-search-fresh-v1",
+  "commit": "8df3ede639fac9fe80b6eeac00a59e0287d6008b",
+  "single_variable": "gated_battle_search",
+  "metric": "win_gain_score",
+  "value": 6.0546875,
+  "baseline": null,
+  "pass_criteria": ">0",
+  "fail_criteria": "<0",
+  "verdict": "pass"
+}

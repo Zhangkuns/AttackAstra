@@ -1,0 +1,165 @@
+{
+  "code_commit": "8df3ede639fac9fe80b6eeac00a59e0287d6008b",
+  "runtime_commit": "2c8d09484ccf4abdb0c09301415be273de6edaa8",
+  "spec_sha256": "f003a5d949bd621c1f4e34663e8ddda0c907e984e5924b7c29d318e2815eb8fa",
+  "checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "d639748681427e10041a0b4e453fc3a177e93bdad55ffef30598753391723eb7",
+  "paired_campaigns": 1024,
+  "greedy": {
+    "wins": 517,
+    "win_rate": 0.5048828125,
+    "wilson_95": [
+      0.4742982996284444,
+      0.5354308259488818
+    ],
+    "losses": 483,
+    "truncated": 24,
+    "cleared_histogram": {
+      "11": 160,
+      "1": 42,
+      "12": 517,
+      "2": 57,
+      "5": 50,
+      "3": 31,
+      "6": 23,
+      "7": 21,
+      "0": 48,
+      "4": 41,
+      "8": 26,
+      "10": 8
+    },
+    "mean_cleared": 8.984375,
+    "campaigns_searched": 0,
+    "campaigns_overridden": 0,
+    "decisions": 190975,
+    "battle_decisions": 151860,
+    "eligible": 12875,
+    "searched": 0,
+    "overrides": 0
+  },
+  "search": {
+    "wins": 610,
+    "win_rate": 0.595703125,
+    "wilson_95": [
+      0.5653407527000978,
+      0.625350108615498
+    ],
+    "losses": 401,
+    "truncated": 13,
+    "cleared_histogram": {
+      "11": 162,
+      "12": 610,
+      "2": 44,
+      "6": 17,
+      "3": 21,
+      "5": 42,
+      "8": 24,
+      "0": 29,
+      "1": 22,
+      "7": 11,
+      "4": 32,
+      "10": 8,
+      "9": 2
+    },
+    "mean_cleared": 9.845703125,
+    "campaigns_searched": 1020,
+    "campaigns_overridden": 853,
+    "decisions": 205264,
+    "battle_decisions": 162764,
+    "eligible": 14025,
+    "searched": 14025,
+    "overrides": 2219
+  },
+  "both_win": 440,
+  "neither_win": 337,
+  "search_only_win": 170,
+  "greedy_only_win": 77,
+  "win_gain_pp": 9.08203125,
+  "win_gain_ci95_pp": [
+    6.0546875,
+    12.01171875
+  ],
+  "exact_mcnemar_p": 3.1599219503857464e-09,
+  "no_override_pair_mismatches": 0,
+  "win_gain_score": 6.0546875,
+  "shard_stats": {
+    "fresh0": {
+      "greedy_stats": {
+        "seconds": 5.763179389061406
+      },
+      "search_stats": {
+        "seconds": 187.34971182607114,
+        "searched_decisions": 3490,
+        "simulations": 111680,
+        "simulated_actions": 307192,
+        "leaf_evaluations": 110839,
+        "leaf_batches": 22323,
+        "interior_actions": 192969,
+        "auto_actions": 2543,
+        "search_seconds": 181.6482437341474
+      },
+      "torch_version": "2.11.0+cu128",
+      "gpu_uuid": "8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+      "sha256": "326b733516c964ad93977db08fff06e905c3ffed8ee0185f6e6b9b54c0ea623f"
+    },
+    "fresh1": {
+      "greedy_stats": {
+        "seconds": 5.481398785021156
+      },
+      "search_stats": {
+        "seconds": 190.0374316490488,
+        "searched_decisions": 3528,
+        "simulations": 112896,
+        "simulated_actions": 309287,
+        "leaf_evaluations": 111970,
+        "leaf_batches": 22647,
+        "interior_actions": 193529,
+        "auto_actions": 2862,
+        "search_seconds": 184.61817609809805
+      },
+      "torch_version": "2.11.0+cu128",
+      "gpu_uuid": "be84f373-8086-e1bd-3cee-d094e1afbfc2",
+      "sha256": "81889e1e4bf384a0dce790517bf0fb927a542b9982d3357ebd4c37bbe7288478"
+    },
+    "fresh2": {
+      "greedy_stats": {
+        "seconds": 5.673675364931114
+      },
+      "search_stats": {
+        "seconds": 184.96696549700573,
+        "searched_decisions": 3470,
+        "simulations": 111040,
+        "simulated_actions": 304553,
+        "leaf_evaluations": 110233,
+        "leaf_batches": 22236,
+        "interior_actions": 190875,
+        "auto_actions": 2638,
+        "search_seconds": 179.37893118092325
+      },
+      "torch_version": "2.11.0+cu128",
+      "gpu_uuid": "8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+      "sha256": "a2a960cd18adaaaac83bac8c10d52385e4aaaecd499fefca31f68eec68daac44"
+    },
+    "fresh3": {
+      "greedy_stats": {
+        "seconds": 5.336574947927147
+      },
+      "search_stats": {
+        "seconds": 186.82854206406046,
+        "searched_decisions": 3537,
+        "simulations": 113184,
+        "simulated_actions": 308782,
+        "leaf_evaluations": 112572,
+        "leaf_batches": 22239,
+        "interior_actions": 193342,
+        "auto_actions": 2256,
+        "search_seconds": 181.1070374615956
+      },
+      "torch_version": "2.11.0+cu128",
+      "gpu_uuid": "be84f373-8086-e1bd-3cee-d094e1afbfc2",
+      "sha256": "3cac2828d975d263adec91df0b11bf719839dc9a93ac5057b39baca479caff4e"
+    }
+  },
+  "metrics_sha256": "276c0b8e91497774f59a1351a5e25b4ddbbd3c0b431b5c724f4e17d5e7f25f3a"
+}
