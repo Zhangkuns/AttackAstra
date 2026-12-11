@@ -924,6 +924,23 @@
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-tune-v2"
       ]
+    },
+    {
+      "id": "dagger-colab-t4-hf-sims128-probe-v2",
+      "title": "Measure standalone Colab T4 high-mem eager FP16 throughput at sims=128 with 2 parallel collectors",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-exiter-revkl-ctrl-v1"
+      ],
+      "acceptance": {
+        "metric": "t4_sims128_checks_passed",
+        "pass": ">=5",
+        "fail": "<=4"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-hf-sims128-probe-v2"
+      ]
     }
   ]
 }
