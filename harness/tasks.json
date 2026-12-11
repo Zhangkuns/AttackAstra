@@ -613,6 +613,25 @@
         "harness/experiments/late-battle-probe-oracle-v3"
       ],
       "outcome": "Runtime 9df7a9d, code 7b47e67. Both verdicts fail for the oracle sensitivity control. The eligible cohort has 258 roots in 151 campaigns. The aligned oracle margin changed −0.003925 versus none and −0.007849 versus reversed (95% upper bounds −0.003135 and −0.006257). Original delayed roots changed to the alternative 0/15 times. The broader timing mechanism remains unresolved."
+    },
+    {
+      "id": "dagger-colab-t4-hf-live-v1",
+      "title": "Verify bounded Colab T4 to private HF to local GPU 1 live intake and weight feedback loop",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-colab-t4-hf-fp16-v1"
+      ],
+      "acceptance": {
+        "metric": "closed_loop_checks_passed",
+        "baseline": 0,
+        "pass": ">=7",
+        "fail": "<=6"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-t4-hf-live-v1"
+      ],
+      "outcome": "Registered an operational two-shard run at runtime 0ce947a. No new algorithm evaluation or cloud allocation at this checkpoint."
     }
   ]
 }
