@@ -1,0 +1,25 @@
+{
+  "dev2_wins": 128,
+  "episodes": 256,
+  "win_rate": 0.5,
+  "baseline": 135,
+  "search_expansions": 0,
+  "source": "independent eval_legend_model.py, preregistered dev2, greedy",
+  "evaluator_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+  "training_commit": "9b56279deabf57a92033ea29a2e60d1462ab204b",
+  "checkpoint": ".local/offline-training/p7-p2-ablation/dagger-live-fwdkl-beta0-v1/best.pt",
+  "checkpoint_sha256": "49648f4ad53a632a1bcd0fb790d405352bd930129e3a7988696baef1f97122a8",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "gpu_uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+  "trainer_diagnostics": {
+    "shards": 32,
+    "source_rows": 1501917,
+    "optimizer_steps": 3621,
+    "kl_stops": 29,
+    "zero_step": 3,
+    "trainer_peak_dev2": 134,
+    "trainer_final_dev2": 121,
+    "train_seconds": 309.209
+  }
+}
