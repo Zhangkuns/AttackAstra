@@ -339,3 +339,60 @@ consequence: an equal 4/4 split is the wrong shape. Placement should be weighted
      the same class of error as the unlabelled-architecture incident.
 verified: the shards are trainable. 20 shards, 1,041,988 rows, every key present, seed bases
      disjoint (43000000000000 + 10000000*i), producing commit 9f9d93ce is an ancestor of HEAD.
+
+## 2026-12-11T01:50Z  commit=6a6a275  (Mod half; docs in 4473250)
+found: **Coach runs on a live board in the real game.** One F7 keypress on the deployed
+     mod at scenario 17, turn 1, 40 legal actions produced exactly one search and one draw:
+       coach coach  path=live  root_samples=80 (budget asked 32)  pv=[21, 91, 40]  14.9 ms
+         top3=[21:visits=0.025,q=0.000,prob=0.004; 25:visits=0.025,q=-0.005,prob=0.000;
+               81:visits=0.025,q=-0.011,prob=0.000]
+       coach drew 3 rings, 3 labels
+     three Intuition decisions before it, zero crashes, zero script errors.
+why it was dead: four breakages, not one (COACH-BLOCKERS.md). The Rust search landed in
+     64de121; this session fixed the Mod half AND the emitter bug that would have kept
+     Coach broken after everything else worked:
+       - `_poll_capture` stored `snapshot = PackedByteArray()` and `sims = 0`, so F7 gave
+         `tutor_coach` an empty snapshot and got "no snapshot supplied".
+       - the native response sent `action`/`visits`/`score`/`unsearched`; `validate_coach`
+         requires `prob`, forbids an absent `q` with `unsearched: false`, and rejects
+         `score` as an unknown key. A real search was discarded as malformed.
+       - `unavailable()` carries no `actions`, so `validate_coach`'s degraded branch
+         re-validated it as a policy result and rejected it as `error.bad_actions` --
+         every genuine refusal looked like a schema bug and `coach_unavailable` was
+         unreachable.
+       - `_run_coach` called `set_mode("coach")` AND `rerun_as_coach`; `set_mode` already
+         reruns on a real mode change, so one F7 printed two identical Coach lines.
+fix: one emitter (`coach_dict`) used by both paths, emitting exactly CONTRACT 2.2:
+     `action`, `prob` (the policy's own mass, from the same forward pass Intuition ran),
+     `visits` (share of the whole root), `q = tanh(mean/1000)` in [-1,1] or null with
+     `unsearched: true`, `label`, plus `pv`/`sims`/`latency_ms`/`value_kind`/`value_note`.
+     `chosen` is NOT sent: it is not a contract key, and the PV is where the contract
+     carries the recommendation (its first entry, pinned by a test).
+measured, not assumed: **the three visit shares are equal on a real board, and that is
+     the truth.** `SearchConfig::LIGHT` samples every legal root action once per sample,
+     so 40 legal actions x 2 samples = 80 root samples and every candidate has the same
+     count. CONTRACT 2.2's `prob` tie-break is therefore what orders the rows, which is
+     why rank 1 is `prob=0.004` and not the middle row. The emitter sorts by
+     `(visits desc, prob desc, action asc)` so the order cannot contradict the rule, and
+     reports a one-ply PV rather than splicing a continuation onto an action the
+     contract's ordering did not put first.
+caveat stated plainly: `sims` is the search's **measured root sample total** (80), not the
+     `32` the caller requests. LIGHT cannot honour a 32-sample budget without a different
+     search configuration on the FFI. CONTRACT 5's `sims=32 p95 <= 400 ms` gate is
+     therefore NOT measured by this run; what is measured is 7.9-15.0 ms across five
+     in-game and headless searches, all far inside 400 ms, but that is not a p95.
+verified: live_path_test.gd 32/32 (kind=coach, every action legal, visits in [0,1] summing
+     to <=1, labelled PV starting at rank 1, latency recorded, no `score` key);
+     smoke 219/219; native 28/28; capture 53/53; full cargo test 16 suites 0 failures;
+     6a6a275 and 4473250 each build in their own worktree (`/tmp/tgt_<sha>`).
+deployed: simulator sha256 e78916b5e3c2a5c5d451246f3aa83dcc91ffc257aca258f374c5685a0a47ab94,
+     native sha256 67db44ee23c8d4a13d0a15c62d3b56498416f318ba3e5afa913ccbc38a4c9686,
+     both in .local/godot/astra_tutor/ (beside the executable, which is what TutorBootstrap
+     resolves) and mirrored into .local/recovered/astra_tutor/ for the `--path` run.
+screenshot: .local/proof/coach_overlay.png (1920x1080 crop of DISPLAY=:1, game window at 0,0).
+next: Coach v1 limitations, none of them blockers: (a) a real p95 at the contract's 32-sim
+     budget needs a LIGHT-equivalent with a sample cap, which is a Rust change; (b) `q` is
+     a search value, not a calibrated win rate, and CONTRACT 2.2 forbids presenting it as
+     one -- wiring the critic ONNX would change what q means and belongs in its own
+     experiment; (c) Blunder is still unimplemented (`tutor_blunder` reports
+     coach_unavailable), and it needs the same live description plus a committed action.
