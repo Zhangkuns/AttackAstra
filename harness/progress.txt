@@ -993,3 +993,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Preregistered Kaggle dual T4 tune v2 on `a5ad81e` with archive SHA-256 `f9267320e33c8a22ed3cf99052b4b3a61a612c9f81bca9f32892c9d128d38b3c`. The isolated extracted archive loaded the pinned simulator and checkpoint and generated 32 battle and 32 camp rows. Retest uses separate 9402-series seed ranges. Private dataset version 2 upload began after the smoke passed.
 
 2026-12-11 — Independent read-only review confirmed Kaggle dual T4 v1 fail 0/4 at `c57fa15` with collector `a5ad81e`. Two real T4s and input hashes were confirmed, but omitted catalog faulted before FP16 parity and collection.
+
+2026-12-11 — Private Kaggle dataset `fdssdvs/attackastra-sims128-inputs` v2 is ready. Verified runner SHA-256 and preregistration at `1c28a7c`, then submitted private dual T4 retest `fdssdvs/attackastra-t4x2-sims128-tune-v2` kernel version 1, collector `a5ad81e`, accelerator NvidiaTeslaT4 and 5400s deadline. Hardware, parity, and rates await this retest's own evidence.
