@@ -1,0 +1,25 @@
+{
+  "dev2_wins": 134,
+  "episodes": 256,
+  "win_rate": 0.5234375,
+  "baseline": 135,
+  "search_expansions": 0,
+  "source": "independent eval_legend_model.py, preregistered dev2, greedy",
+  "evaluator_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+  "training_commit": "84a1d84f3e86254408ca0b70effe6af9d1e44da8",
+  "checkpoint": ".local/offline-training/p7-p2-ablation/dagger-exiter-disable-ppo-v1/best.pt",
+  "checkpoint_sha256": "b20d1083547d61d41110af21fe4aced14238e023ffb7abd2003b12714dc2442a",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "gpu_uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+  "trainer_diagnostics": {
+    "shards": 24,
+    "source_rows": 1238350,
+    "optimizer_steps": 4529,
+    "kl_stops": 14,
+    "zero_step": 3,
+    "trainer_peak_dev2": 130,
+    "trainer_final_dev2": 129,
+    "train_seconds": 292.971
+  }
+}
