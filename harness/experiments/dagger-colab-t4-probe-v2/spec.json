@@ -1,0 +1,29 @@
+{
+  "id": "dagger-colab-t4-probe-v2",
+  "title": "Measure Colab T4 throughput with bounded file transfer parts",
+  "commit": "df91110c2677e5b8f760403862ee0e423e6e111a",
+  "single_variable": "chunked_transfer",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-colab-t4-probe-v2-evidence",
+  "sim_library_sha256": "13fbd97d010790ca40164dde198ec7b788a74ec7d29baebe9189f8d696e3006b",
+  "init_checkpoint_sha256": "67ddc2b65d3728380f9e91729a31bb291f56d50b676b922b309a712a8bda273b",
+  "config": {
+    "colab_gpu": "T4",
+    "colab_collectors": 1,
+    "colab_workers": 4,
+    "max_shards": 2,
+    "deadline_s": 900,
+    "batch_size": 256,
+    "sims": 16,
+    "tau": 0.9,
+    "dagger_beta": 0.5,
+    "battle_ppo_weight": 0.25,
+    "chunked_transfer": true
+  },
+  "acceptance": {
+    "metric": "colab_shards_imported_and_consumed",
+    "pass": "Two valid shards imported and consumed by the GPU 1 trainer and owned session released",
+    "fail": "Import or contract error, or owned session left active"
+  },
+  "notes": "Repeat the bounded T4 FP32 collection probe with 8 MiB parts for larger artifacts. The first probe stopped in the init checkpoint upload with an unknown CLI error. Use the active GPU 1 trainer and preserve the pre-existing user T4 session.",
+  "baseline_spec": "harness/experiments/dagger-colab-t4-probe/spec.json"
+}
