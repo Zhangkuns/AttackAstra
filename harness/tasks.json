@@ -940,7 +940,12 @@
       },
       "artifacts": [
         "harness/experiments/dagger-colab-t4-hf-sims128-probe-v2"
-      ]
+      ],
+      "runner_verified": {
+        "sha256": "9977e5b68d6f05fe69d455f12edadb4e8026c61a8660e3529c731ebdfb43f7aa",
+        "python_compile": true,
+        "supervisor_smoke": true
+      }
     }
   ]
 }

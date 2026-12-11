@@ -963,3 +963,5 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-11 — Independent audit confirmed `dagger-colab-t4-hf-sims128-probe-v1` fail (3/5). The last formal sample at 1489.861s showed no completed formal shard. The run used 0.61 CU, and the owned runtime was released.
 
 2026-12-11 — Preregistered `dagger-colab-t4-hf-sims128-probe-v2` on `0ce947a`, requesting the T4 high-memory shape and at least four vCPUs. Reuses pinned private HF inputs and measures two separate four-worker eager FP16 collectors at sims=128.
+
+2026-12-11 — Checked the pinned HF staging manifest and smoke-tested the high-memory T4 dual-collector supervisor. Registered the compiled scratch runner SHA-256 for `dagger-colab-t4-hf-sims128-probe-v2` before allocation.

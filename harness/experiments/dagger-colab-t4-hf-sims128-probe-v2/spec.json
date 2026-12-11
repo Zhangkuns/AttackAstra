@@ -45,5 +45,6 @@
     "fail": "<=4"
   },
   "notes": "Compare no isolated hardware effects. The deployable configuration requests high memory and runs two eager FP16 collectors. Five checks: high-mem T4 with at least 4 vCPUs and matching inputs, full four-shard workload, all shards and manifest verified on return, temporary credential deleted, and owned runtime released.",
-  "hf_revision": "598a90776e8197437f8cbc23968678c2e6f6edb3"
+  "hf_revision": "598a90776e8197437f8cbc23968678c2e6f6edb3",
+  "runner_sha256": "9977e5b68d6f05fe69d455f12edadb4e8026c61a8660e3529c731ebdfb43f7aa"
 }
