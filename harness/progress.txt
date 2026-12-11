@@ -810,3 +810,19 @@ layer 4 and a different campaign's layer 6 with matched normalized RMS.
 Verified the two frozen Forward KL checkpoints, shared annealed anchor and
 native simulator hashes. Replaced the candidate range used in teacher-v2
 acceptance with 83000000000000..83000000000255 before evaluation.
+
+2026-12-11 — All three frozen checkpoints evaluated with code `319cffb`
+and spec `cda479e`. All per-arm seed sequences matched the preregistration
+and search expansions were zero. Mechanical verdict is tie. Independent
+review is pending.
+
+2026-12-11 — Independent read-only audit completed for
+`dagger-fwdkl-fresh-heldout-v1` (evaluator `319cffb`, spec `cda479e`).
+The 256 seeds (83000000000000..83000000000255) did not overlap the
+historical registries and training and collection records checked. The audit
+verified frozen hashes, ordered seed identity and zero-search result records.
+Baseline/fixed/live wins: 114/133/124. Paired differences and exact two-sided
+McNemar p-values: fixed vs live +9 (p=0.426160), fixed vs baseline +19
+(p=0.055778), live vs baseline +10 (p=0.320293). Mechanical and independent
+verdicts both TIE: +9 is inside the preregistered tie band (-9 to +9 wins).
+The independent verdict was based on the artifacts without simulator replay.

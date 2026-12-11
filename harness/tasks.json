@@ -691,7 +691,7 @@
     {
       "id": "dagger-fwdkl-fresh-heldout-v1",
       "title": "Paired zero-search held-out re-evaluation of frozen fixed vs live Forward KL best checkpoints",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "dagger-exiter-fwdkl-v1",
@@ -706,7 +706,7 @@
       "artifacts": [
         "harness/experiments/dagger-fwdkl-fresh-heldout-v1"
       ],
-      "outcome": "Frozen inputs verified. Evaluator 319cffb. Range 83000000000000..83000000000255 preregistered."
+      "outcome": "Evaluator 319cffb, spec cda479e. On 256 fresh paired seeds, baseline/fixed/live won 114/133/124. Fixed minus live was +9 wins. Mechanical and independent read-only verdicts both tie."
     }
   ]
 }
