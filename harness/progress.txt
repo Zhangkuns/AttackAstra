@@ -933,3 +933,7 @@ outputs for the 15 training runs covered by `dagger-ablation-10k-heldout-v1`.
 The cleanup covers 15 tracked eval.json summaries and 27 local evaluation
 files. Training checkpoints, shards, logs, specs, and metrics remain intact.
 The audited 10,000-seed results were archived at `f6e0f37`.
+
+2026-12-11 — Preregistered the `late-battle-fresh-holdout-10k` collection at
+collector code `b7a2a79`. The same sampler and paired continuations will
+label action disagreements from 10,240 new campaigns in 40 disjoint shards.

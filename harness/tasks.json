@@ -786,6 +786,21 @@
         "harness/experiments/dagger-ablation-10k-heldout-v1"
       ],
       "outcome": "Evaluator 5e7d413, spec 6b01478. 31 checkpoints on the same 10,000 unique test seeds. Primary fixed Forward versus Reverse best: 5116 vs 5180, -64 wins, exact McNemar p=0.254903. Mechanical and independent read-only verdicts both tie."
+    },
+    {
+      "id": "late-battle-fresh-holdout-10k",
+      "title": "Collect 10,240 fresh campaigns for the timing replication",
+      "status": "running",
+      "owner": "generator",
+      "acceptance": {
+        "metric": "shards_verified",
+        "pass": ">=40",
+        "fail": "<40"
+      },
+      "artifacts": [
+        "harness/collect_late_battle_holdout.py",
+        "harness/experiments/late-battle-fresh-holdout-10k"
+      ]
     }
   ]
 }
