@@ -747,6 +747,26 @@
         "harness/experiments/dagger-revkl-fresh-heldout-v1"
       ],
       "outcome": "Evaluator 2c8d094, spec 77248b6. Fixed Forward vs fixed Reverse: 133 vs 131 of 256, +2 wins, exact paired p=0.919607. Mechanical and independent read-only verdicts both tie. Historical live Reverse won 121/256."
+    },
+    {
+      "id": "dagger-exiter-fwdkl-lr1e5-v1",
+      "title": "Lower fixed-data Forward KL learning rate from 2e-5 to 1e-5",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-revkl-fresh-heldout-v1",
+        "dagger-exiter-fwdkl-v1"
+      ],
+      "acceptance": {
+        "metric": "lr1e5_last_minus_lr2e5_last_heldout_wins",
+        "baseline": 0,
+        "pass": ">=10",
+        "fail": "<=-10"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-exiter-fwdkl-lr1e5-v1"
+      ],
+      "outcome": "Trainer pin a913fc0. Verified 24 source shards and checkpoint hashes. Preregistered 84e12 final-checkpoint comparison."
     }
   ]
 }

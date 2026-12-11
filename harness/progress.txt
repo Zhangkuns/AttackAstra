@@ -879,3 +879,7 @@ was +3 (p=0.828423), with different training budgets. Fixed and live Reverse
 vs P2 were +17 (p=0.074788) and +7 (p=0.505236). Live vs fixed Reverse was
 -10 (p=0.353328). The reviewer verified ordered seeds, reference row hashes,
 checkpoint and simulator pins, and zero search from the recorded artifacts.
+
+2026-12-11 — Preregistered `dagger-exiter-fwdkl-lr1e5-v1` at trainer `a913fc0`.
+Halve lr from 2e-5 to 1e-5 with the same 24 fixed Forward KL shards.
+Primary comparison: last checkpoint vs last on 84000000000000..84000000000255.
