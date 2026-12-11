@@ -564,3 +564,32 @@ The next attempt needs an account holder's interactive Colab Drive mount.
 
 Retracted dagger-exiter-fwdkl-mb1024-v1 at the user's request. This run used unscaled lr=2e-5 and default Adam betas.
 Its tracked record and local artifacts were removed. Use the preregistered scaled 512 and 1024 runs for the batch scaling comparison.
+
+Coupled Adam scaling for larger Forward KL minibatches
+-----------------------------------------------------
+Trainer 9d55572 exposes Adam betas and epsilon while preserving the default
+optimizer settings. CUDA-exposed Python tests passed 330/330. The two runs
+use the same 24 archived beta=0.5 shards (1,238,350 rows), same simulator and
+init checkpoint hashes, and training seed 0 as the 256 reference. All use
+Forward KL, battle/camp PPO, microbatch 256, two epochs, and behavior KL
+halt at 0.05. The scaled arms bundle a square-root LR increase, inverse
+square-root epsilon and sample-count-based beta decay. Evidence compares
+whole settings. The 256 reference was trained with code 84a1d84.
+
+| Minibatch | LR | Adam betas | Adam eps | Evidence | Steps | KL stops | Zero-step | Independent dev2 |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| 256 reference | 2e-5 | 0.9, 0.999 | 1e-8 | 5696f33 | 5665 | 15/24 | 0 | 149/256 pass |
+| 512 scaled | 2.8284e-5 | 0.81, 0.998 | 7.071e-9 | 29a068c | 2438 | 14/24 | 9 | 126/256 fail |
+| 1024 scaled | 4e-5 | 0.6561, 0.996 | 5e-9 | b1d44c3 | 1 | 24/24 | 23 | 123/256 fail |
+
+Read-only review confirmed the data hashes, zero-search greedy dev2
+contract and verdicts (baseline 135, pass >=145, fail <=130). Training-side
+dev2 at shards 4/8/12/16/20/24: 127/122/133/138/152/129 for 256,
+128/135/129/113/113/134 for 512, and 121 at each point for 1024.
+Median per-shard policy KL among shards with steps was 0.02991, 0.02906,
+and 0.00700 respectively. The largest candidate minibatch behavior KL
+including rejected steps was 0.06103, 0.06766, and 0.09083. The 1024 run
+accepted its first step (pre-step KL 0.00700), rejected the next minibatch
+(KL 0.07586), then rejected the first minibatch of every remaining shard
+(KL 0.06531 to 0.09083). The reported mean policy KL is zero in zero-step
+shards because it sums only minibatches that advanced the optimizer.

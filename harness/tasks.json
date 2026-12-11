@@ -453,6 +453,26 @@
         "harness/experiments/dagger-colab-t4-drive-probe"
       ],
       "outcome": "Code 9b56279. gwscli uploaded runtime.tar.gz (1,360,527 bytes in 4.388s) and init.pt (85,827,459 bytes in 151.125s). Owned T4 allocation succeeded. Colab Drive mount requested account-holder authorization (drive_auth_needed), so no collector launched. Owned session released and verified absent. Before and after snapshots show 0 active assignments and 998.20 CU. No T4 throughput or shard round trip measured."
+    },
+    {
+      "id": "dagger-fwdkl-scaled-minibatches",
+      "title": "Evaluate coupled Adam scaling at minibatches 512 and 1024",
+      "status": "completed",
+      "owner": "generator",
+      "depends_on": [
+        "dagger-fwdkl-followup"
+      ],
+      "acceptance": {
+        "metric": "dev2_wins",
+        "baseline": 135,
+        "pass": ">=145",
+        "fail": "<=130"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-exiter-fwdkl-mb512-scaled-v1",
+        "harness/experiments/dagger-exiter-fwdkl-mb1024-scaled-v1"
+      ],
+      "outcome": "Trainer 9d55572. Independent greedy zero-search dev2 on the same fixed 24 shards: 512 scaled 126/256 fail and 1024 scaled 123/256 fail. The 256 reference was 149/256 pass. Read-only review confirmed the verdicts. The 1024 run took one optimizer step with 24 KL stops and 23 zero-step shards. The two scaled runs test coupled Adam settings."
     }
   ]
 }
