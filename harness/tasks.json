@@ -631,7 +631,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-t4-hf-live-v1"
       ],
-      "outcome": "Registered an operational two-shard run at runtime 0ce947a. No new algorithm evaluation or cloud allocation at this checkpoint."
+      "outcome": "Runtime 0ce947a, spec ff2475b. Harness check passed. Orchestrator and all generated commands compile; bounded run launched as task-6405."
     }
   ]
 }

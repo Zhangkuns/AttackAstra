@@ -767,3 +767,9 @@ Defer two collectors: max-process CPU median was 99.2% of one core for both
 `0ce947a`. Checked GPU 1 availability and pinned simulator, init and seed
 registry hashes. Two incremental private HF imports with v1 checkpoint
 feedback; acceptance counts seven operational checks.
+
+2026-12-11 — Launched `dagger-colab-t4-hf-live-v1` (spec `ff2475b`,
+runtime `0ce947a`) as task-6405 after `check_experiment.py` passed. Verified
+trainer CLI parsing, staged hashes, and compilation of the orchestrator and
+all nine Colab snippets. Scratch orchestrator SHA-256
+`e71c5120557a7c4ed201cb00eadc3f4a0c67bf61babe63e37eb3f8c5d3cc725b`.
