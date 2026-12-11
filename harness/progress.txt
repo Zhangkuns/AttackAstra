@@ -321,3 +321,21 @@ gap in the decoupling (not a bug, a limit): `train_from_shards` reads the shard 
      (train_legend_opd.py:713), so a training run cannot pick up shards written after it began.
      Collecting and training are decoupled in *time*, not yet *concurrently*. Fixing that needs a
      rescan loop with a shard-seen set; nobody has asked for it yet.
+
+## 2026-12-11T01:18Z  commit=55481a6
+found: **the two cards are not the same SKU**, and it invalidates the "two cards = 2x" assumption
+     every earlier measurement carried:
+       card 0  RTX PRO 6000 Blackwell **Max-Q**   300 W cap (max 325)   ~2280 MHz
+       card 1  RTX PRO 6000 Blackwell              600 W cap             ~2842 MHz
+     Measured from the 8-collector run by grouping collectors by card (clean split, no overlap):
+       card 0  q0/q2/q4/q6  195.8 s/iter   4 collectors = 73.6 shards/h
+       card 1  q1/q3/q5/q7  169.2 s/iter   4 collectors = 85.1 shards/h
+     Card 1 is 1.16x quicker per collector, so the pair is worth 2.16 cards, not 2.
+     Also: card 0 degrades more under contention (111.6 -> 195.8 s = 1.75x) than card 1
+     (114.6 -> 169.2 s = 1.48x). At one collector each they are nearly equal, so the gap is
+     contention behaviour, not raw speed.
+consequence: an equal 4/4 split is the wrong shape. Placement should be weighted toward card 1.
+     Any future benchmark that reports "sims/s on this machine" must say which card, or it is
+     the same class of error as the unlabelled-architecture incident.
+verified: the shards are trainable. 20 shards, 1,041,988 rows, every key present, seed bases
+     disjoint (43000000000000 + 10000000*i), producing commit 9f9d93ce is an ancestor of HEAD.
