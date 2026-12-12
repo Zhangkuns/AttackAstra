@@ -47,6 +47,10 @@ class StudentGraphTests(unittest.TestCase):
         self.check_replay(['--student-canonical-attention', '--student-tight-pack'])
 
     @unittest.skipUnless(torch.cuda.is_available(), 'CUDA required')
+    def test_lookahead_including_tail(self):
+        self.check_replay(['--student-canonical-attention', '--student-tight-pack', '--student-lookahead'])
+
+    @unittest.skipUnless(torch.cuda.is_available(), 'CUDA required')
     def test_replay_after_eager_and_changed_targets(self):
         self.check_replay([])
 
@@ -73,6 +77,9 @@ class StudentGraphTests(unittest.TestCase):
         data.root_actions[data.battle, 0] = 1
         data.searched[:] = data.battle
         data.override[0] = True
+        if args.student_lookahead:
+            data = opd.RolloutReplay.concatenate([(None, data, slice(None))] * 3 + [(None, data, slice(0, 1))])
+            args.epochs = eager.epochs = 2
         for i, packed in enumerate((True, False, True)):
             data.legal[~data.battle, :2] = not packed
             data.legal[~data.battle, 94:96] = packed
@@ -81,7 +88,11 @@ class StudentGraphTests(unittest.TestCase):
             data.returns[:] += 0.25
             expected = opd.update(ref, ref_opt, data, eager, np.random.default_rng(i))
             actual = opd.update(model, opt, data, args, np.random.default_rng(i), student_graph=graph)
-            self.assertEqual(actual['graph_steps'], int(packed))
+            if args.student_lookahead:
+                self.assertEqual(actual['optimizer_steps'], 8)
+                self.assertEqual(actual['graph_steps'] > 0, packed)
+            else:
+                self.assertEqual(actual['graph_steps'], int(packed))
             for key in ('distill_kl', 'distill_anchor_kl', 'value_mse', 'policy_kl'):
                 self.assertAlmostEqual(actual[key], expected[key], delta=1e-4)
             for p, q in zip(model.parameters(), ref.parameters(), strict=True):

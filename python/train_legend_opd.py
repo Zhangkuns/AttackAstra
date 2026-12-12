@@ -553,12 +553,19 @@ class StudentGraph:
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         return {k: v.detach() for k, v in terms.items()}, norm
 
-    def run(self, data, idx, anchor, legal, obs):
+    def prepare(self, data, idx, anchor):
+        if len(idx) != self.args.minibatch:
+            return None
+        legal, obs = data.legal[idx], data.obs[idx]
+        if not self.eligible(legal, obs):
+            return None
         reference = data.behavior_logp[idx]
         prior = reference if data.teacher_reference is None else data.teacher_reference[idx]
-        arrays = (obs, legal, data.dense_previews(idx), reference, prior,
-                  _root_adjustments(data, idx), data.searched[idx], anchor[idx], data.override[idx],
-                  data.returns[idx])
+        return (obs, legal, data.dense_previews(idx), reference, prior,
+                _root_adjustments(data, idx), data.searched[idx], anchor[idx], data.override[idx],
+                data.returns[idx])
+
+    def run(self, arrays):
         with torch.cuda.device(self.args.device):
             if self.graph is None:
                 self.inputs = [torch.as_tensor(a, device=self.args.device) for a in arrays]
@@ -633,6 +640,8 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None, student_gr
     max_window_kl = 0.0
     for _ in range(args.epochs):
         order = rng.permutation(count)
+        overlap = student_graph is not None and args.student_lookahead
+        prepared = None
         for start in range(0, count, args.minibatch):
             minibatch = order[start:start + args.minibatch]
             denominators = {
@@ -645,12 +654,11 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None, student_gr
                 denominators["battle_ppo"] = max(1, int(battle_train[minibatch].sum()))
             optimizer.zero_grad(set_to_none=True)
             detached = {}
-            graph_batch = False
-            if student_graph is not None:
-                batch_obs, batch_legal = rollout.obs[minibatch], rollout.legal[minibatch]
-                graph_batch = student_graph.eligible(batch_legal, batch_obs)
+            if student_graph is not None and (not overlap or start == 0):
+                prepared = student_graph.prepare(rollout, minibatch, anchor_train)
+            graph_batch = prepared is not None
             if graph_batch:
-                detached, grad_norm = student_graph.run(rollout, minibatch, anchor_train, batch_legal, batch_obs)
+                detached, grad_norm = student_graph.run(prepared)
             for offset in range(0, 0 if graph_batch else len(minibatch), args.microbatch):
                 idx = minibatch[offset:offset + args.microbatch]
                 valid_cpu = valid = None
@@ -754,6 +762,10 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None, student_gr
                     xla_sync()
             if not graph_batch:
                 grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if overlap:
+                # Stage only host arrays while kernels run, before the finite-check sync.
+                nxt = start + args.minibatch
+                prepared = student_graph.prepare(rollout, order[nxt:nxt + args.minibatch], anchor_train)
             *values, norm = torch.stack([*detached.values(), grad_norm]).cpu().tolist()
             if not np.isfinite(values).all():
                 raise RuntimeError("nonfinite OPD loss or KL")
@@ -888,6 +900,8 @@ def parse_args(argv=None):
                         help='share board bias and use fused attention on verified canonical graph batches')
     parser.add_argument('--student-tight-pack', action='store_true',
                         help='reduce graph action padding, falling back to eager on overflow')
+    parser.add_argument('--student-lookahead', action='store_true',
+                        help='assemble the next graph batch on CPU while GPU kernels run')
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
                         help="KL direction for both searched rows and behavior anchors")
     parser.add_argument("--disable-ppo", action="store_true", help="omit both camp and battle PPO losses")
@@ -909,8 +923,8 @@ def parse_args(argv=None):
         parser.error('--student-prefetch requires --student-512x16')
     if args.student_async_save and not args.student_512x16:
         parser.error('--student-async-save requires --student-512x16')
-    if (args.student_canonical_attention or args.student_tight_pack) and not args.student_cuda_graph:
-        parser.error('student attention and packing fast paths require --student-cuda-graph')
+    if (args.student_canonical_attention or args.student_tight_pack or args.student_lookahead) and not args.student_cuda_graph:
+        parser.error('student graph fast paths require --student-cuda-graph')
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
@@ -1523,7 +1537,7 @@ def train_student(args, stopping, ready, source_contract, device):
     settings.pop('resume')
     # Preserve existing resume contracts when new fast paths are off.
     for flag in ('student_async_save', 'student_prefetch', 'student_cuda_graph',
-                 'student_canonical_attention', 'student_tight_pack'):
+                 'student_canonical_attention', 'student_tight_pack', 'student_lookahead'):
         if not settings[flag]:
             settings.pop(flag)
     settings['clear_reward'] = REWARD.clear

@@ -1,0 +1,8 @@
+{
+  "id":"student-gpu-integrated-v1", "commit":"ad304cf361dcb6f3d6158b54323d02d6c7fbf2f6",
+  "single_variable":"groups", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-gpu-integrated-v1",
+  "config":{"batch":512,"groups":10,"extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead","--student-prefetch","--student-async-save"]},
+  "notes":"Standalone pipeline budget: bench_student.py pilot groups 1-10, setup and ten complete saves included, stop before evaluation. No attribution across configs or quality claim.",
+  "acceptance":{"metric":"rows_s", "pass":">6200", "fail":"<=6200", "notes":"End-to-end throughput over 6200. Also report full duty, original target_met, and middle window after 10 updates through last step including internal group transitions."}
+}

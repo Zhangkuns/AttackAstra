@@ -141,7 +141,7 @@ def main(exp):
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
                                    torch=torch.__version__, gpu=torch.cuda.get_device_name()))
     if cfg.get('groups'):
-        return pipeline(out, args, ready, plan, cfg['groups'])
+        return pipeline(out, args, plan, cfg['groups'])
     torch.manual_seed(args.seed)
     _, model, _ = opd.build_model_and_teacher(args, device)
     opt = opd.make_optimizer(model, args)
@@ -175,7 +175,7 @@ def main(exp):
     print(result, flush=True)
 
 
-def pipeline(out, args, ready, plan, groups):
+def pipeline(out, args, plan, groups):
     """Stop at a durable group boundary. Include startup, loads and all checkpoint writes."""
     from torch.optim.optimizer import register_optimizer_step_post_hook
 
@@ -213,8 +213,15 @@ def pipeline(out, args, ready, plan, groups):
     util = float(samples[:, 0].mean())
     rows = sum(group.rows for group in plan[:groups])
     rate = rows / (end - begin)
+    # Include every internal group transition, excluding only startup and final drain.
+    middle = samples[(ts >= steps[9]) & (ts <= steps[-1])]
+    boundaries = [group.steps_after for group in plan[:groups - 1]]
     result = dict(json.loads((out / 'start.json').read_text()), rows=rows, steps=expected,
                   seconds=end - begin, rows_s=rate, gpu_pct=util, samples=len(samples),
+                  to_first_step_s=steps[0] - begin, final_drain_s=end - steps[-1],
+                  boundary_step_s=[steps[i] - steps[i-1] for i in boundaries],
+                  middle_gpu_pct=float(middle[:, 0].mean()), middle_power_w=float(middle[:, 2].mean()),
+                  middle_rows_s=(rows - 10 * args.minibatch) / (steps[-1] - steps[9]),
                   after_warmup_gpu_pct=float(samples[ts >= steps[9], 0].mean()),
                   peak_device_mib=float(samples[:, 1].max()), checkpoint_sha256=digest(path),
                   times_sha256=digest(out / 'times.json'), gpu_csv_sha256=digest(out / 'gpu.csv'),

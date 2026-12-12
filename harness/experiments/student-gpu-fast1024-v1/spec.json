@@ -1,0 +1,9 @@
+{
+  "id":"student-gpu-fast1024-v1", "commit":"ad304cf361dcb6f3d6158b54323d02d6c7fbf2f6",
+  "baseline_spec":"harness/experiments/student-gpu-fast512-v1/spec.json",
+  "single_variable":"batch", "gpu_memory_gib":56,
+  "output":".local/offline-training/student-gpu-fast1024-v1",
+  "config":{"batch":1024,"warmup_steps":10,"extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead"]},
+  "notes":"bench_student.py pilot group 1. Double physical batch only.",
+  "acceptance":{"metric":"rows_s", "pass":">6985.18", "fail":"<=6985.18", "notes":"Clear measured tight packing throughput; compare separately to matched control."}
+}
