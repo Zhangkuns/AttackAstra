@@ -1,0 +1,13 @@
+{
+  "id": "student-fp8-numerics-v1",
+  "commit": "ffccdb51a1a2343a6558f71a76c2344c6fa151ef",
+  "single_variable": "student_fp8",
+  "output": ".local/offline-training/student-fp8-numerics-v1",
+  "gpu_memory_gib": 40,
+  "physical_gpu": 1,
+  "parent": "dagger-student-512x16-bf16-e1-v1",
+  "config": {"student_fp8": true, "batches": 8, "seed": 0},
+  "limits": {"max_mean_kl": 0.02, "min_agreement": 0.90, "max_layer_relative_l2": 0.50},
+  "notes": "Within-batch comparison with frozen BF16 epoch-1 weights on the first eight full batches of pilot group 1. Compare legal policies on multiple-choice rows and clipped encoder gradient vectors per layer on identical data. Finite outputs and gradients mandatory. Dynamic tensorwise E4M3 QKV, attention output and both FFN matrices, forward and backward; no quality claim.",
+  "acceptance": {"metric": "numerics_ok", "pass": ">=1", "fail": "<1"}
+}

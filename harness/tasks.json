@@ -1386,6 +1386,24 @@
       "acceptance": {"metric": "first_battle_wins", "pass": ">=5000", "fail": "<2500"},
       "artifacts": ["harness/experiments/dagger-student-512x16-bf16-e1-v1"],
       "launch": "e1a824b, GPU 1, tmux astra-bf16-e1. Wait for 10k reload and independent review before separate FP8 experiments."
+    },
+    {
+      "id": "student-fp8-numerics-v1",
+      "title": "Check E4M3 encoder against frozen BF16 on 8 paired training graph batches",
+      "owner": "generator",
+      "status": "pending",
+      "depends_on": ["dagger-student-512x16-bf16-e1-v1"],
+      "acceptance": {"metric": "numerics_ok", "pass": ">=1", "fail": "<1"},
+      "artifacts": ["harness/experiments/student-fp8-numerics-v1", "harness/check_student_fp8.py", "python/student_fp8.py"]
+    },
+    {
+      "id": "student-fp8-pilot-v1",
+      "title": "Run matched BF16 and E4M3 training and paired greedy 10k trials only after numerical acceptance",
+      "owner": "generator",
+      "status": "pending",
+      "depends_on": ["student-fp8-numerics-v1"],
+      "acceptance": {"metric": "trial_score", "pass": ">=1", "fail": "<0"},
+      "artifacts": ["harness/experiments/student-bf16-control-v1", "harness/experiments/student-fp8-pilot-v1"]
     }
   ]
 }

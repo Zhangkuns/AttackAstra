@@ -157,3 +157,30 @@ Historic collection registries stay byte-identical for shard hash validation.
 This is a **selection cohort**, not an untouched test set. Small diagnostics
 in legacy tools are not comparable. Trainer logs are not verdicts: comparisons
 still require the harness `eval.json` and independent review.
+
+## Experimental FP8 protocol
+
+`--student-fp8` changes only the four encoder matrix products per layer
+(QKV, output, FFN up and down) and their two backward products on eligible
+graph batches. Keep native GELU, BF16 autocast, fused norm and the same
+FP32 parameters, optimizer and evaluation. Eager fallback and tails retain
+the ordinary BF16 path. Check `graph_steps` to measure exposure.
+
+Jack Cook, *End-to-End 4-Bit Training* (Zotero MNFP65QE, original X33RP7GZ),
+motivates checking transpose consistency and gradient bias separately from
+forward error. This is not the article's NVFP4/MXFP8 MoE recipe. Here one
+E4M3 cast and one tensor scale serve both orientations, so transpose does
+not regroup blocks or incur a second rounding. Rounding of the upstream
+gradient can still introduce bias. Track signed projection of the clipped
+gradient difference onto the BF16 gradient, normalized by its squared norm,
+per layer. A short probe cannot prove unbiasedness. Block scaling, stochastic
+rounding or excluding late layers would each need a separate experiment.
+
+After independent acceptance of the BF16 epoch, use `harness/check_student_fp8.py`
+on `student-fp8-numerics-v1` (8 identical 512-row graph replays per arm,
+frozen checkpoint). Only after an independent pass, run `harness/run_student.py`
+on `student-bf16-control-v1`, then after review on `student-fp8-pilot-v1`.
+Use clean checkouts of the same commit with the same shared offline data.
+Both train from scratch. Paired intervals quantify cohort variation for
+one training seed, not across-training variation. Throughput includes setup
+and intermediate saves through the synchronized last update, not evaluation.
