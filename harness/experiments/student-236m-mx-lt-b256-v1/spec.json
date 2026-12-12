@@ -1,0 +1,31 @@
+{
+  "id": "student-236m-mx-lt-b256-v1",
+  "commit": "8ec0374af46afcc6fbb49ab389c98def1b23685f",
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-236m-mx-lt-b256-v1",
+  "config": {
+    "batch": 256,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 1024,
+    "precision": "mx-lt",
+    "lt_suite": true
+  },
+  "acceptance": {
+    "metric": "speed_ratio",
+    "pass": ">=1.02",
+    "fail": "<=0.98"
+  },
+  "physical_gpu": 1,
+  "control": "student-236m-bf16-b256-v1",
+  "baseline_spec": "harness/experiments/student-236m-bf16-b256-v1/spec.json",
+  "single_variable": "precision",
+  "control_precision": false
+}
