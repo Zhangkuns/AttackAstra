@@ -324,6 +324,13 @@
       "outcome": "PROVEN IN THE RUNNING GAME. godot.log from a real campaign battle: 'decision #1 native scenario=17 turn=1 units=4 legal=40 top3=[40:0.993, 21:0.007, 43:0.000] 14.6 ms' followed by 'drew 3 rings, 3 labels', four decisions, zero crashes, zero script errors. scenario=17 is the board the game was actually on, not the seed's scenario 24, which is why LegendCampaign::from_live exists: it synthesises a setup whose scenario_indices yield a truthful obs[3]. restore stays strict and every simulation path is unchanged. tests/legend_live.rs 5/5, full Rust suite green, mod smoke 219/219 and capture 53/53."
     },
     {
+      "id": "mod-live-harbor-scrolls-and-movement",
+      "title": "Honor live movement and conditional scrolls; frame post-battle scroll choices",
+      "owner": "generator",
+      "status": "done",
+      "outcome": "50ab997 and d6816a2. Replayed Harbor 1-2 with seed 1770850182 and original actions 82,56,24,0: correct four inventory codes, Intimidate gated by latest actor, Coach recommended Aggregate before turn end, unreachable Architect action 80 absent on turn 2. Harbor 1-1 scroll choice uses Intuition, without covering native details. Other camp screens not covered. Steam side-by-side install selected for next launch."
+    },
+    {
       "id": "mod-custom-startup-window",
       "title": "Opt-in 1600x900 window after the game's native preset",
       "owner": "generator",
