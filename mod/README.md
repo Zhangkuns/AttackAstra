@@ -307,6 +307,10 @@ slots free. It yields to the game's unit and description panels and returns when
 both close, respecting F9. Board marks remain visible. Scroll and summon labels
 describe returned actions; this UI does not add actions to the live legal mask.
 
+Intuition is the default. F8 selects Coach for each subsequent settled decision;
+F7 searches just the current decision. During targeting and resolution the route
+stays fixed and F7/F8 wait for the player to return to idle (press again then).
+
 **Hotkeys.** F6 toggle overlay, F7 coach, F8 cycle mode, F9 toggle strip — as
 `InputMap` actions named `astra_tutor_*`, installed only when absent, rebound
 through `InputMap`, and checked with `event.is_action_pressed(action)` so a

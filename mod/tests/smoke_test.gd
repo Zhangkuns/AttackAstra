@@ -808,8 +808,20 @@ func _test_overlay() -> void:
 	await process_frame
 
 
+class PreviewScene extends Node:
+	var engine := self
+	var selected_skill: Variant
+	var state_machine := self
+	var context: Object
+	var map: CanvasItem
+	func _get_current_state() -> Node:
+		return self
+
+
 func _test_route_and_bottom() -> void:
 	_section("route and bottom HUD")
+	var scene := PreviewScene.new()
+	scene.name = "State_NOTHING"
 	var unit := Control.new()
 	var card := Control.new()
 	for item in [unit, card]:
@@ -817,6 +829,7 @@ func _test_route_and_bottom() -> void:
 		root.add_child(item)
 	var path := PackedVector2Array([Vector2(224, 224), Vector2(272, 200)])
 	var anchors := {
+		"scene_id": scene.get_instance_id(),
 		"details": [unit, card], "path": path,
 		"cell_axes": Transform2D(Vector2(48, 0), Vector2(0, 24), Vector2.ZERO),
 		"units": [{}, {}, {"job": "TYRANT_JOB", "center": Vector2(272, 248)}],
@@ -834,6 +847,17 @@ func _test_route_and_bottom() -> void:
 	_check_eq("path starts at actor", primary["source"], Vector2(272, 248))
 	_check_eq("path keeps bend and stop", primary["path"], path)
 	_check_eq("no shortcut across bend", marks.get_arrow_count(), 0)
+	scene.selected_skill = RefCounted.new()
+	_check_eq("targeting freezes original path", _overlay.collect_from_battle_scene(scene), anchors)
+	var other := PreviewScene.new()
+	_check_eq("no cache across battles", _overlay.collect_from_battle_scene(other), {})
+	other.free()
+	scene.selected_skill = null
+	scene.name = "State_TURN_ENDING"
+	_check_eq("wait through turn settlement", _overlay.collect_from_battle_scene(scene), anchors)
+	scene.name = "State_NOTHING"
+	_check_eq("resample after cancel or settlement", _overlay.collect_from_battle_scene(scene), {})
+	scene.free()
 	_check("ribbon pinned to bottom", is_equal_approx(strip.get_rect().end.y, strip.get_parent().size.y - 5))
 	_check("ribbon leaves scroll area clear", strip.get_rect().end.x < strip.get_parent().size.x * 0.85)
 	unit.show()

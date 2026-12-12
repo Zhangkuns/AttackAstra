@@ -276,6 +276,18 @@ static func is_capturable(battle_scene: Node) -> bool:
 	return true
 
 
+## Target previews temporarily move real units. Only sample between actions,
+## after the game has also finished any enemy and deployment animations.
+static func decision_pending(scene: Node) -> bool:
+	if read_prop(read_prop(scene, "engine"), "selected_skill") != null:
+		return true
+	var machine: Variant = read_prop(scene, "state_machine")
+	if machine == null or not machine.has_method("_get_current_state"):
+		return false
+	var state: Node = machine.call("_get_current_state")
+	return state == null or state.name != &"State_NOTHING"
+
+
 ## Read the numeric core of the live battle into `LiveBattle`.
 ##
 ## Returns a `Result` whose `live` is filled on success. `script_errors` collects

@@ -656,6 +656,8 @@ func _poll_capture() -> void:
 		# in a log, which is exactly the ambiguity this mod exists to remove.
 		_report_absence(tree.root)
 		return
+	if TutorCapture.decision_pending(battle_scene):
+		return
 	if not _saw_battle:
 		# Says the mod found a live battle, which is otherwise indistinguishable
 		# from "the poll never ran" in a log.
@@ -704,11 +706,16 @@ func _poll_capture() -> void:
 		# answer is still real, so it is used, but the fact is reported: a caller
 		# debugging "why does the hint look flat" needs it.
 		_report_refusal("preview", "no previews for this position (the encoder answered without them)")
-	var result: Dictionary = request_intuition(
-		data["obs"], data["legal_bits"], data["preview"], _labels_for(battle_scene), description)
+	var labels := _labels_for(battle_scene)
+	var result: Dictionary
+	if mode == "coach":
+		result = request_coach(data["obs"], data["legal_bits"], data["preview"],
+			PackedByteArray(), DEFAULT_COACH_SIMS, labels, description)
+	else:
+		result = request_intuition(data["obs"], data["legal_bits"], data["preview"], labels, description)
 	if not bool(result.get("ok", false)):
 		_capture_refusals += 1
-		_capture_reason = "request_intuition rejected the response: %s" % str(result.get("errors", []))
+		_capture_reason = "%s rejected the response: %s" % [mode, str(result.get("errors", []))]
 		_report_refusal("inference", _capture_reason)
 		return
 	# Only a *successful* decision advances the signature: a transient failure must be
@@ -1001,10 +1008,22 @@ func set_mode(new_mode: String) -> void:
 		return
 	if wanted == mode:
 		return
+	if _live_input_locked():
+		return
 	mode = wanted
 	mode_changed.emit(mode)
 	if wanted == "coach":
 		rerun_as_coach()
+	elif not _last_signature.is_empty():
+		_clear_live_hint()
+		_poll_capture()
+
+
+func _live_input_locked() -> bool:
+	if not _capture_enabled or not is_inside_tree():
+		return false
+	var scene := TutorCapture.find_battle_scene(get_tree().root)
+	return scene != null and TutorCapture.decision_pending(scene)
 
 
 ## F7 / Coach on the last decision. Uses the stored inputs, so it can only run once
@@ -1016,7 +1035,7 @@ func set_mode(new_mode: String) -> void:
 ## without the description Coach was handed an empty `PackedByteArray()` and answered
 ## "no snapshot supplied" -- a dead feature that looked like a missing artifact.
 func rerun_as_coach() -> Dictionary:
-	if _last_inputs.is_empty():
+	if _last_inputs.is_empty() or _live_input_locked():
 		return {"ok": false, "errors": ["error.no_decision"], "data": {}}
 	return request_coach(
 		_last_inputs["obs"], _last_inputs["bits"], _last_inputs["preview"],

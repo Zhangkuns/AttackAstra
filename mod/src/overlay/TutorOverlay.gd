@@ -425,6 +425,8 @@ static func _find_by_script_class(node: Node, wanted: String) -> Node:
 ## Despite its name, get_world_position returns Map.map_to_local. Convert once
 ## from map space to the overlay canvas; neither coordinate is a window pixel.
 func collect_from_battle_scene(battle_scene: Node) -> Dictionary:
+	if TutorCapture.decision_pending(battle_scene):
+		return _current_anchors if _current_anchors.get("scene_id") == battle_scene.get_instance_id() else {}
 	var context: Object = battle_scene.get("context")
 	var board: CanvasItem = battle_scene.get("map")
 	if context == null or board == null or not board.is_inside_tree():
@@ -434,6 +436,7 @@ func collect_from_battle_scene(battle_scene: Node) -> Dictionary:
 	if map_controller == null:
 		return {}
 	var anchors: Dictionary = {
+		"scene_id": battle_scene.get_instance_id(),
 		"units": [],
 		"tiles": {},
 		"cards": [],
