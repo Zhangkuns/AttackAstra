@@ -1,0 +1,12 @@
+{
+  "id": "mod-coach-settlement-v1",
+  "single_variable": "Native Coach objective: sampled outcomes then Rust VictoryXp total before tactical fallback. Keep DEEP4X, policy and offline teacher fixed.",
+  "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
+  "checks": [
+    "Reduced scenario 12: two Bloom wins followed by Regenerate+, prefer 6 more survivor XP and matching PV",
+    "Outcome priority, unequal samples and unsearched ordering tests pass",
+    "Linux release library and coach_live tests pass",
+    "Isolated Linux Mod verification and live path pass with real native backend",
+    "Mac arm64 release runs the settlement regression and matches tested simulator hash at install"
+  ]
+}

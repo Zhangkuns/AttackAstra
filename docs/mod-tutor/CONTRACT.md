@@ -89,8 +89,11 @@ entries may not sum to 1 because only the top 3 are reported. Never call it a wi
   simulations (12/32, 12/32, 4/32) with `k=4`; a UI that draws a visit bar must not normalise those to 100%, or it
   will show a three-way split that does not exist.
 * `prob` = policy mass over legal actions (renormalised after masking). Intuition ranks by `prob`.
-* **Native Coach (live and snapshot)** preserves the simulator's beam search order: descending raw tactical
-  score, then ascending action ID, with unsearched rows last. `visits` measures sampling coverage,
+* **Native Coach (live and snapshot)** preserves the simulator's beam order. For each sampled
+  future, a victory beats an unfinished line and a loss. Keep the highest `victory_xp().total()`
+  among wins. Across samples compare win fraction, then lower loss fraction, then mean settlement
+  XP (zero for non-wins), then mean tactical value and ascending ID. Unsearched rows come last.
+  `q` remains a tactical diagnostic and does not encode the full ordering. `visits` measures sampling coverage,
   usually equal across actions. Neither it nor `prob` ranks moves. A legal action with zero policy
   mass can be first. The first row must match the simulator's chosen action and `pv[0]`; refuse
   inconsistent results instead of replacing the line. Native `q = tanh(score / 1000)`.

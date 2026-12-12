@@ -372,6 +372,7 @@ fn mix(a: u64, b: u64) -> u64 {
 #[derive(Clone, Copy, Default)]
 struct RootStats {
     score_sum: i64,
+    xp_sum: u64,
     samples: u16,
     boundaries: u8,
     expansions: u32,
@@ -379,15 +380,38 @@ struct RootStats {
     losses: u16,
 }
 
-/// Bounded utility for one sampled leaf. Terminal outcomes dominate, but a
-/// single lucky terminal sample does not overwhelm eight independent samples;
-/// the positional term stays in a narrow band and is averaged over samples.
+impl RootStats {
+    // Compare rates, not totals: a step cap can give roots unequal sample counts.
+    // u32 settlement * u16 samples * u16 denominator fits in u64.
+    fn coach_cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let a = u64::from(self.samples);
+        let b = u64::from(other.samples);
+        (a != 0).cmp(&(b != 0))
+            .then_with(|| (u64::from(self.wins) * b).cmp(&(u64::from(other.wins) * a)))
+            .then_with(|| (u64::from(other.losses) * a).cmp(&(u64::from(self.losses) * b)))
+            .then_with(|| (self.xp_sum * b).cmp(&(other.xp_sum * a)))
+            .then_with(|| (self.score_sum * b as i64).cmp(&(other.score_sum * a as i64)))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Objective {
+    Teacher,
+    Coach,
+}
+
+// A sample keeps the best continuation, including later higher-XP wins.
+// Keep settlement separate from the bounded tactical Q diagnostic: XP is
+// neither a win probability nor a bonus that can outweigh a lost battle.
 #[inline]
-fn leaf_value(position: &Position) -> i32 {
+fn leaf_value(position: &Position, objective: Objective) -> (i32, u32) {
     match position.outcome() {
-        Outcome::Victory => 1_000,
-        Outcome::Defeat => -1_000,
-        Outcome::Ongoing => (position.score() / 10).clamp(-200, 200),
+        Outcome::Victory if objective == Objective::Coach => {
+            (1_000, position.battle.victory_xp().expect("victory").total())
+        }
+        Outcome::Victory => (1_000, 0),
+        Outcome::Defeat => (-1_000, 0),
+        Outcome::Ongoing => ((position.score() / 10).clamp(-200, 200), 0),
     }
 }
 
@@ -397,7 +421,7 @@ pub fn legend_deep_search(
     config: &SearchConfig,
     seed: u64,
 ) -> Option<SearchResult> {
-    search_root(campaign, config, seed, None)
+    search_root(campaign, config, seed, None, Objective::Teacher)
 }
 
 pub(super) fn search_root(
@@ -405,6 +429,7 @@ pub(super) fn search_root(
     config: &SearchConfig,
     seed: u64,
     mask: Option<&[u8; 74]>,
+    objective: Objective,
 ) -> Option<SearchResult> {
     if campaign.phase() != LegendPhase::Battle {
         return None;
@@ -420,7 +445,7 @@ pub(super) fn search_root(
     }
     let num_root = legal.len();
     let mut stats = vec![RootStats::default(); num_root];
-    let mut sample_best = vec![i32::MIN; num_root];
+    let mut sample_best = vec![(i32::MIN, 0); num_root];
     let mut expansions = 0usize;
     let mut truncated = false;
     let mut deepest = 0u8;
@@ -437,7 +462,7 @@ pub(super) fn search_root(
         root_world
             .battle
             .resample_tactical_rng(chance ^ 0x5bf0_3635_1a2f_9e11);
-        sample_best.fill(i32::MIN);
+        sample_best.fill((i32::MIN, 0));
         children.clear();
         root_boundary.clear();
 
@@ -451,10 +476,9 @@ pub(super) fn search_root(
                 continue;
             }
             expansions += 1;
-            let value = leaf_value(&child);
-            if value > sample_best[ridx] {
-                sample_best[ridx] = value;
-            }
+            let leaf = leaf_value(&child, objective);
+            sample_best[ridx] = sample_best[ridx].max(leaf);
+            let value = leaf.0;
             stats[ridx].expansions += 1;
             if child.outcome() != Outcome::Ongoing {
                 continue;
@@ -512,10 +536,9 @@ pub(super) fn search_root(
                             continue;
                         }
                         expansions += 1;
-                        let value = leaf_value(&child);
-                        if value > sample_best[ridx] {
-                            sample_best[ridx] = value;
-                        }
+                        let leaf = leaf_value(&child, objective);
+                        sample_best[ridx] = sample_best[ridx].max(leaf);
+                        let value = leaf.0;
                         let entry = &mut stats[ridx];
                         entry.expansions += 1;
                         if child.outcome() != Outcome::Ongoing {
@@ -552,10 +575,11 @@ pub(super) fn search_root(
                 .collect();
         }
 
-        for (ridx, &value) in sample_best.iter().enumerate() {
+        for (ridx, &(value, xp)) in sample_best.iter().enumerate() {
             if value != i32::MIN {
                 let entry = &mut stats[ridx];
                 entry.score_sum += i64::from(value);
+                entry.xp_sum += u64::from(xp);
                 entry.samples += 1;
                 entry.wins += u16::from(value >= 1_000);
                 entry.losses += u16::from(value <= -1_000);
@@ -569,9 +593,11 @@ pub(super) fn search_root(
     if expansions == 0 {
         return None;
     }
-    let mut candidates = legal
-        .into_iter()
-        .zip(stats)
+    let mut roots = legal.into_iter().zip(stats).collect::<Vec<_>>();
+    if objective == Objective::Coach {
+        roots.sort_unstable_by(|(a, left), (b, right)| right.coach_cmp(left).then(a.cmp(b)));
+    }
+    let mut candidates = roots.into_iter()
         .map(|(action, entry)| CandidateScore {
             action,
             score: if entry.samples == 0 {
@@ -584,8 +610,9 @@ pub(super) fn search_root(
             expansions: entry.expansions,
         })
         .collect::<Vec<_>>();
-    candidates
-        .sort_unstable_by_key(|candidate| (std::cmp::Reverse(candidate.score), candidate.action));
+    if objective == Objective::Teacher {
+        candidates.sort_unstable_by_key(|candidate| (std::cmp::Reverse(candidate.score), candidate.action));
+    }
     let action = candidates[0].action;
     Some(SearchResult {
         action,
@@ -623,6 +650,61 @@ mod tests {
             .step(LEGEND_PICK_LEADER + leader as u16)
             .expect("legal leader");
         campaign
+    }
+
+    #[test]
+    fn coach_compares_outcomes_then_exact_settlement_rates() {
+        let stats = |samples, wins, losses, xp_sum| RootStats {
+            samples, wins, losses, xp_sum, ..RootStats::default()
+        };
+        let two = stats(2, 2, 0, 201);
+        assert!(two.coach_cmp(&stats(3, 3, 0, 301)).is_gt());
+        assert!(two.coach_cmp(&stats(4, 4, 0, 402)).is_eq());
+        assert!(two.coach_cmp(&stats(24, 23, 0, 9000)).is_gt());
+        assert!(stats(2, 1, 0, 10).coach_cmp(&stats(2, 1, 1, 9000)).is_gt());
+        assert!(stats(1, 0, 1, 0).coach_cmp(&RootStats::default()).is_gt());
+    }
+
+    #[test]
+    fn coach_bloom_preserves_six_survivor_xp_before_regenerate() {
+        use crate::legend::{LivePosition, LiveUnit, coach_search_line_filtered};
+        // Reduced scenario 12: Bloom to (2,-1) displaces the 2-HP ally
+        // onto the ray; stopping at (3,0) keeps them alive. Both can win.
+        let unit = |job_id, tile, health, used| LiveUnit {
+            job_id, tile, health, max_health: 10, used, revenge: 0,
+        };
+        let c = LegendCampaign::from_live(LivePosition {
+            scenario_index: 12, encounter_index: 2, turn: 3, blocked: 0,
+            units: &[
+                unit("TEMPLAR_JOB", 15, 2, true),
+                unit("DRUID_JOB", 20, 2, false),
+                unit("GLADIATOR_JOB", 16, 4, true),
+                unit("GIANT_JOB", 14, 3, false),
+            ],
+            party_jobs: ["TEMPLAR_JOB", "DRUID_JOB", "GLADIATOR_JOB"],
+            leader: 0, seed: 3453296434, xp: 97,
+            minion_job_code: None, minions_per_turn: 0,
+            summon_codes: [[0; 4]; 3], equipped: &[],
+            scroll_codes: [0, crate::legend::camp::scroll_code("SPELL_REGENERATE_2"), 0, 0],
+        }).unwrap();
+        let mut mask = [0u8; 74];
+        let totals = [42u16, 47].map(|action| {
+            let mut copy = c.clone();
+            mask[usize::from(action / 8)] |= 0x80 >> (action % 8);
+            copy.step(action).unwrap();
+            copy.step(217).unwrap();
+            let xp = copy.battle().victory_xp().unwrap();
+            assert_eq!(copy.progress().xp(), 97 + xp.total());
+            assert_eq!(xp.survivors, if action == 42 { 12 } else { 18 });
+            xp.total()
+        });
+        assert_eq!(totals[1], totals[0] + 6);
+        let result = coach_search_line_filtered(&c, SearchConfig::DEEP4X, 7, 3, Some(&mask)).unwrap();
+        assert_eq!(result.action, 47);
+        assert_eq!(result.candidates[0].action, 47);
+        assert_eq!(result.candidates[1].action, 42);
+        assert_eq!(result.line, [47, 217]);
+        println!("scenario=12 XP for 42/47: {totals:?}; PV={:?}", result.line);
     }
 
     #[test]

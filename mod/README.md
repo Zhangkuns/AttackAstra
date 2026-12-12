@@ -332,7 +332,10 @@ searched decision. The three-ply line can require three searches. `profile`
 comes from the loaded simulator; `root_samples` is actual coverage of the
 first decision. A step cap can stop the search before all samples complete.
 The first row and the line must agree (`f08b7b0`). Percentages remain policy
-mass, not search ranking or win probability. Follow rank 1 even at `<1%`.
+mass, not search ranking or win probability. With equal sampled win and loss
+fractions, Coach prefers higher average Rust settlement XP (Astrals, minions,
+overkill, survivors, efficiency and extra XP). A victory does not guarantee
+full survival. The tactical Q diagnostic alone cannot reproduce this order.
 
 **Hotkeys.** F6 toggle overlay, F7 coach, F8 cycle mode, F9 toggle strip — as
 `InputMap` actions named `astra_tutor_*`, installed only when absent, rebound

@@ -6,7 +6,7 @@
 //! points, so the archive and training paths keep their current behaviour.
 
 use super::campaign::{LegendBatch, LegendCampaign};
-use super::deep_search::SearchConfig;
+use super::deep_search::{Objective, SearchConfig};
 use super::teacher::mix_seed;
 use super::LegendPhase;
 
@@ -16,8 +16,8 @@ pub struct CoachCandidate {
     pub action: i32,
     /// Root sample count. The consumer divides by the slot total to get a share.
     pub visits: u32,
-    /// Raw search score. Comparable only within one decision: it is a beam score,
-    /// not a calibrated value, so the overlay must not present it as a win rate.
+    /// Tactical Q diagnostic only. The ordered rows also account for outcomes
+    /// and settlement XP; consumers must not re-sort on this field.
     pub score: i32,
 }
 
@@ -76,7 +76,9 @@ fn search_one(
     if campaign.phase() != super::LegendPhase::Battle {
         return None;
     }
-    let search = super::deep_search::search_root(campaign, &config, mix_seed(decision_seed, 0), mask)?;
+    let search = super::deep_search::search_root(
+        campaign, &config, mix_seed(decision_seed, 0), mask, Objective::Coach,
+    )?;
     let mut out = CoachSearch {
         action: i32::from(search.action),
         ..CoachSearch::default()

@@ -429,7 +429,7 @@ struct SearchedCandidate {
 
 impl CoachReport<'_> {
     fn rows(&self) -> Result<Vec<(&SearchedCandidate, f64)>, &'static str> {
-        // Beam search orders by tactical score, then action id. Samples measure
+        // Beam search already accounts for outcomes and settlement XP. Samples measure
         // coverage, not preference; a legal move with zero policy mass can win.
         let mut rows: Vec<_> = self
             .candidates
@@ -1056,9 +1056,7 @@ impl AstraTutorNative {
             entry.set("action", i64::from(candidate.action));
             entry.set("prob", prob);
             entry.set("visits", f64::from(candidate.visits) / total);
-            // `tanh(mean/1000)`: monotone and sign-preserving, so ranking survives the
-            // compression. CONTRACT 2.2 forbids presenting it as a win rate, and
-            // `value_note` below says so in words.
+            // Tactical diagnostic only. Settlement and outcome ordering lives in Rust.
             if unsearched {
                 // Contract-legal only because `unsearched` is true below.
                 entry.set("q", &Variant::nil());
