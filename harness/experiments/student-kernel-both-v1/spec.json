@@ -1,0 +1,9 @@
+{
+  "id":"student-kernel-both-v1", "commit":"107ec6e5a3df29f544366370e878691673fbe8ce",
+  "baseline_spec":"harness/experiments/student-kernel-norm-v1/spec.json",
+  "single_variable":"extra_args", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-kernel-both-v1",
+  "config":{"batch":512,"warmup_steps":10,"blas":"cublas","extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead","--student-fused-norm","--student-fused-gelu"]},
+  "notes":"Add GELU fusion to norm only. Absolute gate vs original 7185.66; incremental difference vs norm below 2% is a tie.",
+  "acceptance":{"metric":"rows_s","pass":">7329.37","fail":"<7041.95"}
+}

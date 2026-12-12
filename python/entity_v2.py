@@ -761,9 +761,10 @@ class _EncoderLayer(nn.Module):
         key_mask: torch.Tensor | None = None,
         *,
         shared_bias: torch.Tensor | None = None,
+        normalized: bool = False,
     ) -> torch.Tensor:
         batch, length, _ = x.shape
-        qkv = self.qkv(self.ln1(x))
+        qkv = self.qkv(x if normalized else self.ln1(x))
         if (
             shared_bias is not None
             and key_mask is not None
@@ -2380,7 +2381,7 @@ class EntityV2(nn.Module):
         return torch.cat((s_battle_lo, s_camp, s_battle_hi), dim=1).float()
 
     def _encode_and_project(
-        self, obs: torch.Tensor, *, canonical_board: bool = False
+        self, obs: torch.Tensor, *, canonical_board: bool = False, student_fusions=None
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -2395,7 +2396,16 @@ class EntityV2(nn.Module):
         obs_l = obs if obs.dtype == torch.long else obs.long()
         p = self._parse_obs(obs_l, None, None)
         tokens, token_mask = self._encode_tokens(p)
-        h = self._encode(tokens, token_mask, p, canonical_board=canonical_board)
+        if student_fusions is None:
+            h = self._encode(tokens, token_mask, p, canonical_board=canonical_board)
+        else:
+            from student_kernels import student_encoder
+            if (not canonical_board or self.config.loop_steps != 1 or self.training
+                    or hasattr(self, 'attn_res_output_query') or not torch.is_autocast_enabled('cuda')
+                    or torch.get_autocast_dtype('cuda') != torch.bfloat16):
+                raise ValueError('student fusions require flat canonical BF16 eval-mode encoder')
+            h = self.ln_f(student_encoder(self.encoder, tokens, token_mask, self._canonical_bias_64(),
+                                          **student_fusions))
 
         batch = h.shape[0]
         d = self.d_model
@@ -2606,6 +2616,7 @@ class EntityV2(nn.Module):
         packed_bits: bool = False,
         canonical_board: bool = True,
         preview_dense: torch.Tensor | None = None,
+        student_fusions=None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Static-shape flat-sparse forward (CUDA-Graph safe, ~10x less candidate MLP compute).
 
@@ -2614,7 +2625,7 @@ class EntityV2(nn.Module):
         from entity_v2_triton import pack_legal_592
 
         b_left, b_right, c_left, c_static, campaign_logit, future_clear, battle_logit, trunk = (
-            self._encode_and_project(obs, canonical_board=canonical_board)
+            self._encode_and_project(obs, canonical_board=canonical_board, student_fusions=student_fusions)
         )
         batch = b_left.shape[0]
         b_rows, b_acts, c_rows, c_acts, counters, choices = pack_legal_592(

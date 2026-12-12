@@ -501,6 +501,9 @@ class StudentGraph:
 
         self.model = model
         self.args = args
+        self.fusions = None
+        if args.student_fused_norm or args.student_fused_gelu:
+            self.fusions = dict(fused_norm=args.student_fused_norm, fused_gelu=args.student_fused_gelu)
         if args.student_tight_pack:
             self.cap_b, self.cap_c = _pack_capacities(args.minibatch, battle_per_row=36, camp_per_row=2)
         else:
@@ -532,7 +535,7 @@ class StudentGraph:
         with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp_bf16):
             logits, _, _, _, hidden, _, _ = model.policy.backbone.forward_packed(
                 obs, legal, cap_b=self.cap_b, cap_c=self.cap_c, canonical_board=args.student_canonical_attention,
-                preview_dense=preview)
+                preview_dense=preview, student_fusions=self.fusions)
             value = model.critic_value(obs, hidden)
         log_p = masked_log_policy(logits, legal)
         teacher = teacher_log_policy(prior, legal, delta)
@@ -902,6 +905,8 @@ def parse_args(argv=None):
                         help='reduce graph action padding, falling back to eager on overflow')
     parser.add_argument('--student-lookahead', action='store_true',
                         help='assemble the next graph batch on CPU while GPU kernels run')
+    parser.add_argument('--student-fused-norm', action='store_true', help='fuse residual, LN and BF16 cast')
+    parser.add_argument('--student-fused-gelu', action='store_true', help='fuse GELU backward and bias reduction')
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
                         help="KL direction for both searched rows and behavior anchors")
     parser.add_argument("--disable-ppo", action="store_true", help="omit both camp and battle PPO losses")
@@ -925,6 +930,8 @@ def parse_args(argv=None):
         parser.error('--student-async-save requires --student-512x16')
     if (args.student_canonical_attention or args.student_tight_pack or args.student_lookahead) and not args.student_cuda_graph:
         parser.error('student graph fast paths require --student-cuda-graph')
+    if (args.student_fused_norm or args.student_fused_gelu) and not (args.student_canonical_attention and args.amp_bf16):
+        parser.error('student fusions require --student-canonical-attention and --amp-bf16')
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
@@ -1537,7 +1544,8 @@ def train_student(args, stopping, ready, source_contract, device):
     settings.pop('resume')
     # Preserve existing resume contracts when new fast paths are off.
     for flag in ('student_async_save', 'student_prefetch', 'student_cuda_graph',
-                 'student_canonical_attention', 'student_tight_pack', 'student_lookahead'):
+                 'student_canonical_attention', 'student_tight_pack', 'student_lookahead',
+                 'student_fused_norm', 'student_fused_gelu'):
         if not settings[flag]:
             settings.pop(flag)
     settings['clear_reward'] = REWARD.clear
