@@ -1,0 +1,215 @@
+{
+  "commit": "bfda1db0a618d612c896ef174be2c597113df89a",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": "mx",
+    "stages": true
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c",
+    "libtriton.so": "593ae88c64a15230fdf84dd7a792b590496b614f0f09e2f9079745a0c4d9289e",
+    "ptxas-blackwell": "983b0e9283855979f42cebfd80d43f9b6e786eb84f03f7570bf941c4d3a3c461",
+    "libcupti.so.12": "fccdc5fcc7c32f8cf4b3ed9b17f7f187a185a6fa0a5bcc06e3434cbd1687c808",
+    "libcudart.so.12": "c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "scope": "Nonadditive isolated timings: full_pair fuses work, transpose_requant includes transpose, and byte_transpose only moves Q bytes. Do not sum stage medians. BF16 inputs and output, nearest unless _sr (fixed seed), default 4 warps. No norm, GELU, bias or gradients. Packing uses preallocated buffers; _mm consumes two prepacked operands.",
+  "bandwidth": "Decimal GB/s, logical input + output bytes once each, not measured DRAM traffic.",
+  "timing": "CUDA events, one eager call per sample, reused buffers, no cache flush",
+  "warmup": 10,
+  "samples": 31,
+  "cases": [
+    {
+      "input_shape": [
+        32768,
+        512
+      ],
+      "weight_shape": [
+        2048,
+        512
+      ],
+      "byte_checks_passed": true,
+      "stages": {
+        "scale_only": {
+          "median_ms": 0.01679999940097332,
+          "read_bytes": 33554432,
+          "write_bytes": 524288,
+          "effective_GB_s": 2028.495310423977
+        },
+        "quantize_existing_scales": {
+          "median_ms": 0.01692800037562847,
+          "read_bytes": 34078720,
+          "write_bytes": 16777216,
+          "effective_GB_s": 3004.2494607465956
+        },
+        "byte_transpose": {
+          "median_ms": 0.032416000962257385,
+          "read_bytes": 16777216,
+          "write_bytes": 16777216,
+          "effective_GB_s": 1035.1194164594242
+        },
+        "transpose_requant": {
+          "median_ms": 0.023679999634623528,
+          "read_bytes": 17301504,
+          "write_bytes": 17301504,
+          "effective_GB_s": 1461.2756982227938
+        },
+        "full_pair": {
+          "median_ms": 0.02566399984061718,
+          "read_bytes": 33554432,
+          "write_bytes": 34603008,
+          "effective_GB_s": 2655.7606149969847
+        },
+        "mm_prepacked": {
+          "median_ms": 0.12249600142240524,
+          "read_bytes": 18382848,
+          "write_bytes": 134217728,
+          "effective_GB_s": 1245.7596511561596
+        },
+        "mm_bf16": {
+          "median_ms": 0.19830399751663208,
+          "read_bytes": 35651584,
+          "write_bytes": 134217728,
+          "effective_GB_s": 856.6106287683524
+        },
+        "transpose_requant_w1": {
+          "median_ms": 0.019680000841617584,
+          "read_bytes": 17301504,
+          "write_bytes": 17301504,
+          "effective_GB_s": 1758.2828516360892
+        },
+        "transpose_requant_w2": {
+          "median_ms": 0.02160000056028366,
+          "read_bytes": 17301504,
+          "write_bytes": 17301504,
+          "effective_GB_s": 1601.9910695569713
+        },
+        "transpose_requant_sr_w1": {
+          "median_ms": 0.02377600036561489,
+          "read_bytes": 17301504,
+          "write_bytes": 17301504,
+          "effective_GB_s": 1455.3754823306297
+        },
+        "transpose_requant_sr_w2": {
+          "median_ms": 0.027871999889612198,
+          "read_bytes": 17301504,
+          "write_bytes": 17301504,
+          "effective_GB_s": 1241.4971346529182
+        },
+        "transpose_requant_sr": {
+          "median_ms": 0.029952000826597214,
+          "read_bytes": 17301504,
+          "write_bytes": 17301504,
+          "effective_GB_s": 1155.2820193992757
+        }
+      }
+    },
+    {
+      "input_shape": [
+        32768,
+        2048
+      ],
+      "weight_shape": [
+        512,
+        2048
+      ],
+      "byte_checks_passed": true,
+      "stages": {
+        "scale_only": {
+          "median_ms": 0.032416000962257385,
+          "read_bytes": 134217728,
+          "write_bytes": 2097152,
+          "effective_GB_s": 4205.1726293664115
+        },
+        "quantize_existing_scales": {
+          "median_ms": 0.1764799952507019,
+          "read_bytes": 136314880,
+          "write_bytes": 67108864,
+          "effective_GB_s": 1152.673104455962
+        },
+        "byte_transpose": {
+          "median_ms": 0.1204800009727478,
+          "read_bytes": 67108864,
+          "write_bytes": 67108864,
+          "effective_GB_s": 1114.0249578049027
+        },
+        "transpose_requant": {
+          "median_ms": 0.09590400010347366,
+          "read_bytes": 69206016,
+          "write_bytes": 69206016,
+          "effective_GB_s": 1443.235233678086
+        },
+        "full_pair": {
+          "median_ms": 0.2433599978685379,
+          "read_bytes": 134217728,
+          "write_bytes": 138412032,
+          "effective_GB_s": 1120.2735140853902
+        },
+        "mm_prepacked": {
+          "median_ms": 0.10188800096511841,
+          "read_bytes": 70287360,
+          "write_bytes": 33554432,
+          "effective_GB_s": 1019.1758697429983
+        },
+        "mm_bf16": {
+          "median_ms": 0.18723200261592865,
+          "read_bytes": 136314880,
+          "write_bytes": 33554432,
+          "effective_GB_s": 907.2664375035023
+        },
+        "transpose_requant_w1": {
+          "median_ms": 0.07340800017118454,
+          "read_bytes": 69206016,
+          "write_bytes": 69206016,
+          "effective_GB_s": 1885.5169964748889
+        },
+        "transpose_requant_w2": {
+          "median_ms": 0.08156800270080566,
+          "read_bytes": 69206016,
+          "write_bytes": 69206016,
+          "effective_GB_s": 1696.8912737473818
+        },
+        "transpose_requant_sr_w1": {
+          "median_ms": 0.10169599950313568,
+          "read_bytes": 69206016,
+          "write_bytes": 69206016,
+          "effective_GB_s": 1361.037136920339
+        },
+        "transpose_requant_sr_w2": {
+          "median_ms": 0.11587200313806534,
+          "read_bytes": 69206016,
+          "write_bytes": 69206016,
+          "effective_GB_s": 1194.5252369122977
+        },
+        "transpose_requant_sr": {
+          "median_ms": 0.12249600142240524,
+          "read_bytes": 69206016,
+          "write_bytes": 69206016,
+          "effective_GB_s": 1129.9310213621684
+        }
+      }
+    }
+  ],
+  "checked_cases": 2
+}

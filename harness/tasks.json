@@ -1456,6 +1456,16 @@
       "depends_on": ["student-mx-numerics-v1"],
       "acceptance": {"metric": "wins", "pass": ">=5315", "fail": "<=5115"},
       "artifacts": ["harness/experiments/dagger-student-512x16-mx-e1-v1"]
+    },
+    {
+      "id": "student-mxperf-v1-v2",
+      "title": "Profile SM120 MXFP8, isolate SR and transpose costs, and test partial backward, fused packing and width",
+      "owner": "generator",
+      "status": "done",
+      "outcome": "bfda1db: full MX 512 FAIL -11.69%, 1024 PASS +15.45%. c97d3c0: mixed dX rows and GELU PASS +2.51% and +3.94%, frozen gates PASS. 13 speed candidates: 3 pass, 7 fail, 3 tie. No quality or epoch claim.",
+      "depends_on": ["dagger-student-512x16-mx-e1-v1"],
+      "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
+      "artifacts": ["harness/experiments/student-mxperf-stages-v1", "harness/experiments/student-mxperf-large-mx-v1", "harness/experiments/student-mxperf-gelu-v2", "harness/experiments/student-mxperf-check-gelu-v2"]
     }
   ]
 }
