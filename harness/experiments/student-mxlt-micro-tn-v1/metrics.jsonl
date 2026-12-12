@@ -1,0 +1,1 @@
+{"mode": "TN", "mnk": [32768, 2048, 512], "relative_l2_limit": 0.005, "checked": 1, "relative_l2": 0.0, "median_ms": 0.12867200374603271, "samples": 51, "warmup": 20, "lt_api_calls": {"TN": 2, "NN": 0, "NT": 0}, "raw_packed_call": false}

@@ -1485,6 +1485,16 @@
       "depends_on": ["dagger-student-512x16-mx-e1-v1"],
       "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
       "artifacts": ["harness/experiments/student-mxperf-stages-v1", "harness/experiments/student-mxperf-large-mx-v1", "harness/experiments/student-mxperf-gelu-v2", "harness/experiments/student-mxperf-check-gelu-v2"]
+    },
+    {
+      "id": "student-mxlt-v1",
+      "title": "Isolate cuBLASLt 13.6.0.2, exercise MXFP8 TN/NN/NT in student updates, and measure width and packing",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["student-mxperf-v1-v2"],
+      "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
+      "outcome": "bf79d1e: 512 residual FAIL -10.09% vs BF16; Lt TN PASS +11.14% vs residual; native layouts and direct increments TIE. Direct vs BF16 PASS at widths 768/1024/1280 (+13.56/+21.88/+23.66%). Three 512 frozen gates PASS. 9c6193b: ten micro correctness gates PASS. No new full epoch or quality claim.",
+      "artifacts": ["python/student_lt.py", "harness/experiments/student-mxlt-512-mx-lt-v1", "harness/experiments/student-mxlt-1024-mx-lt-direct-v1", "harness/experiments/student-mxlt-micro-packed-v1"]
     }
   ]
 }

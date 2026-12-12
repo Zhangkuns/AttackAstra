@@ -1,0 +1,1 @@
+{"mode": "block128", "shape": [32768, 2048], "scope": "BF16 to forward E4M3 + swizzled E8M0, no transpose", "median_ms": 0.10812799632549286, "checked": 1, "warmup": 20, "samples": 51, "invalid_values": 0, "invalid_scales": 0, "relative_l2": 0.025457943130782923}
