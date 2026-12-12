@@ -110,6 +110,29 @@ class MXTests(unittest.TestCase):
         for a, b in zip((col[0].T, col[1]), expected, strict=True):
             self.assertTrue(torch.equal(a.view(torch.uint8), b.view(torch.uint8)))
 
+    @unittest.skipUnless(os.getenv('ASTRA_CUBLASLT13'), 'requires isolated cuBLASLt 13')
+    def test_packed_and_mixed_gradients(self):
+        import student_lt
+        from student_mx import packed_ffn, mixed_linear, mx_linear
+        a = torch.nn.Linear(1024, 4096, device='cuda')
+        b = torch.nn.Linear(4096, 1024, device='cuda')
+        x = torch.randn(2, 256, 1024, device='cuda', dtype=torch.bfloat16, requires_grad=True)
+        dy = torch.randn_like(x)
+        def evaluate(y):
+            return y, *torch.autograd.grad(y, [x, *a.parameters(), *b.parameters()], dy)
+        def mixed(native):
+            y = mixed_linear(x, a, mx_dx=True, rows=True, native=native)
+            return evaluate(mixed_linear(y, b, mx_dx=True, rows=True, gelu=True, native=native))
+        def check(actual, ref, limit):
+            for u, v in zip(actual, ref, strict=True):
+                self.assertLess(((u.float() - v.float()).norm() / v.float().norm()).item(), limit)
+        pre = mx_linear(x, a, backend='mx-lt')
+        ref = evaluate(mx_linear(torch.nn.functional.gelu(pre, approximate='tanh'), b, backend='mx-lt'))
+        before = student_lt.packed_calls()
+        check(evaluate(packed_ffn(x, a, b)), ref, 0.04)
+        self.assertEqual(student_lt.packed_calls(), before + 1)
+        check(mixed(True), mixed(False), 0.01)
+
     def test_padded_widths(self):
         from student_kernels import residual_norm
         from student_mx import _pair

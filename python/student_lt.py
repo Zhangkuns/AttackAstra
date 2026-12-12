@@ -57,10 +57,14 @@ class Plan:
             return create('MatrixLayout', code, U(rows), U(cols), U(rows))
         self.a = matrix(k, n) if ta else matrix(n, k)
         self.b = matrix(m, k) if tb else matrix(k, m)
-        self.d = matrix(n, m, 14 if dtype == torch.bfloat16 else 0)
+        self.d = matrix(n, m, 0 if dtype == torch.float32 else 14)
+        if dtype == torch.float8_e4m3fn:
+            self.packed = matrix(n, m)
+            attr(self.desc, 26, I(14))  # BF16 bias and C; E4M3 D with output scales
+            attr(self.desc, 37, I(2))
 
     def __del__(self):
-        for field in ('a', 'b', 'd'):
+        for field in ('a', 'b', 'd', 'packed'):
             if hasattr(self, field):
                 call('MatrixLayoutDestroy', getattr(self, field))
         if hasattr(self, 'desc'):
@@ -75,6 +79,11 @@ def state(device):
     return _thread.devices[device]
 
 
+def packed_calls():
+    with _lock:
+        return _counts[torch.cuda.current_device(), 'packed']
+
+
 def counts():
     # Autograd may issue backward GEMMs on another host thread. CUDA graph
     # replays do not re-enter this binding, so count API calls, not replays.
@@ -86,7 +95,8 @@ def counts():
 def mm(a, b, dtype, bias=None, *, layout='TN', gelu=False):
     x, sx = a
     w, sw = b
-    if layout not in ('TN', 'NN', 'NT') or dtype not in (torch.bfloat16, torch.float32):
+    packed = dtype == torch.float8_e4m3fn and layout == 'TN' and gelu and bias is not None
+    if layout not in ('TN', 'NN', 'NT') or (not packed and dtype not in (torch.bfloat16, torch.float32)):
         raise ValueError('unsupported MX layout or output dtype')
     m, k = x.shape if layout[1] == 'N' else x.T.shape
     n, kw = w.shape if layout[0] == 'T' else w.T.shape
@@ -94,7 +104,7 @@ def mm(a, b, dtype, bias=None, *, layout='TN', gelu=False):
             or x.dtype != torch.float8_e4m3fn or w.dtype != x.dtype
             or sx.dtype != torch.float8_e8m0fnu or sw.dtype != sx.dtype
             or sx.numel() != m*k//32 or sw.numel() != n*k//32
-            or (bias is not None and (bias.shape != (n,) or bias.dtype != dtype))
+            or (bias is not None and (bias.shape != (n,) or bias.dtype != (torch.bfloat16 if packed else dtype)))
             or not x.is_cuda or any(t.device != x.device or not t.is_contiguous() or t.data_ptr() % 16
                                    for t in (x, sx, w, sw, bias) if t is not None)):
         raise ValueError('invalid MX operand, scale or bias')
@@ -110,11 +120,19 @@ def mm(a, b, dtype, bias=None, *, layout='TN', gelu=False):
         if bias is not None:
             attr(p.desc, 8, P(bias.data_ptr()))
         out = x.new_empty((m, n), dtype=dtype)
+        if packed:
+            scales = sx.new_empty(m*n//32)
+            attr(p.desc, 36, P(scales.data_ptr()))
         workspace = x.new_empty(32*1024**2, dtype=torch.uint8)
         dest = P(out.data_ptr())
         call('Matmul', handle, p.desc, c.byref(c.c_float(1)), P(w.data_ptr()), p.a,
-             P(x.data_ptr()), p.b, c.byref(c.c_float(0)), dest, p.d, dest, p.d,
+             P(x.data_ptr()), p.b, c.byref(c.c_float(0)), None if packed else dest, p.d,
+             dest, p.packed if packed else p.d,
              None, P(workspace.data_ptr()), U(workspace.nbytes), P(torch.cuda.current_stream().cuda_stream))
         with _lock:
             _counts[x.device.index, layout] += 1
+            if packed:
+                _counts[x.device.index, 'packed'] += 1
+        if packed:
+            return out, scales
         return out

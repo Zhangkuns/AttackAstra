@@ -126,17 +126,18 @@ def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu, fp8
             x = x + mx_linear(hidden, layer.ffn[3], gelu=True, sr=sr, warps=warps)
         return x
     linear = None
-    if fp8 in ('mx-fwd', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu'):
+    if fp8 in ('mx-fwd', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-lt-dx-gelu'):
         from functools import partial
         from student_mx import mixed_linear
-        linear = partial(mixed_linear, mx_dx=fp8 != 'mx-fwd', rows=fp8 in ('mx-dx-rows', 'mx-dx-gelu'))
+        linear = partial(mixed_linear, mx_dx=fp8 != 'mx-fwd', native=fp8 == 'mx-lt-dx-gelu',
+                         rows=fp8 in ('mx-dx-rows', 'mx-dx-gelu', 'mx-lt-dx-gelu'))
     elif fp8 == 'mx-residual':
         from student_mx import mx_linear
         linear = mx_linear
-    elif fp8 in ('mx-lt-tn', 'mx-lt', 'mx-lt-direct'):
+    elif fp8 in ('mx-lt-tn', 'mx-lt', 'mx-lt-direct', 'mx-lt-packed'):
         from functools import partial
         from student_mx import mx_linear
-        linear = partial(mx_linear, backend=fp8)
+        linear = partial(mx_linear, backend='mx-lt' if fp8 == 'mx-lt-packed' else fp8)
     elif fp8 is True:
         from student_fp8 import fp8_linear
         linear = fp8_linear
@@ -155,7 +156,10 @@ def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu, fp8
         else:
             x = x + attn
             y = layer.ln2(x)
-        if fp8 == 'mx-dx-gelu':
+        if fp8 == 'mx-lt-packed':
+            from student_mx import packed_ffn
+            delta = packed_ffn(y, layer.ffn[0], layer.ffn[3])
+        elif fp8 in ('mx-dx-gelu', 'mx-lt-dx-gelu'):
             delta = linear(linear(y, layer.ffn[0]), layer.ffn[3], gelu=True)
         elif fp8:
             hidden = layer.ffn[1](linear(y, layer.ffn[0]))

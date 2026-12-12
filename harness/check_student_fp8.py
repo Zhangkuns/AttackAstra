@@ -63,16 +63,19 @@ def main(exp):
     spec = read(exp / 'spec.json')
     cfg = spec['config']
     parent = exp.parent / spec['parent']
-    evidence = read(parent / 'eval.json')
-    start = read(parent / 'start.json')
     parent_spec = read(parent / 'spec.json')
+    wide = parent_spec['config'].get('student_width') == 1024
+    source = Path(parent_spec['output']) if wide else parent
+    evidence = read(source / 'eval.json')
+    start = read(source / 'start.json')
     checkpoint = Path(parent_spec['output']) / 'student.pt'
     if (evidence['episodes'] != 10000 or not evidence['greedy'] or evidence['search_expansions']
             or evidence['cohort'] != COHORT or evidence['commit'] != start['commit']
             or evidence['plan'] != parent_spec['expected'] or evidence['first_battle_wins'] < 5000
             or digest(checkpoint) != evidence['sha256']['best']):
         raise SystemExit('require verified full BF16 epoch and independent 10k reload')
-    modes = (True, 'mx', 'mx-sr', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-lt-tn', 'mx-lt', 'mx-lt-direct')
+    modes = (True, 'mx', 'mx-sr', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-lt-tn', 'mx-lt', 'mx-lt-direct',
+             'mx-lt-packed', 'mx-lt-dx-gelu')
     if os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']) or cfg['student_fp8'] not in modes:
         raise SystemExit('wrong GPU or disabled candidate')
     subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
@@ -101,6 +104,9 @@ def main(exp):
         raise SystemExit('dependencies changed')
     hashes.update(checkpoint=evidence['sha256']['best'], inventory=inventory, registry=registry)
     lt = lt_metadata(hashes) if str(cfg['student_fp8']).startswith('mx-lt') else {}
+    if wide and (args.student_width != 1024 or parent_spec['config'].get('student_fp8')
+                 or start['commit'] != opd.git_commit() or start['sha256']['libcublasLt.so.13'] != hashes['libcublasLt.so.13']):
+        raise SystemExit('expected same-build wide BF16 checkpoint')
     out = Path(spec['output'])
     out.mkdir(exist_ok=False)
     metadata = dict(commit=opd.git_commit(), parent_commit=start['commit'], sha256=hashes, config=cfg,
@@ -110,6 +116,11 @@ def main(exp):
     model = opd.PPOPolicy(opd.checkpoint_model(saved), dual_critic=True,
                           battle_critic_state=saved['ppo_battle_critic'],
                           outside_critic_state=saved['ppo_outside_critic']).to(device).eval()
+    if wide:
+        metadata['parameters'] = sum(p.numel() for p in model.parameters())
+        if metadata['parameters'] != 236182714:
+            raise RuntimeError('wrong frozen architecture')
+        del saved
     data = opd.load_student_group(plan[0].paths)
     anchor = ~data.searched & (data.legal.sum(1) > 1)
     order = np.random.default_rng([cfg['seed'], 1, 0, 1]).permutation(len(data.obs))

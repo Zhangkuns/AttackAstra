@@ -40,8 +40,13 @@ def lt_calls(mode):
     import student_lt
     calls = student_lt.counts()
     expected = {'mx-lt-tn': {'TN'}, 'mx-lt': {'TN', 'NN', 'NT'}, 'mx-lt-direct': {'TN', 'NN', 'NT'}}
+    expected.update({'mx-lt-packed': {'TN', 'NN', 'NT'}, 'mx-lt-dx-gelu': {'TN', 'NN'}})
     if {k for k, v in calls.items() if v} != expected.get(mode, set()):
         raise RuntimeError(f'unexpected Lt API calls for {mode}: {calls}')
+    if mode == 'mx-lt-packed':
+        calls['packed'] = student_lt.packed_calls()
+        if not calls['packed'] or calls['NN'] != 4 * calls['packed'] or calls['TN'] != 5 * calls['packed']:
+            raise RuntimeError(f'inactive packed FFN or missing recompute: {calls}')
     return calls
 
 
@@ -204,7 +209,9 @@ def main(exp):
         raise ValueError('unsupported benchmark width')
     from unittest.mock import patch
     shape = dict(opd.STUDENT_512, d_model=width, ffn_width=4 * width, heads=width // 32)
-    with patch.object(opd, 'STUDENT_512', shape):
+    if width == 1024:
+        args.student_width = width
+    with patch.object(opd, 'STUDENT_512', shape if width != 1024 else opd.STUDENT_512):
         _, model, _ = opd.build_model_and_teacher(args, device)
     opt = opd.make_optimizer(model, args)
     if cfg.get('profile'):
@@ -247,8 +254,10 @@ def main(exp):
         if 'control' in spec:
             ref = json.loads((Path('.local/offline-training') / spec['control'] / 'eval.json').read_text())
             control_cfg = dict(cfg, precision=spec.get('control_precision', False))
+            if spec.get('single_variable') == 'batch':
+                control_cfg = dict(cfg, batch=spec['control_batch'])
             if (ref['commit'] != result['commit'] or ref['sha256'] != result['sha256']
-                    or ref['config'] != control_cfg or result['graph_steps'] != ref['graph_steps']
+                    or ref['config'] != control_cfg or ref['graph_steps'] != len(data.obs) // control_cfg.get('batch', 512)
                     or result['parameters'] != ref['parameters']):
                 raise RuntimeError('unmatched control')
             result.update(control=spec['control'], speed_ratio=result['rows_s'] / ref['rows_s'])

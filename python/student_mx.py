@@ -189,16 +189,21 @@ class _MixedLinear(torch.autograd.Function):
     """MX forward; use original BF16 operands for dW and optionally dX."""
 
     @staticmethod
-    def forward(ctx, x, w, b, mx_dx, rows, gelu):
+    def forward(ctx, x, w, b, mx_dx, rows, gelu, native):
         flat = x.reshape(-1, w.size(1)).contiguous()
         if rows:
             a, saved = _rows(flat, gelu)
         else:
             a, saved = _pair(flat, transpose=False)[0], flat
-        weight, wt, _, _ = _pair(w, transpose=mx_dx)
+        weight, wt, _, _ = _pair(w, transpose=mx_dx, native=native)
+        ctx.mm = _mm
+        if native:
+            from student_lt import mm
+            ctx.mm = mm
+        ctx.native = native
         ctx.save_for_backward(saved, flat if gelu else None, *(wt if mx_dx else (w.bfloat16(),)))
         ctx.mx_dx = mx_dx
-        return _mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
+        return ctx.mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
 
     @staticmethod
     def backward(ctx, grad):
@@ -206,17 +211,58 @@ class _MixedLinear(torch.autograd.Function):
         dy = grad.reshape(-1, grad.size(-1)).contiguous().bfloat16()
         if ctx.mx_dx:
             g, _, _, db = _pair(dy, gradient=True, transpose=False)
-            dx = _mm(g, w, torch.bfloat16)
+            dx = ctx.mm(g, w, torch.bfloat16, **({'layout': 'NN'} if ctx.native else {}))
         else:
             db = dy.sum(0, dtype=torch.float32)
             dx = dy @ w[0]
         if pre is not None:
             dx = torch.ops.aten.gelu_backward(dx, pre)
-        return dx.view(*grad.shape[:-1], flat.size(1)), dy.T @ flat, db, None, None, None
+        return dx.view(*grad.shape[:-1], flat.size(1)), dy.T @ flat, db, None, None, None, None
 
 
-def mixed_linear(x, linear, *, mx_dx, rows=False, gelu=False):
+def mixed_linear(x, linear, *, mx_dx, rows=False, gelu=False, native=False):
     if gelu and not rows:
         raise ValueError('mixed GELU requires row packing')
     with torch.cuda.device(x.device):
-        return _MixedLinear.apply(x.bfloat16(), linear.weight, linear.bias, mx_dx, rows, gelu)
+        return _MixedLinear.apply(x.bfloat16(), linear.weight, linear.bias, mx_dx, rows, gelu, native)
+
+
+class _PackedFFN(torch.autograd.Function):
+    """Lt GELU_BIAS + D_OUT_SCALE, recomputing pre-GELU for its derivative."""
+
+    @staticmethod
+    def forward(ctx, x, w1, b1, w2, b2):
+        from student_lt import mm
+        flat = x.reshape(-1, w1.size(1)).contiguous()
+        a, at, _, _ = _pair(flat, native=True)
+        u, ut, _, _ = _pair(w1, native=True)
+        v, vt, _, _ = _pair(w2, native=True)
+        bias = b1.bfloat16()
+        hidden = mm(a, u, torch.float8_e4m3fn, bias, gelu=True)
+        ctx.save_for_backward(*a, *at, *u, *ut, *vt, bias, *hidden)
+        ctx.dtype = x.dtype
+        return mm(hidden, v, torch.bfloat16, b2.bfloat16()).view(*x.shape[:-1], w2.size(0))
+
+    @staticmethod
+    def backward(ctx, grad):
+        from student_lt import mm
+        a, sa, at, sat, u, su, ut, sut, vt, svt, bias, h, sh = ctx.saved_tensors
+        m, k = h.shape
+        # Regroup the actual forward values for dW2 without materializing BF16 H.
+        ht, sht = torch.empty_like(h), torch.empty_like(sh)
+        _pack[(m//32, k//32)](None, h, sh.view(torch.uint8), ht, sht.view(torch.uint8),
+                              None, None, None, m, k, False, True, True)
+        g, gt, _, db2 = _pair(grad.reshape(m, -1).contiguous(), gradient=True, native=True)
+        dw2 = mm(gt, (ht, sht), torch.float32, layout='NT')
+        dh = mm(g, (vt, svt), torch.bfloat16, layout='NN')
+        pre = mm((a, sa), (u, su), torch.bfloat16, bias)
+        dz = torch.ops.aten.gelu_backward(dh, pre, approximate='tanh')
+        z, zt, _, db1 = _pair(dz, gradient=True, native=True)
+        dx = mm(z, (ut, sut), ctx.dtype, layout='NN')
+        dw1 = mm(zt, (at, sat), torch.float32, layout='NT')
+        return dx.view(*grad.shape[:-1], dx.size(1)), dw1, db1, dw2, db2
+
+
+def packed_ffn(x, first, second):
+    with torch.cuda.device(x.device):
+        return _PackedFFN.apply(x, first.weight, first.bias, second.weight, second.bias)

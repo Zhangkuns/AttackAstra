@@ -821,6 +821,8 @@ def parse_args(argv=None):
     init.add_argument("--init", type=Path, help="initialize from a Legend checkpoint")
     init.add_argument("--student-512x16", action="store_true",
                       help="fresh EntityV2 on fixed rollout shards; forward KL by default, no PPO or drift stop")
+    parser.add_argument('--student-width', type=int, choices=(512, 1024), default=512,
+                        help='override width of fixed-shard student preset, retaining 16 layers and head dimension 32')
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--preregistration", type=Path, default=REGISTRY)
     parser.add_argument("--iterations", type=int, default=100)
@@ -901,7 +903,7 @@ def parse_args(argv=None):
     parser.add_argument('--student-fp8', nargs='?', default=False, const=True,
                         choices=(True, 'mx', 'mx-sr', 'mx-ffn', 'mx-w1', 'mx-w2', 'mx-sr-w1',
                                  'mx-fwd', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-residual',
-                                 'mx-lt-tn', 'mx-lt', 'mx-lt-direct'),
+                                 'mx-lt-tn', 'mx-lt', 'mx-lt-direct', 'mx-lt-packed', 'mx-lt-dx-gelu'),
                         help='graph-only E4M3 encoder; optional MX block scaling with or without stochastic rounding')
     parser.add_argument('--student-pinned-snapshot', action='store_true',
                         help='queue snapshot copies into pinned host memory and wait once')
@@ -932,6 +934,8 @@ def parse_args(argv=None):
         args.microbatch = 64
         if args.student_512x16 and args.device.startswith('cuda') and args.amp_bf16 and args.cuda_memory_gib >= 32:
             args.microbatch = min(args.minibatch, 1024)
+    if args.student_width != 512 and not args.student_512x16:
+        parser.error('--student-width requires the fixed-shard student preset')
     if args.student_prefetch and not args.student_512x16:
         parser.error('--student-prefetch requires --student-512x16')
     if args.student_async_save and not args.student_512x16:
@@ -1025,7 +1029,10 @@ def parse_args(argv=None):
 def build_model_and_teacher(args, device):
     """Load the starting checkpoint, and the frozen teacher copy when requested."""
     if getattr(args, "student_512x16", False):
-        policy = make_policy("entity_v2", STUDENT_512)
+        shape = STUDENT_512
+        if args.student_width == 1024:
+            shape = dict(shape, d_model=1024, heads=32, ffn_width=4096)
+        policy = make_policy("entity_v2", shape)
         payload = dict(format=CHECKPOINT_FORMAT, abi=ABI, contract=CONTRACT, feature_schema=feature_schema(),
                        model=dict(module="entity_v2"))
         return payload, PPOPolicy(policy, dual_critic=True).to(device), None
@@ -1554,6 +1561,8 @@ def train_student(args, stopping, ready, source_contract, device):
         raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
     settings = json.loads(json.dumps(vars(args), default=str))
     settings.pop('resume')
+    if settings['student_width'] == 512:
+        settings.pop('student_width')
     # Preserve existing resume contracts when new fast paths are off.
     for flag in ('student_async_save', 'student_prefetch', 'student_cuda_graph',
                  'student_canonical_attention', 'student_tight_pack', 'student_lookahead',
