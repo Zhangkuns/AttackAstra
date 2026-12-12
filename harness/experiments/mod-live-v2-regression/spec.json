@@ -1,6 +1,6 @@
 {
   "id": "mod-live-v2-regression",
-  "commit": "c436010",
+  "commit": "46da452",
   "single_variable": "Live state adapter (ASTRLIVE v2); frozen policy, no training or strength inference",
   "acceptance": {"metric":"failed_checks", "pass":"<=0", "fail":">0"},
   "checks": ["60 simulator projections across 12 seeds: identical observations, masks and all shared legal previews", "13 fresh native Coach decisions on the saved Harbor fixed trajectory", "Battle summon executed and recaptured", "Harbor second battle captures a fresh native decision", "Scroll, upgrade and summon modals each draw a recommendation", "Three focused draft columns and leader each draw a recommendation", "No script errors in these host probes"]
