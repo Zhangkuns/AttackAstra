@@ -755,7 +755,7 @@ def parse_args(argv=None):
     parser.add_argument("--adam-beta1", type=float, default=0.9)
     parser.add_argument("--adam-beta2", type=float, default=0.999)
     parser.add_argument("--adam-eps", type=float, default=1e-8)
-    parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--epochs", type=int, default=2, help="passes per rollout or shard, not over the full queue")
     parser.add_argument("--minibatch", type=int, default=512)
     parser.add_argument("--microbatch", type=int, default=64, help="gradient accumulation to bound CUDA memory")
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
@@ -802,6 +802,8 @@ def parse_args(argv=None):
     if any(seed is not None and not 0 <= seed < 2**64
            for seed in (args.seed_base, args.reseed_base, args.seed, args.search_seed)):
         parser.error("seeds must be uint64")
+    if args.early_stop_dev2_drop is not None and (args.train_from or args.collect_only):
+        parser.error("--early-stop-dev2-drop is only supported during online training")
     if args.early_stop_dev2_drop is not None and (not args.eval_baseline or args.early_stop_dev2_drop < 0):
         parser.error("--early-stop-dev2-drop requires --eval-baseline and a nonnegative threshold")
     if args.init and args.init.resolve() in {args.out.resolve(), last_checkpoint_path(args.out).resolve(),
@@ -1198,11 +1200,12 @@ class ShardQueue:
                               "k", "sims", "tau", "strength", "min_visits", "teacher_delta_clamp",
                               "rollout_temp", "camp_rollout_temp", "max_decisions", "max_battle_actions")
 
-    def __init__(self, directories, follow, *, replay=False, registry_digest=None):
+    def __init__(self, directories, follow, *, replay=False, registry_digest=None, ppo_temperatures=None):
         self.directories = tuple(dict.fromkeys(directory.resolve() for directory in directories))
         self.follow = follow
         self.replay_contract = {} if replay or registry_digest else None
         self.registry_digest = registry_digest
+        self.ppo_temperatures = ppo_temperatures or {}
         self.validated = set()
         self.seen = set()
 
@@ -1219,6 +1222,9 @@ class ShardQueue:
                     raise SystemExit(f"{manifest} missing; was this collected with --collect-only?") from None
                 if metadata.get("kind") != "rollout_shards":
                     raise SystemExit(f"{manifest}: not a rollout shard manifest")
+                for field, temp in self.ppo_temperatures.items():
+                    if field in metadata and metadata[field] != temp:
+                        raise SystemExit(f"{manifest}: PPO {field}={temp} differs from collector {metadata[field]}")
                 if self.registry_digest:
                     if (not metadata.get("complete") or metadata.get("preregistration_sha256") != self.registry_digest
                             or not set(self.REPLAY_CONTRACT_FIELDS).issubset(metadata)):
@@ -1287,7 +1293,14 @@ def _train_from_shards(args, stopping, fresh_outputs):
     if existing := next((path for path in fresh_outputs if path.exists()), None):
         raise SystemExit(f"{existing} already exists; use a fresh trainer output directory")
     registry_digest = hashlib.sha256(args.preregistration.read_bytes()).hexdigest()
+    ppo_temperatures = {}
+    if not args.disable_ppo:
+        if args.battle_ppo_weight and args.rollout_temp > 0:
+            ppo_temperatures['rollout_temp'] = args.rollout_temp
+        if args.camp_ppo_weight and args.camp_rollout_temp > 0:
+            ppo_temperatures['camp_rollout_temp'] = args.camp_rollout_temp
     queue = ShardQueue(args.train_from, args.follow_shards, replay=bool(args.replay_window),
+                       ppo_temperatures=ppo_temperatures,
                        registry_digest=registry_digest if args.student_512x16 else None)
     ready = queue.scan()
     if not ready and not args.follow_shards:

@@ -25,9 +25,23 @@ class StudentTests(unittest.TestCase):
         self.assertTrue(args.disable_ppo)
         self.assertEqual((args.distill_loss, args.kl_limit), ("forward_kl", 0))
         for extra in (["--init", "old.pt"], ["--kl-limit", ".05"], ["--follow-shards"],
-                      ["--publish-weights", "live.pt"], ["--frozen-teacher"]):
+                      ["--publish-weights", "live.pt"], ["--frozen-teacher"],
+                      ["--eval-baseline", "--early-stop-dev2-drop", "1"]):
             with self.subTest(extra=extra), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(self.argv + extra)
+
+    def test_offline_ppo_checks_only_active_sampling_temperatures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = dict(kind="rollout_shards", rollout_temp=0, camp_rollout_temp=.3)
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            argv = ["--init", "old.pt", "--out", str(root / "new.pt"), "--train-from", folder]
+            for extra, error in [([], "PPO camp_rollout_temp"),
+                                 (["--battle-ppo-weight", ".1"], "PPO rollout_temp"),
+                                 (["--disable-ppo"], "no shards"),
+                                 (["--camp-rollout-temp", ".3"], "no shards")]:
+                with self.subTest(extra=extra), self.assertRaisesRegex(SystemExit, error):
+                    train_from_shards(parse_args(argv + extra), Event())
 
     def test_v1_search_target_not_sampled_action(self):
         model = PPOPolicy(checkpoint_model(tiny_checkpoint()), dual_critic=True)
