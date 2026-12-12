@@ -1329,6 +1329,16 @@
       "acceptance": {"metric": "reload_checks_passed", "pass": ">=5", "fail": "<5"},
       "artifacts": ["python/train_legend_opd.py", "harness/experiments/dagger-student-512x16-smoke-v1"],
       "outcome": "PASS: fd8af13, preregistration f64ce80, evidence 725cc3d. CPU reload 5/5 including policy and both critic updates; reviewer 01a26a09-4822-78d2-ad9d-a95491a881e9. Integration only, dev2 diagnostic 0/2. Follow-up CLI guards ae2d8a9: targeted 52 passed, 3 skipped."
+    },
+    {
+      "id": "student-mixed-epochs-resume-10k",
+      "title": "Mix full student epochs, recover optimizer state and retire 256-game Legend evaluations",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["dagger-student-512x16-smoke-v1"],
+      "acceptance": {"metric": "targeted_regression_failures", "pass": "==0", "fail": ">0"},
+      "artifacts": ["python/opd_pretrain.py", "python/legend_cohort.py", "python/test_opd_student_resume.py", "docs/offline-training/student-pretraining.md"],
+      "outcome": "3e20144, 30e0731: 131/131 targeted Python tests with CUDA available, Rust teacher cohort 1/1. Fixed production plan checked read-only: 535 files and 12,874,786 rows per pass. Full CPU suite 385 passed / 9 skipped / 1 prior Coach hits failure. No production run or model verdict."
     }
   ]
 }
