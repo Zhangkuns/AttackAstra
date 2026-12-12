@@ -1,0 +1,40 @@
+{
+  "commit": "c449de683232f214c4dfdef0e3634da23bc662d2",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": false,
+    "lt_suite": true
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c",
+    "libtriton.so": "593ae88c64a15230fdf84dd7a792b590496b614f0f09e2f9079745a0c4d9289e",
+    "ptxas-blackwell": "983b0e9283855979f42cebfd80d43f9b6e786eb84f03f7570bf941c4d3a3c461",
+    "libcupti.so.12": "fccdc5fcc7c32f8cf4b3ed9b17f7f187a185a6fa0a5bcc06e3434cbd1687c808",
+    "libcudart.so.12": "c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920",
+    "libcublasLt.so.13": "362e239322fd0989f2657db065615262add7e7a3b6f222070be2a05ecc8d586b"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "lt_version": 130600,
+  "lt_package": "13.6.0.2"
+}
