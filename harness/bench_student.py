@@ -184,6 +184,9 @@ def main(exp):
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
                                    torch=torch.__version__, gpu=torch.cuda.get_device_name(), **lt))
+    if cfg.get('micro'):
+        from mx_micro import evaluate_micro
+        return evaluate_micro(out, spec)
     if cfg.get('groups'):
         return pipeline(out, args, plan, cfg['groups'])
     if cfg.get('stages'):
