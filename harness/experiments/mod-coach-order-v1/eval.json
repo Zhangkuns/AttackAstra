@@ -1,0 +1,175 @@
+{
+  "commit": "f08b7b0",
+  "spec_commit": "3da50f8",
+  "failed_checks": 0,
+  "checks": [
+    {
+      "check": "Four native report tests including rounded scenario 8 cases #72 and #76",
+      "passed": true
+    },
+    {
+      "check": "Linux mod verification and live_path_test with real ONNX policy and simulator",
+      "passed": true
+    },
+    {
+      "check": "Linux isolated Harbor first decision has native Coach, descending Q, first row matching multi-ply PV and overlay marks",
+      "passed": true
+    },
+    {
+      "check": "Mac isolated Harbor F8 has native Coach, descending Q, first row matching multi-ply PV and overlay marks",
+      "passed": true
+    },
+    {
+      "check": "Neither Harbor host run reports script errors",
+      "passed": true
+    }
+  ],
+  "unit": [
+    "decision_72_keeps_both_scrolls_above_end_turn",
+    "preserve_search_ties_and_trim_only_after_ranking",
+    "refuse_conflicting_or_missing_search_evidence",
+    "decision_76_zero_prior_beats_terminal_loss"
+  ],
+  "limitations": [
+    "Scenario 8 uses representative scores from rounded logs; no pre-battle save or win/loss replay.",
+    "Legacy C stub check skipped. Rust GDExtension exercised by live_path_test and both Harbor probes.",
+    "New offline profiles log resets; quick exit logs resource leaks."
+  ],
+  "scenario8": {
+    "72": {
+      "logged_order_q_policy": [
+        [
+          "0",
+          "-0.035",
+          "0.997"
+        ],
+        [
+          "217",
+          "-0.004",
+          "0.003"
+        ],
+        [
+          "219",
+          "-0.029",
+          "0.000"
+        ]
+      ],
+      "expected_order": [
+        217,
+        219,
+        0
+      ]
+    },
+    "76": {
+      "logged_order_q_policy": [
+        [
+          "0",
+          "-0.762",
+          "1.000"
+        ],
+        [
+          "219",
+          "-0.034",
+          "0.000"
+        ]
+      ],
+      "expected_order": [
+        219,
+        0
+      ]
+    }
+  },
+  "harbor": {
+    "seed": 1770850182,
+    "linux": {
+      "pv": [
+        12,
+        60,
+        81
+      ],
+      "actions": [
+        12,
+        231,
+        84
+      ],
+      "q": [
+        -0.019,
+        -0.019,
+        -0.033
+      ],
+      "samples": 110,
+      "scenario_10": true,
+      "overlay": true
+    },
+    "mac": {
+      "pv": [
+        12,
+        60,
+        81
+      ],
+      "actions": [
+        12,
+        231,
+        84
+      ],
+      "q": [
+        -0.019,
+        -0.019,
+        -0.033
+      ],
+      "samples": 110,
+      "scenario_10": true,
+      "overlay": true
+    },
+    "script_errors": {
+      "linux": 0,
+      "mac": 0
+    }
+  },
+  "sha256": {
+    "fixture": "5703c585e353f3ef4eb46a8a292e3bf14dfd3545c84debebbc55a8b84263fdc2",
+    "logs": {
+      "unit": "ed75144a1595b536df50ccfa07d76ea27fe36054cafbee8eda4a94bcc1c33496",
+      "verify": "4ba4d93aaa73fb298c2cddee2afdd52c328fd26c13b84e79948881ad8e069a29",
+      "live": "4870453e2fe63ce6bb972320dfe3b6af82a7e7a9088c3f4bb1b0f107d4b23a2c",
+      "mac": "d3234c7afbebec4c6f9c23f0871508057af142c5c449c360a8b7553afccaeb52",
+      "linux": "713528ebebc1046ef12c06cad3cef8509a7bd3f5386ad079fd3e798df3cf9ce5",
+      "old": "b30e9d951acd626cd83c7e9bc2bf4b7cb18cdf48156aa936c16c7c9cb7b6c657"
+    },
+    "linux": {
+      "godot": "f85bbc6b15e22416c7d797cd60b63286dd67b9cb13498847056c18520ae55a75",
+      "__tutor_run_driver.gd": "2f6df3d5abb6051111d41c44eb293e1d1e4389927a8db379b1b1979740150abe",
+      "TutorBootstrap.gd": "640934b63d6832bd2531c1893ca8e764e4f1e00481c258505671a3134f30f6f6",
+      "astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "astra_tutor.pck": "62036bf00592f6f99df825078229c49196e5ed3147b0af354f3988df31227f4b",
+      "libastra_tutor_native.so": "24be0da8ca60d6a6307f23a1be91d1a0a3ce4b22336bfdce088b06e598797bbe",
+      "libastrals_sim.so": "3e29f6a30e70bea6ccac18ec26271812487f9488ee28fbe19db182ae62e1e6a4",
+      "tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "astra_tutor_native-a12b276deb23e972": "959faeb9217a1949603d392ff635ea3d15b13872588670478e3cd9fa78dd48e4",
+      "libonnxruntime.so.1.24.4": "1aacefdf0b4afa145d410b2381bbc3db3d978c485fb182c42a2b0b09f91f5310",
+      "p2-struct-anneal-100m-critic-fp32.onnx": "4cd2e5662c72b485b86ba11e1e5bae5c993c14cb09aef4551e8fc140ac8fd7da"
+    },
+    "mac": {
+      "env/Godot.app/Contents/MacOS/Godot": "445c6f95030e2ca767dd921be1e91bd99e50c3703f91d22a22cd31216c93a80f",
+      "env/rust/bin/rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
+      "env/rust/bin/cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/Attack of the Astrals": "9a5f1aa073176c0d609887af859c17889cca631c3c59373587c0297a0eacd940",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Frameworks/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libgodotsteam.macos.template_release": "2a0a2327e96028174b96763d8ea88b35be63c74be1f75f47eac0b9ff2d28b3bb",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Resources/Attack of the Astrals.pck": "699387d866ef148621bbbd3e79e321ca8e87d67ef4d62166a49001461ce6307e",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck": "6547fd6b507530d77204dbb78335621d62a539a9fbc5d2a37df3313dc5ea6d73",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/libastra_tutor_native.dylib": "6082d675d8215a3550f73e5ecde0c786554340e4d7deb3fc74a0608fd71e315a",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/libastrals_sim.dylib": "bcce666e6a3b4f5bc7632523b8af47477e1586917e2df15de53ce009f2dea242",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/libonnxruntime.dylib": "f958c8c8f50a787f64cd13aa5f07710b97075d9869c6983dc0001d2452100eaa",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/astra_tutor/tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/MacOS/override.cfg": "e1205a36e8d8f27862b6a80a9670ad9cc3223853d66036d550e6ec6598597f9b",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Resources/astra_tutor/bootstrap/TutorBootstrap.gd": "54c3618b126aff31edea5c4f7b4999fd5c92ccee340f258684314a6ba154df1c",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Resources/OfflineSteam.gd": "7c45d9b4a9e0bfd8b2938d80eb3cbf3f0a5bf8caffd5caadc6a505d2f07c5020",
+      "instances/AstraTutor-Test-RZbzCY2z/astrals_game.app/Contents/Resources/HarborSmoke.gd": "f51bbc0ca43254e1e27ffff013d848db9f78e8f4c3557ad0d583922509fc1904"
+    }
+  }
+}

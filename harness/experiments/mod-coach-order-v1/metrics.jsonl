@@ -1,0 +1,5 @@
+{"check": "Four native report tests including rounded scenario 8 cases #72 and #76", "passed": true}
+{"check": "Linux mod verification and live_path_test with real ONNX policy and simulator", "passed": true}
+{"check": "Linux isolated Harbor first decision has native Coach, descending Q, first row matching multi-ply PV and overlay marks", "passed": true}
+{"check": "Mac isolated Harbor F8 has native Coach, descending Q, first row matching multi-ply PV and overlay marks", "passed": true}
+{"check": "Neither Harbor host run reports script errors", "passed": true}
