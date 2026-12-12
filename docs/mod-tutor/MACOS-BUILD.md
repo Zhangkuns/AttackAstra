@@ -43,7 +43,11 @@ TUTOR_FIXTURE="$ASTRA_ROOT/fixtures/harbor.save" \
   --max-fps 50 --quit-after 3000 -- tutor-harbor-smoke
 ```
 
-Run windowed, not headless. `ca1ba04` added the isolated launcher and test;
+Append `tutor-locales` after `tutor-harbor-smoke` to cycle the game's language
+selector and check cached Coach prompts and fonts before the F8 checks. This
+writes the **disposable test profile's** language preference; never run this
+fixture on a play profile. Run windowed, not headless.
+`ca1ba04` added the isolated launcher and test;
 `f08b7b0` fixed recommendation order; `1dbdca9` starts directly in DEEP4X
 and verifies F8 to Intuition and back. The smoke driver is dormant in normal
 play. See `harness/experiments/mod-coach-deep4x-v1/eval.json` for SHA256s,

@@ -1152,12 +1152,9 @@ func _sync_locale() -> void:
 		requested = str(prefs.get("locale"))
 	if requested.is_empty():
 		requested = TranslationServer.get_locale()
-	if requested.is_empty() or not _locale.has_locale(requested):
-		var os_locale: String = OS.get_locale()
-		if _locale.has_locale(os_locale):
-			requested = os_locale
-	var code: String = _locale.set_locale(requested)
-	locale_changed.emit(code)
+	if requested.is_empty():
+		requested = OS.get_locale()
+	set_locale(requested)
 
 
 ## `PlayerPreferences` is an autoload in the game, so it is reached through the
@@ -1179,7 +1176,8 @@ func _connect_game_locale() -> void:
 		return
 	if prefs.has_signal("locale_changed") \
 			and not prefs.locale_changed.is_connected(_on_game_locale_changed):
-		prefs.locale_changed.connect(_on_game_locale_changed)
+		# Wait for the game's own TranslationServer and resource updates.
+		prefs.locale_changed.connect(_on_game_locale_changed, CONNECT_DEFERRED)
 
 
 func _on_game_locale_changed() -> void:
@@ -1192,5 +1190,17 @@ func get_locale() -> RefCounted:
 
 func set_locale(code: String) -> String:
 	var resolved: String = _locale.set_locale(code)
+	# The board signature deliberately excludes language. Reuse the search, not
+	# its old display strings. Draft/reward controls have their own refresh poll.
+	if not last_result.is_empty() and not last_result.has("reward_id"):
+		var labels: Dictionary = _last_inputs.get("labels", {})
+		if not _last_signature.is_empty():
+			var scene := TutorCapture.find_battle_scene(get_tree().root)
+			if scene != null and TutorCapture.is_capturable(scene):
+				labels = _labels_for(scene)
+				_last_inputs["labels"] = labels
+		for field in ["actions", "pv"]:
+			for row: Dictionary in last_result.get(field, []):
+				row.label = TutorLabel.action_label(int(row.action), _locale, labels)
 	locale_changed.emit(resolved)
 	return resolved

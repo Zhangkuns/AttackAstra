@@ -32,7 +32,7 @@ mod/
   src/TutorLabel.gd          action id -> tile/actor/card, action id -> translated label
   src/backend/MockBackend.gd deterministic stand-in used when no extension is present
   src/i18n/TutorLocale.gd    dictionary loader, locale resolution, template filling
-  src/i18n/{en,zh}.json      the two string tables
+  src/i18n/*.json            seven string tables matching the game's selector
   src/overlay/TutorOverlay.gd   the CanvasLayer; reads the game, never writes it
   src/overlay/TutorMarks.gd     route diamonds + alternate rings (`_draw`)
   src/overlay/TutorLabels.gd    the inline ① 41% labels
@@ -159,7 +159,7 @@ Both commands are headless, need no display and no GPU, and print one `PASS`/`FA
 line per assertion plus a final `RESULT:`.
 
 ```sh
-# the overlay, the mock backend, both locales, the validators, the bit order:
+# the overlay, the mock backend, seven locales, the validators, the bit order:
 godot --headless --path mod --script res://tests/smoke_test.gd
 # -> RESULT: PASS  (215 checks)
 
@@ -229,8 +229,8 @@ plausible-looking wrong answer was possible:
 
 | Group | What it pins down |
 | --- | --- |
-| locale tables | Both tables load, have an **identical key set**, no empty values, and the **placeholder sets match per template** across `en`/`zh` — a dropped `{percent}` in one language fails the run |
-| locale resolution | `zh_CN`/`zh-TW`/`ZH` → `zh`; `de` and `""` → `en`; a missing key is visible and recorded, never silently blank |
+| locale tables | All seven tables load with matching metadata, keys and template placeholders, no empty values |
+| locale resolution | `zh_CN`/`ZH` → `zh`; `zh-TW`/`zh-Hant` → `zh_TW`; unsupported codes → `en`; a missing key is visible and recorded |
 | contract: policy | Accepts the contract's example; rejects unordered probs, prob outside [0,1], NaN, >3 actions, empty list, unknown top-level or per-action keys, duplicate actions, value outside [-1,1], and any action not in the mask |
 | contract: coach | `q: null` is legal **only** with `unsearched: true`; a value plus `unsearched` is contradictory and rejected; `visits`/`q` range-checked; the documented `coach_unavailable` degradation accepted |
 | contract: blunder | Severity must agree with the §2.3 thresholds — a 0.18 delta labelled `"none"` is rejected |
@@ -408,7 +408,7 @@ test vector that was verified against the shipped ONNX graph.
 
 ### i18n
 
-`en` and `zh`, keyed off `PlayerPreferences.locale` with
+`en`, `fr`, `de`, `zh`, `zh_TW`, `ja` and `ko`, keyed off `PlayerPreferences.locale` with
 `TranslationServer.get_locale()` and `OS.get_locale()` as fallbacks, resolving to
 `en` when the locale is unsupported. `PlayerPreferences` is **read, never
 written** — its setter persists to `user://preferences.cfg`, and changing a
@@ -417,14 +417,13 @@ player's saved settings is out of scope (CONTRACT §7).
 No string is built by concatenating translated fragments. Each visible string is
 one whole template from the table, and its `{placeholders}` are filled with
 literals — numbers, formatted coordinates, game-data nouns. The smoke test compares
-the placeholder set of every template across the two locales, so a translation that
+the placeholder set of every template across all locales, so a translation that
 drops a placeholder fails the build instead of silently showing half a sentence.
 
-Locale variants collapse: `zh_CN`, `zh_TW`, `zh-Hans` all resolve to the single
-shipped `zh` table. **This means traditional Chinese is served simplified text.**
-That is a deliberate v1 limitation, not an oversight — CONTRACT §7 keeps locales
-beyond `en`/`zh` out of scope, and claiming to distinguish them without a
-traditional table would be worse than saying so here.
+Chinese uses `zh` for Simplified and `zh_TW` for Traditional (TW, HK, MO);
+an explicit Hans/Hant script wins over region. Changing language refreshes
+the cached battle actions and search line with live names without reranking.
+The overlay uses the game's CJK fonts when available.
 
 ## 6. What is not here
 

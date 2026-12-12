@@ -1,0 +1,12 @@
+{
+  "id": "mod-locales-v1",
+  "single_variable": "Mod presentation follows the in-game language selector. Keep observation, policy, DEEP4X and Rust settlement unchanged.",
+  "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
+  "checks": [
+    "Linux pack and smoke tests pass with seven complete tables, placeholder parity and locale aliases",
+    "Linux native live path still passes",
+    "Isolated Mac Harbor game cycles every loaded locale with localized Coach actions, continuation and available glyphs; same decision and board markers",
+    "Mac switches modes and returns a native DEEP4X recommendation in Simplified Chinese",
+    "Test app manifest verifies after installing the tested pack with unchanged native binaries"
+  ]
+}

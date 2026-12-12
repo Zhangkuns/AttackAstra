@@ -135,8 +135,8 @@ must say "search value", never "win rate".
 * Hotkeys: `F6` toggle overlay, `F7` run Coach on the current decision, `F8` cycle
   Intuition/Coach default, `F9` hide the side strip. All are rebindable through
   `AstraInput`-style actions, not hard-coded scancodes.
-* Text follows the game locale (`PlayerPreferences.locale` → `TranslationServer`). v1 ships
-  `en` and `zh`; the lookup falls back to `en`. No string is concatenated at runtime from
+* Text follows the game locale (`PlayerPreferences.locale` → `TranslationServer`). Ship
+  `en`, `de`, `fr`, `zh`, `zh_TW`, `ja`, `ko`; fall back to `en`. No string is concatenated at runtime from
   translated fragments.
 
 ## 4. Latency acceptance

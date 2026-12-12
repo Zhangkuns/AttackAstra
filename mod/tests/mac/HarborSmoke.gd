@@ -52,6 +52,9 @@ func _run() -> void:
 			or tutor._native.tutor_coach_profile() != "deep4x" or tutor.last_result.sims <= 110 \
 			or tutor._last_inputs.description.get("scenario") != 10:
 		return _fail("missing default Harbor DEEP4X decision")
+	var locales := OS.get_cmdline_user_args().has("tutor-locales")
+	if locales and not await _cycle_locales(tutor, capture):
+		return _fail("locale switch broke the live recommendation")
 	await _press(KEY_F8)
 	if tutor.mode != "intuition" or tutor.last_result.get("kind") != "policy":
 		return _fail("F8 did not switch to Intuition")
@@ -72,5 +75,55 @@ func _run() -> void:
 		if row.q == null or row.q > previous:
 			return _fail("Harbor candidates are not in search order")
 		previous = row.q
+	if locales and (tutor.get_locale().get_locale() != "zh" or overlay.get_strip().get_title_text() != "助手" \
+			or tutor._native.tutor_coach_profile() != "deep4x"):
+		return _fail("missing Simplified Chinese DEEP4X after F8")
 	print("[TutorTest] Harbor OK: ", overlay.get_strip().get_row_texts())
 	get_tree().quit()
+
+
+func _cycle_locales(tutor: Node, capture: Script) -> bool:
+	var root := get_tree().root
+	var options: Node = capture._find_by_script_class(root, "OptionsBox")
+	var loaded := TranslationServer.get_loaded_locales()
+	var codes := ["en", "zh", "zh_TW", "ja", "ko", "fr", "de", "en", "zh"]
+	print("[TutorTest] game locales: ", loaded)
+	if options == null or loaded.size() != 7:
+		return false
+	var overlay = tutor.get_overlay()
+	var strip = overlay.get_strip()
+	var locale = tutor.get_locale()
+	var labels = load("res://src/TutorLabel.gd")
+	var initial: Dictionary = tutor.last_result.duplicate(true)
+	var decisions: int = tutor._capture_decisions
+	for code: String in codes:
+		if not loaded.has(code):
+			return false
+		options._on_locale_selector_item_selected(loaded.find(code))
+		for i in 4:
+			await get_tree().process_frame
+		var rows: Array = strip.get_row_texts()
+		print("[TutorTest] locale=", code, " active=", locale.get_locale(), " rows=", rows,
+			" marks=", overlay.marks_drawn, " decisions=", tutor._capture_decisions)
+		if locale.get_locale() != code or strip.get_title_text() != locale.text_for("strip.title", code) \
+				or tutor._capture_decisions != decisions or overlay.marks_drawn < 1 or overlay.labels_drawn < 1 \
+				or rows.is_empty() or not rows.back().contains(locale.text("strip.pv_title")):
+			return false
+		var names: Dictionary = tutor._labels_for(capture.find_battle_scene(root))
+		for field in ["actions", "pv"]:
+			var current: Array = tutor.last_result[field]
+			if current.size() != initial[field].size():
+				return false
+			for i in current.size():
+				var action: int = initial[field][i].action
+				var expected: String = labels.action_label(action, locale, names)
+				var line: String = rows[i] if field == "actions" else rows[0 if i == 0 else -1]
+				if current[i].action != action or current[i].label != expected or not line.contains(expected):
+					return false
+		for label: Label in strip.find_children("*", "Label", true, false):
+			var font := label.get_theme_font("font")
+			for ch in label.text:
+				if not font.has_char(ch.unicode_at(0)):
+					print("[TutorTest] missing glyph: ", ch)
+					return false
+	return true

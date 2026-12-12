@@ -22,7 +22,7 @@ extends RefCounted
 ##    half-translated UI.
 
 const FALLBACK_LOCALE := "en"
-const SUPPORTED_LOCALES: Array[String] = ["en", "zh"]
+const SUPPORTED_LOCALES: Array[String] = ["en", "de", "fr", "ja", "ko", "zh", "zh_TW"]
 
 ## Marker wrappers, so an unresolved key is visible in game and greppable in logs.
 const MISSING_PREFIX := "<missing:"
@@ -99,19 +99,16 @@ func get_locale() -> String:
 func has_locale(code: String) -> bool:
 	return _tables.has(normalise_locale(code))
 
-## Region variants collapse to their base language: `zh_CN` and `zh_TW` both map
-## to the shipped `zh` table. This is a deliberate v1 limitation (CONTRACT.md
-## section 7 keeps non-English locales out of scope beyond `zh`), not an
-## accident: we do not claim to distinguish simplified from traditional.
+## An explicit script takes precedence over the region, e.g. zh-Hans-TW.
 static func normalise_locale(requested: String) -> String:
-	var raw: String = requested.strip_edges().to_lower()
+	var raw := requested.strip_edges().to_lower().get_slice(".", 0).get_slice("@", 0)
 	if raw.is_empty():
 		return FALLBACK_LOCALE
-	for separator: String in ["-", "_", ".", "@"]:
-		var cut: int = raw.find(separator)
-		if cut > 0:
-			raw = raw.substr(0, cut)
-	return raw
+	var tags := raw.replace("-", "_").split("_")
+	if tags[0] == "zh" and not tags.has("hans"):
+		if tags.has("hant") or tags.has("tw") or tags.has("hk") or tags.has("mo"):
+			return "zh_TW"
+	return tags[0]
 
 ## Translate a whole template and fill its placeholders.
 ## `args` values are inserted as literals; they are never looked up again.

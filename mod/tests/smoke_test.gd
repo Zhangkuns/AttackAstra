@@ -11,9 +11,8 @@ extends SceneTree
 ##
 ## What it covers
 ## --------------
-##  1. Both locales load, contain an identical key set, and every template's
-##     placeholders resolve for every locale (the contract's "falls back to en, no
-##     runtime concatenation" rule).
+##  1. All seven locales load with matching keys and placeholders, resolve regional
+##     variants, and relabel an active decision without a restart.
 ##  2. The contract validators accept the shapes the contract describes and reject
 ##     the specific malformed cases it forbids.
 ##  3. `pack_bits` reproduces the byte-exact MSB-first vector that Track B verified
@@ -40,6 +39,8 @@ const TutorActions := preload("res://src/overlay/TutorActions.gd")
 const TutorOverlay := preload("res://src/overlay/TutorOverlay.gd")
 const TutorStrip := preload("res://src/overlay/TutorStrip.gd")
 const AstraTutor := preload("res://src/AstraTutor.gd")
+
+const EXPECTED_LOCALES: Array[String] = ["en", "de", "fr", "ja", "ko", "zh", "zh_TW"]
 
 ## Track B's ground-truth vector: the actions they fed to the shipped fp32 ONNX
 ## graph, where the finite-logit set came back exactly this. Every index is chosen
@@ -124,43 +125,50 @@ func _test_locales() -> void:
 	_locale = TutorLocale.new()
 	var err: Error = _locale.load_tables()
 	_check_eq("tables load", err, OK)
-	_check_eq("en table present", _locale.has_locale("en"), true)
-	_check_eq("zh table present", _locale.has_locale("zh"), true)
+	_check_eq("supported locale count", TutorLocale.SUPPORTED_LOCALES.size(), EXPECTED_LOCALES.size())
 
 	var en_keys: Array[String] = _locale.get_keys("en")
-	var zh_keys: Array[String] = _locale.get_keys("zh")
 	_check("en table is non-trivial", en_keys.size() >= 50, "%d keys" % en_keys.size())
-	_check_eq("zh has no missing keys", _locale.missing_in("zh").size(), 0)
-	_check_eq("zh has no extra keys", _locale.extra_in("zh").size(), 0)
+	var names: Array[String] = []
+	for code: String in EXPECTED_LOCALES:
+		_check("%s table present" % code, _locale.has_locale(code))
+		_check_eq("%s selected exactly" % code, _locale.set_locale(code), code)
+		# Check membership separately: lookup falls back to English for missing keys.
+		_check_eq("%s missing keys" % code, _locale.missing_in(code), [])
+		_check_eq("%s extra keys" % code, _locale.extra_in(code), [])
+		_check_eq("%s locale code" % code, _locale.text("meta.locale_code"), code)
+		var locale_name: String = _locale.text("meta.locale_name").strip_edges()
+		_check("%s has a distinct locale name" % code, _locale.has_key("meta.locale_name")
+			and not locale_name.is_empty() and not names.has(locale_name), locale_name)
+		names.append(locale_name)
 
-	# Every value must be a non-empty string in both locales.
-	var empty: Array[String] = []
-	for code: String in ["en", "zh"]:
-		for key: String in _locale.get_keys(code):
-			_locale.set_locale(code)
+		var empty: Array[String] = []
+		var mismatched: Array[String] = []
+		for key: String in en_keys:
 			var value: String = _locale.text(key)
 			if value.strip_edges().is_empty() or value.begins_with(TutorLocale.MISSING_PREFIX):
-				empty.append("%s/%s" % [code, key])
-	_check_eq("no empty or missing values", empty, [])
+				empty.append(key)
+			var expected := _placeholders(_locale.text_for(key, "en"))
+			var actual := _placeholders(value)
+			if actual != expected:
+				mismatched.append("%s: got %s, want %s" % [key, actual, expected])
+		_check_eq("%s empty or missing values" % code, empty, [])
+		_check_eq("%s placeholder mismatches" % code, mismatched, [])
 
-	# Placeholder discipline: a template's placeholder set must be identical in both
-	# locales, or one language would silently drop a substituted value. This is the
-	# concrete check behind "no runtime concatenation of translated fragments": a
-	# template is filled with literals, so the placeholders have to line up.
-	var mismatched: Array[String] = []
-	for key: String in en_keys:
-		var en: String = _locale.text_for(key, "en")
-		var zh: String = _locale.text_for(key, "zh")
-		if _placeholders(en) != _placeholders(zh):
-			mismatched.append("%s: %s vs %s" % [key, _placeholders(en), _placeholders(zh)])
-	_check_eq("placeholder sets match across locales", mismatched, [])
-
-	# Locale resolution: exact, region variant, unsupported, empty.
-	_check_eq("zh_CN resolves to zh", _locale.set_locale("zh_CN"), "zh")
-	_check_eq("zh-TW resolves to zh", _locale.set_locale("zh-TW"), "zh")
-	_check_eq("unsupported falls back to en", _locale.set_locale("de"), "en")
+	var variants := {
+		"en": ["en_US", "en-GB"], "de": ["de_DE", "de-AT"], "fr": ["fr_FR", "fr-CA"],
+		"ja": ["ja_JP", "ja-JP"], "ko": ["ko_KR", "ko-KR"],
+		"zh": ["ZH", "zh-Hans", "zh_Hans_CN", "zh-Hans-TW", "zh_CN", "zh-SG"],
+		"zh_TW": ["zh-Hant", "zh_Hant_TW", "zh-Hant-CN", "zh-TW", "zh_HK", "zh-MO", " ZH_tw.UTF-8 "],
+	}
+	for code: String in variants:
+		for requested: String in variants[code]:
+			_check_eq("%s normalized" % requested, TutorLocale.normalise_locale(requested), code)
+			_check_eq("%s selected" % requested, _locale.set_locale(requested), code)
+	_check_eq("unsupported falls back to en", _locale.set_locale("es-MX"), "en")
 	_check_eq("empty falls back to en", _locale.set_locale(""), "en")
-	_check_eq("ZH uppercase resolves", _locale.set_locale("ZH"), "zh")
+	_check_eq("lookup without a table falls back to English",
+		_locale.text_for("strip.title", "es-MX"), _locale.text_for("strip.title", "en"))
 
 	# A missing key must be visible and recorded, not silently blank.
 	_locale.set_locale("en")
@@ -638,7 +646,8 @@ func _test_overlay() -> void:
 
 	_check_eq("autoload ready", _tutor.is_node_ready(), true)
 	_check_eq("mock backend selected without the extension", _tutor.backend_kind, "mock")
-	_check_eq("locale loaded", _tutor.get_locale().get_locale(), "en")
+	_check("initial locale supported", EXPECTED_LOCALES.has(_tutor.get_locale().get_locale()))
+	_tutor.set_locale("en")
 	_check("backend label names the mock", _tutor.backend_label().contains("Mock"),
 		_tutor.backend_label())
 
@@ -800,14 +809,29 @@ func _test_overlay() -> void:
 		_strip_mentions(strip, _tutor.get_locale().text("strip.coach_unavailable")),
 		str(strip.get_row_texts()))
 
-	# Locale switch must relabel the strip and the labels without a restart.
-	_tutor.set_locale("zh")
+	# Generate the label once through the mock request path. Switching languages
+	# must refresh the existing decision, including the compact F9 notice.
+	var decision: Dictionary = _tutor.request_intuition(PackedInt32Array(),
+		MockBackend.build_mask([0]), PackedInt32Array())
+	_check_eq("end-turn decision accepted", decision["ok"], true)
+	for code: String in EXPECTED_LOCALES:
+		_tutor.set_locale(code)
+		await process_frame
+		_check_eq("%s active" % code, _tutor.get_locale().get_locale(), code)
+		_check_eq("%s strip title" % code, strip.get_title_text(), _locale.text_for("strip.title", code))
+		var action: String = _locale.text_for("label.end_turn", code)
+		var row: String = _locale.text_for("strip.rank_row", code).format({
+			"badge": "1", "percent": "100", "label": action,
+		})
+		var current_rows: Array[String] = strip.get_row_texts()
+		_check("%s active action row" % code, current_rows.has(row), str(current_rows))
+		_overlay.toggle_strip()
+		_check("%s notice visible with strip hidden" % code, _overlay._notice.is_visible_in_tree())
+		_check_eq("%s action notice" % code, _overlay._notice.text, action)
+		_overlay.toggle_strip()
+	_tutor.set_locale("es-MX")
 	await process_frame
-	_check_eq("zh active", _tutor.get_locale().get_locale(), "zh")
-	_check_eq("strip title followed the locale",
-		strip.get_title_text(), _tutor.get_locale().text("strip.title"))
-	_tutor.set_locale("en")
-	await process_frame
+	_check_eq("overlay falls back to English", strip.get_title_text(), _locale.text_for("strip.title", "en"))
 
 
 class PreviewScene extends Node:

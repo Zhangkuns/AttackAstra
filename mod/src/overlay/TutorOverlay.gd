@@ -79,6 +79,8 @@ func _ready() -> void:
 func _build() -> void:
 	_root = Control.new()
 	_root.name = "Root"
+	# Labels already contain final translations, including the game's own names.
+	_root.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
@@ -113,6 +115,7 @@ func bind(tutor: Node) -> void:
 	if tutor == null:
 		return
 	_locale = tutor.get_locale()
+	_apply_font(_locale.get_locale())
 	_strip.bind_locale(_locale)
 	if not tutor.decision_ready.is_connected(_on_decision_ready):
 		tutor.decision_ready.connect(_on_decision_ready)
@@ -542,7 +545,24 @@ func refresh() -> void:
 		present(_tutor.last_result)
 
 
-func _on_locale_changed(_code: String) -> void:
+## The overlay is a sibling of RootScene, outside its font update traversal.
+## Use the game's compact faces when mounted, never bundle or edit them.
+func _apply_font(code: String) -> void:
+	var path := ""
+	match code:
+		"zh", "zh_TW": path = "res://assets/fonts/chinese/ChillDuanHeiSong_CondensedRegular.otf"
+		"ja": path = "res://assets/fonts/japanese/JF-Dot-Shinonome12.ttf"
+		"ko": path = "res://assets/fonts/korean/Galmuri11-Condensed.ttf"
+	if path.is_empty() or not ResourceLoader.exists(path):
+		_root.theme = null
+		return
+	var face := Theme.new()
+	face.default_font = load(path) as Font
+	_root.theme = face
+
+
+func _on_locale_changed(code: String) -> void:
+	_apply_font(code)
 	if _tutor != null:
 		_locale = _tutor.get_locale()
 		_strip.bind_locale(_locale)
@@ -551,9 +571,8 @@ func _on_locale_changed(_code: String) -> void:
 	if not _last_presented.is_empty():
 		present(_last_presented)
 	else:
-		_strip.bind_locale(_locale)
 		_current_anchors = _collect_anchors()
-		_marks.set_marks([], [])
+		_marks.clear_marks()
 		_labels.clear_labels()
 
 

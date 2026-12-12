@@ -111,7 +111,7 @@ func _refresh_chrome() -> void:
 		_mode_label.text = _locale.text("strip.empty")
 		_mode_label.modulate = Style.TEXT_COLOR
 		_mode_label.modulate.a = 0.6
-	if _footer != null and _footer.text.is_empty():
+	if _footer != null:
 		_footer.text = _locale.text("strip.hint.hidden")
 
 
