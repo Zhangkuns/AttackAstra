@@ -1186,7 +1186,7 @@
       "artifacts": [
         "harness/experiments/dagger-kaggle-t4x2-sims128-rust-4h-v1"
       ],
-      "outcome": "Preregistered. Private dataset v3 ready. Kernel submission pending."
+      "outcome": "Kaggle kernel v1 submitted and observed RUNNING. Awaiting live shard evidence."
     }
   ]
 }
