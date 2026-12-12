@@ -64,6 +64,27 @@ class MXTests(unittest.TestCase):
             self.assertIsNone(u)
             self.assertTrue(torch.equal(decode(a), decode(b)))
 
+    def test_row_pack_and_gelu_backward(self):
+        from student_mx import _rows, _pair, mixed_linear
+        for k in (512, 2048):
+            x = torch.randn(256, k, device='cuda', dtype=torch.bfloat16, requires_grad=True)
+            layer = torch.nn.Linear(k, 512, device='cuda')
+            for gelu in (False, True):
+                a, saved = _rows(x, gelu)
+                ref = torch.nn.functional.gelu(x) if gelu else x
+                torch.testing.assert_close(saved, ref, atol=1e-4, rtol=0.01)
+                for got, expected in zip(a, _pair(saved, transpose=False)[0], strict=True):
+                    self.assertTrue(torch.equal(got.view(torch.uint8), expected.view(torch.uint8)))
+                y = mixed_linear(x, layer, mx_dx=True, rows=True, gelu=gelu)
+                z = mixed_linear(ref, layer, mx_dx=True)
+                dy = torch.randn_like(y)
+                params = (x, layer.weight, layer.bias)
+                actual = torch.autograd.grad(y, params, dy)
+                expected = torch.autograd.grad(z, params, dy)
+                for got, target in zip((y, *actual), (z, *expected), strict=True):
+                    relative = (got.float() - target.float()).norm() / target.float().norm()
+                    self.assertLess(relative.item(), 0.005 if gelu else 1e-7)
+
     def test_partial_backward(self):
         from student_mx import mixed_linear
         layer = torch.nn.Linear(512, 2048, device='cuda')

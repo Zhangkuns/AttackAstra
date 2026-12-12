@@ -72,7 +72,8 @@ def main(exp):
             or evidence['plan'] != parent_spec['expected'] or evidence['first_battle_wins'] < 5000
             or digest(checkpoint) != evidence['sha256']['best']):
         raise SystemExit('require verified full BF16 epoch and independent 10k reload')
-    if os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']) or cfg['student_fp8'] not in (True, 'mx', 'mx-sr'):
+    modes = (True, 'mx', 'mx-sr', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu')
+    if os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']) or cfg['student_fp8'] not in modes:
         raise SystemExit('wrong GPU or disabled candidate')
     subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
     torch.set_num_threads(1)

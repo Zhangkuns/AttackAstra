@@ -147,21 +147,50 @@ def mx_linear(x, linear, *, norm=None, gelu=False, sr=False, warps=4):
         return _MXLinear.apply(x, linear.weight, linear.bias, *params, gelu, sr, warps)
 
 
+@triton.jit
+def _row_pack(X, Q, S, Saved, K: tl.constexpr):
+    # No transposed output is needed for BF16 dW. Traverse consecutive groups
+    # instead of striding across 32 rows as required by the two-way pack.
+    group = tl.program_id(0) * 64 + tl.arange(0, 64)
+    idx = group[:, None] * 32 + tl.arange(0, 32)[None, :]
+    x = tl.load(X + idx).to(tl.float32)
+    if Saved is not None:
+        x = (0.5 * x * (1. + tl.erf(x * 0.7071067811865476))).to(tl.bfloat16).to(tl.float32)
+        tl.store(Saved + idx, x)
+    q, e = _encode(x, None, None)
+    tl.store(Q + idx, q)
+    tl.store(S + _swizzle(group // (K // 32), group % (K // 32), K), e)
+
+
+def _rows(x, gelu):
+    m, k = x.shape
+    if not x.is_cuda or not x.is_contiguous() or not m or not k or m % 128 or k % 128:
+        raise ValueError('expected aligned contiguous CUDA matrix')
+    q = torch.empty_like(x, dtype=torch.float8_e4m3fn)
+    s = x.new_empty(m * k // 32, dtype=torch.uint8)
+    saved = torch.empty_like(x) if gelu else None
+    _row_pack[(m * k // 2048,)](x, q, s, saved, k)
+    return (q, s.view(torch.float8_e8m0fnu)), saved if gelu else x
+
+
 class _MixedLinear(torch.autograd.Function):
     """MX forward; use original BF16 operands for dW and optionally dX."""
 
     @staticmethod
-    def forward(ctx, x, w, b, mx_dx):
+    def forward(ctx, x, w, b, mx_dx, rows, gelu):
         flat = x.reshape(-1, w.size(1)).contiguous()
-        a = _pair(flat, transpose=False)[0]
+        if rows:
+            a, saved = _rows(flat, gelu)
+        else:
+            a, saved = _pair(flat, transpose=False)[0], flat
         weight, wt, _, _ = _pair(w, transpose=mx_dx)
-        ctx.save_for_backward(flat, *(wt if mx_dx else (w.bfloat16(),)))
+        ctx.save_for_backward(saved, flat if gelu else None, *(wt if mx_dx else (w.bfloat16(),)))
         ctx.mx_dx = mx_dx
         return _mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
 
     @staticmethod
     def backward(ctx, grad):
-        flat, *w = ctx.saved_tensors
+        flat, pre, *w = ctx.saved_tensors
         dy = grad.reshape(-1, grad.size(-1)).contiguous().bfloat16()
         if ctx.mx_dx:
             g, _, _, db = _pair(dy, gradient=True, transpose=False)
@@ -169,9 +198,13 @@ class _MixedLinear(torch.autograd.Function):
         else:
             db = dy.sum(0, dtype=torch.float32)
             dx = dy @ w[0]
-        return dx.view(*grad.shape[:-1], flat.size(1)), dy.T @ flat, db, None
+        if pre is not None:
+            dx = torch.ops.aten.gelu_backward(dx, pre)
+        return dx.view(*grad.shape[:-1], flat.size(1)), dy.T @ flat, db, None, None, None
 
 
-def mixed_linear(x, linear, *, mx_dx):
+def mixed_linear(x, linear, *, mx_dx, rows=False, gelu=False):
+    if gelu and not rows:
+        raise ValueError('mixed GELU requires row packing')
     with torch.cuda.device(x.device):
-        return _MixedLinear.apply(x.bfloat16(), linear.weight, linear.bias, mx_dx)
+        return _MixedLinear.apply(x.bfloat16(), linear.weight, linear.bias, mx_dx, rows, gelu)
