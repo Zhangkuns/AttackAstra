@@ -51,7 +51,7 @@ class StudentFP8Tests(unittest.TestCase):
     def test_single_cast_transpose_with_outliers(self):
         from student_fp8 import _quantize
 
-        for shape in ((64, 512), (48, 80)):
+        for shape in ((64, 512), (48, 80), (512, 512), (1536, 512), (32768, 2048)):
             x = torch.randn(shape, device='cuda', dtype=torch.bfloat16) * 1e-5
             x[0, 0] = 1.
             x[-1, -1] = -1.

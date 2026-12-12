@@ -31,7 +31,7 @@ def _cast_transpose(X, Peak, Scale, Q, QT, M: tl.constexpr, N: tl.constexpr,
     x = tl.load(X + idx).to(tl.float32)
     q = tl.clamp(x * (1.0 / scale), -448.0, 448.0).to(tl.float8e4nv)
     tl.store(Q + idx, q)
-    tl.store(QT + cols[:, None] * M + rows[None, :], tl.trans(q))
+    tl.store(QT + cols[None, :] * M + rows[:, None], q)
 
 
 def _quantize(x, *, dbias=False):
@@ -45,7 +45,8 @@ def _quantize(x, *, dbias=False):
     scale = x.new_empty((), dtype=torch.float32)
     q = x.new_empty((m, n), dtype=torch.float8_e4m3fn)
     qt = x.new_empty((n, m), dtype=torch.float8_e4m3fn)
-    _cast_transpose[grid](x, peaks.amax(), scale, q, qt, m, n, bm, bn)
+    # Larger byte-transpose tiles corrupt QT on SM120 with Triton 3.6.
+    _cast_transpose[(m // 16, n // 16)](x, peaks.amax(), scale, q, qt, m, n, 16, 16, num_warps=4)
     return q, qt, scale, sums.sum(0) if dbias else None
 
 
