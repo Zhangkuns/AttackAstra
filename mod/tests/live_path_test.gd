@@ -22,6 +22,7 @@ extends SceneTree
 
 const AstraTutor := preload("res://src/AstraTutor.gd")
 const Capture := preload("res://src/capture/TutorCapture.gd")
+const Contract := preload("res://src/TutorContract.gd")
 
 var _checks := 0
 var _failures: Array[String] = []
@@ -220,6 +221,7 @@ func _run() -> void:
 	# visit bar that does not add up, or a PV that does not start with the recommendation.
 	print("\n[coach on the same live position]")
 	_coach_case(tutor, run, described, bits, obs, preview)
+	_test_harbor(native, described)
 
 	# The poll must not re-ask for the same position: the signature gate is what
 	# keeps a 30 ms forward pass off every frame.
@@ -227,6 +229,34 @@ func _run() -> void:
 	print("        (poll signature gate is exercised by the in-game run, which drives it)")
 
 	_finish()
+
+
+## Harbor 1-2: Architect (3,0) -> (5,0) needs four shifts. The live
+## movement fields must reach both the observation and the search root.
+func _test_harbor(native: Object, described: Dictionary) -> void:
+	var position := described.duplicate(true)
+	position.scenario = 12
+	position.blocked = 0
+	position.scroll_codes = [73, 7, 10, 3]
+	var actor: Dictionary = position.units[2]
+	actor.move_range = 4
+	var before: Dictionary = native.call("tutor_observe_live", position)
+	_check("four-step target available without fatigue", Contract.bit_is_set(before.legal_bits, 80))
+	_check("live inventory codes preserved", Array(before.obs.slice(229, 233)) == [73, 7, 10, 3])
+	_check("Intimidate needs a recent actor", not Contract.bit_is_set(before.legal_bits, 216))
+	var signature := AstraTutor._signature_of_description(position)
+	actor.fatigue = 1
+	actor.confuse = 1
+	actor.move_range = 3
+	_check("movement change invalidates hint", signature != AstraTutor._signature_of_description(position))
+	position.units[1].recent = 1
+	var after: Dictionary = native.call("tutor_observe_live", position)
+	_check("fatigue removes four-step target", not Contract.bit_is_set(after.legal_bits, 80))
+	_check("fatigue and confuse visible", (after.obs[8 + 15 * 7 + 6] & 36) == 36)
+	_check("latest actor and conditional scroll", after.obs[273] == 2 and Contract.bit_is_set(after.legal_bits, 216))
+	var coach: Dictionary = native.call("tutor_coach_live", position, 3)
+	_check("Coach searches the narrowed root", coach.has("actions") and not coach.actions.is_empty()
+		and coach.actions.all(func(row): return Contract.bit_is_set(after.legal_bits, row.action)))
 
 
 ## Run Coach against the position Intuition just answered.

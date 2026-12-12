@@ -31,7 +31,7 @@ use std::{ptr, slice};
 ///   units       12 bytes each, `unit_count` of them:
 ///                job_code u8, tile u8, health u16, max_health u16, used u8,
 ///                effective range u8 (0 unknown), revenge u16, flags u8
-///                (bit 0 fatigue, bit 1 ignore obstacles), haste u8
+///                (bits 0..3 fatigue, ignore obstacles, confuse, latest mover), haste u8
 ///   party       3 x job_code u8  (one champion per role, in role order)
 /// ```
 ///
@@ -167,7 +167,7 @@ impl Description {
         })?;
         for (slot, unit) in self.units.iter().take(3).enumerate() {
             let [range, flags, haste] = unit.movement;
-            campaign.set_live_movement(slot, range, flags & 1 != 0, flags & 2 != 0, haste);
+            campaign.set_live_movement(slot, range, flags, haste);
         }
         Some(campaign)
     }

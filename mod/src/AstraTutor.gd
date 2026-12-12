@@ -885,8 +885,9 @@ static func _signature_of_description(description: Dictionary) -> String:
 		int(description.get("scenario", -1)), int(description.get("turn", 0)),
 		int(description.get("blocked", 0)), int(description.get("encounter", 0))]]
 	for record: Dictionary in (description.get("units", []) as Array):
-		parts.append("r%d:%d:%d:%d" % [record.get("move_range", 0), record.get("fatigue", 0),
-			record.get("haste", 0), record.get("ignore_obstacles", 0)])
+		parts.append("r%d:%d:%d:%d:%d:%d" % [record.get("move_range", 0), record.get("fatigue", 0),
+			record.get("haste", 0), record.get("ignore_obstacles", 0), record.get("confuse", 0),
+			record.get("recent", 0)])
 		parts.append("%d@%d:%d/%d:%d:%d" % [
 			int(record["job"]), int(record["tile"]), int(record["health"]),
 			int(record["max_health"]), int(record["used"]), int(record["revenge"])])

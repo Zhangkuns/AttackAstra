@@ -484,7 +484,9 @@ impl LiveBuffers {
             unit_block[at + 7] = int_of(&record, "move_range").clamp(0, 9) as u8;
             write_u16(&mut unit_block, at + 8, int_of(&record, "revenge").max(0) as u16);
             unit_block[at + 10] = u8::from(int_of(&record, "fatigue") != 0)
-                | (u8::from(int_of(&record, "ignore_obstacles") != 0) << 1);
+                | (u8::from(int_of(&record, "ignore_obstacles") != 0) << 1)
+                | (u8::from(int_of(&record, "confuse") != 0) << 2)
+                | (u8::from(int_of(&record, "recent") != 0) << 3);
             unit_block[at + 11] = int_of(&record, "haste").clamp(0, 255) as u8;
         }
 

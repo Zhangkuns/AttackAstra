@@ -33,6 +33,7 @@ const Contract := preload("res://src/TutorContract.gd")
 const MockBackend := preload("res://src/backend/MockBackend.gd")
 const TutorLocale := preload("res://src/i18n/TutorLocale.gd")
 const TutorLabel := preload("res://src/TutorLabel.gd")
+const Reward := preload("res://src/capture/TutorReward.gd")
 const TutorStyle := preload("res://src/overlay/TutorStyle.gd")
 const TutorGeometry := preload("res://src/overlay/TutorGeometry.gd")
 const TutorActions := preload("res://src/overlay/TutorActions.gd")
@@ -77,6 +78,7 @@ func _run() -> void:
 	_test_mock_backend()
 	await _test_overlay()
 	await _test_route_and_bottom()
+	_test_rewards()
 	_test_hotkeys()
 	_test_no_foreign_writes()
 	_report()
@@ -882,6 +884,46 @@ func _test_route_and_bottom() -> void:
 	_overlay.set_anchor_provider(Callable())
 	unit.queue_free()
 	card.queue_free()
+
+
+func _test_rewards() -> void:
+	_section("scrolls and rewards")
+	_check_eq("Sacrifice catalog code", Reward.scroll_code("SPELL_SACRIFICE_1"), 3)
+	_check_eq("unknown is not spell 1", Reward.scroll_code("UNKNOWN"), -1)
+	var mask := PackedByteArray()
+	mask.resize(592)
+	mask[113] = 1
+	for side in 2:
+		Reward.add_choices(mask, side, 7, 1)
+	_check_eq("one free slot", Array(Contract.unpack_actions(Contract.pack_bits(mask).bits)), [113, 120, 168])
+	mask.fill(0)
+	Reward.add_choices(mask, 0, 13, 2)
+	_check_eq("replace occupied or drop one", Array(Contract.unpack_actions(Contract.pack_bits(mask).bits)), [121, 122, 123, 132, 144])
+	mask.fill(0)
+	Reward.add_choices(mask, 1, 15, 2)
+	_check_eq("full pack double offer", mask.count(1), 14)
+	_locale.set_locale("en")
+	var names := {"offers": [["Fire", "Ice"], ["Draft"]]}
+	_check_eq("named swap and dropped offer", TutorLabel.action_label(124, _locale, names), "Take Ice · replace slot 1")
+	var rect := Rect2(370, 126, 90, 90)
+	var anchors := {"reward_rect": rect}
+	_overlay.set_anchor_provider(func() -> Dictionary: return anchors)
+	_overlay.present({"kind": "policy", "reward_id": 11, "actions": [
+		{"action": 168, "prob": 0.9, "label": "Take Draft"}, {"action": 113, "prob": 0.1, "label": "Skip"}]})
+	var marks: Control = _overlay.get_marks_node()
+	_check_eq("only primary framed", marks.get_ring_count(), 1)
+	_check_eq("reward aligned to visible card", marks.get_marks().rings[0].rect, rect.grow(2))
+	_overlay.toggle_strip()
+	_overlay.toggle_strip()
+	_check("reward never covers tooltip", not _overlay.get_strip().visible and not _overlay._notice.visible)
+	anchors.clear()
+	_overlay.refresh()
+	_check_eq("dismissed reward leaves no frame", marks.get_ring_count(), 0)
+	anchors.scrolls = {218: {"center": Vector2(600, 310), "radius": 14, "kind": "scroll"}}
+	_overlay.present({"kind": "policy", "actions": [{"action": 218, "prob": 1.0, "label": "Cast Aggregate"}]})
+	_check_eq("cast anchored to actual slot", marks.get_marks().rings[0].center, Vector2(600, 310))
+	_overlay.clear_hint()
+	_overlay.set_anchor_provider(Callable())
 
 
 func _strip_mentions(strip: PanelContainer, needle: String) -> bool:

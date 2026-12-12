@@ -692,6 +692,10 @@ impl LegendBattle {
     pub fn blocked_tiles(&self) -> u32 {
         self.blocked
     }
+    pub(super) fn set_live_recent_mover(&mut self, actor: usize) {
+        self.recent_movers[0] = Some((actor, None));
+    }
+
     // Most recent first, with 1-based party slots and zero for missing entries.
     pub(super) fn living_move_order(&self) -> impl Iterator<Item = i16> + '_ {
         self.recent_movers

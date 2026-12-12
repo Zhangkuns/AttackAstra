@@ -304,8 +304,18 @@ prints `57%`, which the strip test now covers.
 
 **The bottom ribbon** shows named actions and compact metrics, leaving the scroll
 slots free. It yields to the game's unit and description panels and returns when
-both close, respecting F9. Board marks remain visible. Scroll and summon labels
-describe returned actions; this UI does not add actions to the live legal mask.
+both close, respecting F9. Board marks remain visible. Battle casts (216–219)
+use the actual inventory codes and highlight the corresponding scroll button.
+The live bridge reports effective movement range, fatigue, haste, confusion,
+obstacle traversal and the most recent acting champion. Basic destinations
+are also checked against the game's shift path before displaying advice.
+
+**Scroll rewards** use Intuition even in Coach mode. A green frame and a named
+label mark the preferred group or Skip, leaving the native description clear.
+The next battle retains your mode. This does not cover the separate replacement
+dialog, passive upgrades, summons or character draft. Build the pack with the
+repository's `data/legend-camp-catalog.json` and update both native libraries
+alongside the pack for live movement and conditional scroll support.
 
 For a custom windowed launch size, set `startup_window_size=Vector2i(1600, 900)`
 under `[astra_tutor]` in the game's `override.cfg`. The bootstrap applies it once

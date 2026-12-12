@@ -395,17 +395,19 @@ impl LegendCampaign {
 
     /// Live clients observe the final range, including upgrades. Preserve the
     /// residual bonus separately so expiring fatigue/haste still works in search.
-    pub(crate) fn set_live_movement(
-        &mut self, slot: usize, range: u8, fatigue: bool, ignore_obstacles: bool, haste: u8,
-    ) {
+    pub(crate) fn set_live_movement(&mut self, slot: usize, range: u8, flags: u8, haste: u8) {
         let b = self.battle.as_mut().expect("live battle");
+        if flags & 8 != 0 {
+            b.set_live_recent_mover(slot);
+        }
         let u = &mut b.units[slot];
-        u.fatigue = fatigue;
-        u.ignore_obstacles = ignore_obstacles;
+        u.fatigue = flags & 1 != 0;
+        u.ignore_obstacles = flags & 2 != 0;
+        u.confuse = flags & 4 != 0;
         u.haste = u16::from(haste);
         if (1..=9).contains(&range) {
             u.move_range_bonus = i16::from(range) - i16::from(b.board.move_range[slot])
-                + i16::from(fatigue) - i16::from(haste);
+                + i16::from(u.fatigue) - i16::from(haste);
         }
     }
 

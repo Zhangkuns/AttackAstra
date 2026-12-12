@@ -540,6 +540,7 @@ static func describe(battle_scene: Node) -> Result:
 
 	var records: Array = []
 	var party_codes: Array = []
+	var recent: Variant = invoke(battle, "get_most_recent_champion_to_move_this_turn")
 	for i in ordered.size():
 		var unit: Variant = ordered[i]
 		var record: Dictionary = _unit_dictionary(unit, int(turn) if turn != null else 0,
@@ -547,6 +548,7 @@ static func describe(battle_scene: Node) -> Result:
 		if record.is_empty():
 			continue
 		if i < 3:
+			record["recent"] = int(unit == recent)
 			party_codes.append(int(record["job"]))
 		records.append(record)
 	if records.size() < 3:
@@ -619,6 +621,7 @@ static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) ->
 	# has a Revenge modifier carries a nonzero counter, and writing 0 would misprice it.
 	var revenge: int = 0
 	var fatigue := 0
+	var confuse := 0
 	var haste := 0
 	var modifiers: Variant = read_prop(unit, "modifiers")
 	if modifiers != null and (modifiers as Object).has_method("get_all_instances"):
@@ -630,6 +633,8 @@ static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) ->
 				revenge = value
 			elif id == "FATIGUE":
 				fatigue = int(value > 0)
+			elif id == "CONFUSE":
+				confuse = int(value > 0)
 			elif id == "HASTE":
 				haste = maxi(0, value)
 	return {
@@ -639,7 +644,7 @@ static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) ->
 		"max_health": maxi(0, max_health),
 		"used": used,
 		"revenge": maxi(0, revenge),
-		"fatigue": fatigue, "haste": haste,
+		"fatigue": fatigue, "haste": haste, "confuse": confuse,
 		"move_range": int(read_prop_or(unit, "move_range_clamped", 0)),
 		"ignore_obstacles": int(bool(read_prop_or(read_prop(unit, "skill"), "can_path_through_obstacles", false))),
 	}
