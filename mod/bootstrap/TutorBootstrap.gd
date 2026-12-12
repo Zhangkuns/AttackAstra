@@ -134,7 +134,7 @@ func _install_autoload(native_available: bool) -> void:
 ## appeared" is otherwise indistinguishable from "the model failed" or "the game was
 ## not in a battle":
 ##   1. a native backend resolved   (`native_available`)
-##   2. a simulator library exists  (`astra_tutor/libastrals_sim.so`)
+##   2. a simulator library exists (`libastrals_sim.so` or `libastrals_sim.dylib`)
 ##   3. a policy graph exists       (`astra_tutor/tutor.onnx`)
 ## Any failure leaves the overlay on the labelled mock, which is the documented
 ## degradation -- nothing here can stop the game.
@@ -146,8 +146,15 @@ func _start_capture_when_ready(tutor: Node, native_available: bool) -> void:
 	if not native_available:
 		print("[AstraTutor] live capture unavailable: no GDExtension (mock overlay)")
 		return
+	var library := "libastrals_sim.so"
+	if OS.get_name() == "macOS":
+		library = "libastrals_sim.dylib"
+		# Resolve the bundled runtime before the first native ONNX session.
+		var runtime := root.path_join("libonnxruntime.dylib")
+		if OS.get_environment("ORT_DYLIB_PATH").is_empty() and FileAccess.file_exists(runtime):
+			OS.set_environment("ORT_DYLIB_PATH", runtime)
 	var simulator: String = str(ProjectSettings.get_setting(
-		"%s/simulator_path" % SETTINGS_SECTION, root.path_join("libastrals_sim.so")))
+		"%s/simulator_path" % SETTINGS_SECTION, root.path_join(library)))
 	var policy: String = str(ProjectSettings.get_setting(
 		"%s/policy_path" % SETTINGS_SECTION, root.path_join("tutor.onnx")))
 	var critic: String = str(ProjectSettings.get_setting(
