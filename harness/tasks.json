@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-11",
+  "updated": "2026-12-12",
   "notes": "Single source of truth for scope. A task enters running only when acceptance is written. acceptance may not be edited after the task leaves planned.",
   "tasks": [
     {
@@ -1187,6 +1187,24 @@
         "harness/experiments/dagger-kaggle-t4x2-sims128-rust-4h-v1"
       ],
       "outcome": "Kaggle kernel v1 submitted and observed RUNNING. Awaiting live shard evidence."
+    },
+    {
+      "id": "dagger-colab-5t4-hf-sims128-rust-5h-v1",
+      "title": "Bounded 5-hour 5x Colab T4 Rust tree-search sims=128 collection via GitHub clone and private HF",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "pass": ">=750000",
+        "fail": "<750000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-5t4-hf-sims128-rust-5h-v1"
+      ],
+      "outcome": "Preregistered with five T4 slots requested. GitHub and private HF input pins verified."
     }
   ]
 }

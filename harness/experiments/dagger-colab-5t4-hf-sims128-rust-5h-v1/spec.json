@@ -1,0 +1,86 @@
+{
+  "id": "dagger-colab-5t4-hf-sims128-rust-5h-v1",
+  "title": "Bounded 5-hour 5x Colab T4 Rust tree-search sims=128 collection via GitHub clone and private HF",
+  "commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "runner_sha256": "fbf38e9c88183e0dc27597fa3a019be344d699c887544643aea90b667953cc14",
+  "hf_repo": "Barbin/attackastra-t4-probe",
+  "hf_revision": "a72acfa1aed11d5b7e152a5dbf06b17b3ea85977",
+  "single_variable": "colab_5t4_rust_5h_hf_collection",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-colab-5t4-hf-sims128-rust-5h-v1",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "acceptance": {
+    "metric": "verified_total_rows",
+    "pass": ">=750000",
+    "fail": "<750000"
+  },
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "config": {
+    "code_branch": "neontrainingeffcient",
+    "source": "https://github.com/Zhangkuns/AttackAstra.git",
+    "workers": [
+      {
+        "session": "astra-t4-rust-5h-0",
+        "tag": "colab0",
+        "seed": 5000,
+        "seed_base": 95000000000000,
+        "search_seed": 95000000000000
+      },
+      {
+        "session": "astra-t4-rust-5h-1",
+        "tag": "colab1",
+        "seed": 5001,
+        "seed_base": 95000100000000,
+        "search_seed": 95000100000000
+      },
+      {
+        "session": "astra-t4-rust-5h-2",
+        "tag": "colab2",
+        "seed": 5002,
+        "seed_base": 95000200000000,
+        "search_seed": 95000200000000
+      },
+      {
+        "session": "astra-t4-rust-5h-3",
+        "tag": "colab3",
+        "seed": 5003,
+        "seed_base": 95000300000000,
+        "search_seed": 95000300000000
+      },
+      {
+        "session": "astra-t4-rust-5h-4",
+        "tag": "colab4",
+        "seed": 5004,
+        "seed_base": 95000400000000,
+        "search_seed": 95000400000000
+      }
+    ],
+    "parity_seed_base": 95009000000000,
+    "max_seconds": 18000,
+    "hard_wrapper_s": 19800,
+    "orchestrator_deadline_s": 21000,
+    "sims": 128,
+    "batch_size": 64,
+    "fast_precision": "fp16",
+    "frozen_teacher": false,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "tau": 0.9,
+    "input_files": {
+      "libastrals_sim.so": [
+        "inputs/rust-6f19fe5c/libastrals_sim.so",
+        3219104,
+        "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea"
+      ],
+      "revkl_ctrl_best.pt": [
+        "inputs/revkl_ctrl_best.pt",
+        85709955,
+        "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53"
+      ]
+    }
+  },
+  "notes": "Bounded production; measured throughput is provisional until checksum, schema and provenance validation. Five independent T4 sessions requested, subject to available Colab assignments. A full run also requires five clean timed collector exits."
+}
