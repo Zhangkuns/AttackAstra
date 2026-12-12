@@ -1,0 +1,28 @@
+{
+  "id": "student-mxperf-profile-mx-v1",
+  "commit": "c8ef85cf5fafdf6c9e0a80f384fe838f03877b03",
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-mxperf-profile-mx-v1",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": "mx",
+    "profile": true
+  },
+  "single_variable": "precision",
+  "baseline_spec": "harness/experiments/student-mxperf-profile-bf16-v1/spec.json",
+  "acceptance": {
+    "metric": "kernels",
+    "pass": ">0",
+    "fail": "<=0"
+  }
+}

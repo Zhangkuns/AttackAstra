@@ -1,0 +1,26 @@
+{
+  "id": "student-mxperf-stages-v1",
+  "commit": "c8ef85cf5fafdf6c9e0a80f384fe838f03877b03",
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-mxperf-stages-v1",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": "mx",
+    "stages": true
+  },
+  "acceptance": {
+    "metric": "checked_cases",
+    "pass": ">=2",
+    "fail": "<2"
+  }
+}
