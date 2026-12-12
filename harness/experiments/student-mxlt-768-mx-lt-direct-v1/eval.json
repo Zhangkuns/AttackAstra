@@ -1,0 +1,63 @@
+{
+  "commit": "bf79d1e02fe4987889d50f4d63c6f526b1d73ab1",
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c",
+    "libtriton.so": "593ae88c64a15230fdf84dd7a792b590496b614f0f09e2f9079745a0c4d9289e",
+    "ptxas-blackwell": "983b0e9283855979f42cebfd80d43f9b6e786eb84f03f7570bf941c4d3a3c461",
+    "libcupti.so.12": "fccdc5fcc7c32f8cf4b3ed9b17f7f187a185a6fa0a5bcc06e3434cbd1687c808",
+    "libcudart.so.12": "c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920",
+    "libcublasLt.so.13": "362e239322fd0989f2657db065615262add7e7a3b6f222070be2a05ecc8d586b"
+  },
+  "rows": 117639,
+  "steps": 460,
+  "median_step_ms": 56.05459213256836,
+  "planned_pilot_steps": 3933,
+  "load_s": 1.1222991943359375,
+  "group_s": 29.549652338027954,
+  "group_rows_s": 3981.06206645986,
+  "group_gpu_pct": 83.8445945945946,
+  "measured_s": 25.268258810043335,
+  "samples": 126,
+  "gpu_pct": 97.5079365079365,
+  "rows_s": 4554.290854194502,
+  "peak_device_mib": 11641.0,
+  "mean_w": 555.6283333333333,
+  "cpu_s": 28.080143740000004,
+  "gpu_csv_sha256": "f5f60cda14fc0d49e8a32264ae8de99162c7feb456c77bffe1cf9e246280f0f0",
+  "times_sha256": "cbf476179b299d6a51583ab6a4aae5bcd2942ac63396c8e4836530a81e43f384",
+  "target_met": 1,
+  "graph_steps": 459,
+  "config": {
+    "batch": 256,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 768,
+    "precision": "mx-lt-direct",
+    "lt_suite": true
+  },
+  "parameters": 133106706,
+  "lt_version": 130600,
+  "lt_package": "13.6.0.2",
+  "lt_api_calls": {
+    "TN": 256,
+    "NN": 256,
+    "NT": 256
+  },
+  "control": "student-mxlt-768-bf16-v1",
+  "speed_ratio": 1.1356332401197444
+}
