@@ -7,7 +7,7 @@
 
 use super::campaign::{LegendBatch, LegendCampaign};
 use super::deep_search::SearchConfig;
-use super::teacher::{BattleTeacher, legend_teacher_decision};
+use super::teacher::mix_seed;
 use super::LegendPhase;
 
 /// One root candidate as the Coach contract needs it.
@@ -55,6 +55,15 @@ pub fn coach_search_slot(
     decision_seed: u64,
 ) -> Option<CoachSearch> {
     let campaign = envs.get(slot)?;
+    search_one(campaign, config, decision_seed, None)
+}
+
+fn search_one(
+    campaign: &LegendCampaign,
+    config: SearchConfig,
+    decision_seed: u64,
+    mask: Option<&[u8; 74]>,
+) -> Option<CoachSearch> {
     // CONTRACT 1: Coach covers battle decisions only; draft and camp stay Intuition-only.
     //
     // This guard is load-bearing, not documentation. `legend_teacher_decision`'s draft arm
@@ -67,15 +76,10 @@ pub fn coach_search_slot(
     if campaign.phase() != super::LegendPhase::Battle {
         return None;
     }
-    let decision = legend_teacher_decision(campaign, BattleTeacher::Deep(config), decision_seed, 0)?;
+    let search = super::deep_search::search_root(campaign, &config, mix_seed(decision_seed, 0), mask)?;
     let mut out = CoachSearch {
-        action: i32::from(decision.action),
+        action: i32::from(search.action),
         ..CoachSearch::default()
-    };
-    // A non-search answer is a valid decision but carries no candidates; the caller
-    // sees an empty candidate list and reports it rather than inventing values.
-    let Some(search) = decision.search else {
-        return Some(out);
     };
     out.expansions = search.expansions.min(u32::MAX as usize) as u32;
     out.truncated = search.truncated;
@@ -110,6 +114,16 @@ pub fn coach_search_line(
     decision_seed: u64,
     line_len: usize,
 ) -> Option<CoachSearch> {
+    coach_search_line_filtered(campaign, config, decision_seed, line_len, None)
+}
+
+pub(crate) fn coach_search_line_filtered(
+    campaign: &LegendCampaign,
+    config: SearchConfig,
+    decision_seed: u64,
+    line_len: usize,
+    root_mask: Option<&[u8; 74]>,
+) -> Option<CoachSearch> {
     let mut current = campaign.clone();
     if current.phase() != LegendPhase::Battle {
         return None;
@@ -121,7 +135,9 @@ pub fn coach_search_line(
         // rerun of the first search's sampled futures against a changed board, which is
         // biased rather than merely correlated.
         let seed = decision_seed ^ (step as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let Some(searched) = coach_search_slot(std::slice::from_ref(&current), 0, config, seed)
+        // The game can constrain only the current position, not future plies.
+        let mask = if step == 0 { root_mask } else { None };
+        let Some(searched) = search_one(&current, config, seed, mask)
         else {
             break;
         };

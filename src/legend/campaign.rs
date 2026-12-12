@@ -78,10 +78,8 @@ pub enum LegendPhase {
 
 /// One unit in a position an external client (the Mod) observed on a live board.
 ///
-/// Deliberately only the fields the 448-field observation reads. A game client can
-/// read these from its own objects; it cannot read the simulator's marks, revenge
-/// counters, summon slots or upgrade set, and inventing them would be worse than
-/// leaving them at their defaults. `job_id` is a catalog id (`"TYRANT_JOB"`,
+/// The base record. `restore_live_state` supplies the remaining modifiers.
+/// `job_id` is a catalog id (`"TYRANT_JOB"`,
 /// `"GOBLIN_JOB"`, ...), not a discriminator, so a client never has to mirror the
 /// enum's numbering.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,9 +89,6 @@ pub struct LiveUnit<'a> {
     pub health: u16,
     pub max_health: u16,
     pub used: bool,
-    /// The per-unit counters the observation's tile-modifier block reads. A game
-    /// client can read `revenge` off the unit's modifier set; the rest it cannot, and
-    /// leaving them 0 is the honest answer rather than an invented one.
     pub revenge: u16,
 }
 
@@ -146,6 +141,9 @@ pub struct LegendCampaign {
     progress: Progress,
     phase: LegendPhase,
     random_roster: bool,
+    // Only during live construction: (reported range, static bonus) before
+    // the extended record supplies speed and full-width haste.
+    live_ranges: Option<[(u8, i16); 3]>,
 }
 
 impl LegendCampaign {
@@ -169,6 +167,7 @@ impl LegendCampaign {
             progress: Progress::default(),
             phase: LegendPhase::Battle,
             random_roster: false,
+            live_ranges: None,
         }
     }
 
@@ -183,6 +182,7 @@ impl LegendCampaign {
             progress: Progress::default(),
             phase: LegendPhase::Draft,
             random_roster: false,
+            live_ranges: None,
         }
     }
 
@@ -291,12 +291,10 @@ impl LegendCampaign {
     /// model was trained with a real map index there, and a lie would move the
     /// policy off-distribution in a way no unit field could compensate for.
     ///
-    /// Scope: this is a **read-only** view for observation encoding. It models only
-    /// what the 448-field observation reads (units, blocked mask, turn, party roster,
-    /// phase, encounter, xp). Summons, scrolls, upgrades and passives are left at
-    /// their defaults, which is exact for Intuition and deliberately not sufficient
-    /// for Coach: a search needs those fields to be real, and a caller that wants to
-    /// search must go through `restore` with a snapshot whose seed admits the board.
+    /// This reconstructs the visible loadout without running encounter setup.
+    /// Live callers apply movement and then `restore_live_state` for the current
+    /// decision's modifiers, temporary skills and history. Future RNG is seeded,
+    /// not a continuation of the game's streams.
     ///
     /// Validation: every unit is checked against the board and the job catalog, at
     /// most one living unit per tile, and the roster must be one champion per role in
@@ -306,20 +304,18 @@ impl LegendCampaign {
         if position.units.len() > super::battle::UNIT_CAP_LIVE {
             return None;
         }
-        if position.party_jobs.len() != 3 {
+        if position.encounter_index >= ENCOUNTER_COUNT
+            || position.minion_job_code.is_some_and(|code| {
+                !super::battle::job_from_code(code).is_some_and(|job| job.is_minion())
+            })
+        {
             return None;
         }
-        // Roster: one champion per role, in role order, so `LegendParty::new` and the
-        // observation's party block agree with what the game showed the player.
-        let mut job_ids = [0u8; 3];
-        for (role, id) in position.party_jobs.iter().enumerate() {
-            let job = super::battle::job_for_id(id)?;
-            if job.champion_role() != Some(role) {
-                return None;
-            }
-            job_ids[role] = super::battle::job_code_of(job);
-        }
-        let _ = job_ids;
+        let mut party =
+            LegendParty::new(position.seed, position.party_jobs, position.leader, false).ok()?;
+        party.set_live_visible(position.summon_codes, position.equipped, position.scroll_codes)?;
+        let progress = Progress::new(position.xp);
+        party.set_live_level(progress.level() as u8);
 
         // Units, validated against the board exactly as `battle::snap::restore` does.
         let mut units = super::battle::inline_units_new();
@@ -348,9 +344,9 @@ impl LegendCampaign {
 
         // The battle: real board, real units, real blocked mask and turn. Everything
         // derived from RNG starts from the campaign seed, which only affects *future*
-        // steps -- and this view is never stepped.
+        // steps in previews and search.
         let rng = Pcg32::new(position.seed);
-        let battle = super::battle::LegendBattle::from_live_parts(
+        let mut battle = super::battle::LegendBattle::from_live_parts(
             board,
             units,
             position.blocked & ((1u32 << TILE_COUNT) - 1),
@@ -362,11 +358,14 @@ impl LegendCampaign {
             position.minions_per_turn,
         );
 
-        // The party, from the game's roster: this is what obs[288..] reads. The
-        // summon codes and equipped pairs come from the client because the *party
-        // block* of the observation reads them, unlike the battle half.
-        let mut party = LegendParty::new(position.seed, position.party_jobs, position.leader, false).ok()?;
-        party.set_live_visible(position.summon_codes, position.equipped, position.scroll_codes);
+        // Legacy callers can construct partial descriptions, but only a complete
+        // roster in simulator order is executable.
+        let live_ranges = if position.units.len() >= 3 {
+            battle.install_live_party(&party, position.summon_codes)?;
+            Some(std::array::from_fn(|i| (0, battle.units[i].move_range_bonus)))
+        } else {
+            None
+        };
 
         // Synthesised setup: the live scenario in the slot this encounter reads. The
         // biome controls nothing the observation reads (only the minion job does, and
@@ -387,9 +386,10 @@ impl LegendCampaign {
             draft: None,
             party: Some(party),
             seed: position.seed,
-            progress: Progress::new(position.xp),
+            progress,
             phase: LegendPhase::Battle,
             random_roster: false,
+            live_ranges,
         })
     }
 
@@ -402,13 +402,38 @@ impl LegendCampaign {
         }
         let u = &mut b.units[slot];
         u.fatigue = flags & 1 != 0;
-        u.ignore_obstacles = flags & 2 != 0;
+        u.ignore_obstacles |= flags & 2 != 0;
         u.confuse = flags & 4 != 0;
         u.haste = u16::from(haste);
-        if (1..=9).contains(&range) {
-            u.move_range_bonus = i16::from(range) - i16::from(b.board.move_range[slot])
-                + i16::from(u.fatigue) - i16::from(haste);
+        if let Some(ranges) = &mut self.live_ranges {
+            ranges[slot].0 = range;
+            b.calibrate_live_range(slot, ranges[slot]);
         }
+    }
+
+    /// Finish a live decision after `set_live_movement`. Reject a malformed
+    /// extension atomically; no observation or search should use a partial row.
+    pub(crate) fn restore_live_state(&mut self, state: &[i32], units: &[[i32; 20]]) -> bool {
+        let (Some(ranges), Some(battle), Some(party), Ok(state)) = (
+            self.live_ranges,
+            self.battle.as_mut(),
+            self.party.as_mut(),
+            <&[i32; 40]>::try_from(state),
+        ) else {
+            return false;
+        };
+        let mut restored = battle.clone();
+        let mut inventory = party.clone();
+        if restored
+            .restore_live_state(&mut inventory, state, units, ranges)
+            .is_none()
+        {
+            return false;
+        }
+        *battle = restored;
+        *party = inventory;
+        self.live_ranges = None;
+        true
     }
 
     #[inline]

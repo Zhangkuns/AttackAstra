@@ -3,6 +3,7 @@ mod battle;
 mod camp;
 mod campaign;
 mod coach_search;
+pub(crate) use coach_search::coach_search_line_filtered;
 mod deep_search;
 mod seed;
 pub mod snapshot;

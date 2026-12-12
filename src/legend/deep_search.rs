@@ -376,6 +376,15 @@ pub fn legend_deep_search(
     config: &SearchConfig,
     seed: u64,
 ) -> Option<SearchResult> {
+    search_root(campaign, config, seed, None)
+}
+
+pub(super) fn search_root(
+    campaign: &LegendCampaign,
+    config: &SearchConfig,
+    seed: u64,
+    mask: Option<&[u8; 74]>,
+) -> Option<SearchResult> {
     if campaign.phase() != LegendPhase::Battle {
         return None;
     }
@@ -383,7 +392,10 @@ pub fn legend_deep_search(
         battle: campaign.battle().clone(),
         party: Rc::new(campaign.party().cloned()?),
     };
-    let legal = root.legal_actions();
+    let mut legal = root.legal_actions();
+    if let Some(bits) = mask {
+        legal.retain(|&a| bits[usize::from(a) >> 3] & (0x80 >> (a & 7)) != 0);
+    }
     let num_root = legal.len();
     let mut stats = vec![RootStats::default(); num_root];
     let mut sample_best = vec![i32::MIN; num_root];

@@ -75,6 +75,9 @@ pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
         campaign.write_full_observation(&mut obs);
         let mut packed = [0u8; PACKED_MASK_LEN];
         campaign.write_packed_mask_msb(&mut packed);
+        for (byte, allowed) in packed.iter_mut().zip(description.root_mask) {
+            *byte &= allowed;
+        }
         // SAFETY: the caller promises room for one row of each.
         unsafe {
             ptr::copy_nonoverlapping(obs.as_ptr(), obs_out, LEGEND_FULL_OBS);
@@ -99,13 +102,18 @@ pub unsafe extern "C" fn astrals_v8_legend_obs_from_live(
 
 /// Bytes per packed legal-mask row (74 for 592 actions); the same convention
 /// `astrals_v8_legend_obs_from_snapshot` writes.
-const PACKED_MASK_LEN: usize = LEGEND_FULL_ACTIONS.div_ceil(8);/// A live position parsed out of the flat wire format, owned.
+const PACKED_MASK_LEN: usize = LEGEND_FULL_ACTIONS.div_ceil(8);
+
+/// A live position parsed out of the flat wire format, owned.
 ///
 /// Why this exists: two entry points now read the same description -- the encoder and the
 /// Coach search -- and a second copy of the parsing is a second chance for them to
 /// disagree about what the client sent. The owned form is what makes that possible:
 /// `LivePosition` borrows its units, so it cannot outlive the decode that produced them.
 struct Description {
+    state: Option<[i32; 40]>,
+    modifiers: Vec<[i32; 20]>,
+    root_mask: [u8; PACKED_MASK_LEN],
     units: Vec<LiveUnitOwned>,
     equipped: Vec<(i16, i16)>,
     scenario_index: u16,
@@ -169,6 +177,11 @@ impl Description {
             let [range, flags, haste] = unit.movement;
             campaign.set_live_movement(slot, range, flags, haste);
         }
+        if let Some(state) = &self.state {
+            if !campaign.restore_live_state(state, &self.modifiers) {
+                return None;
+            }
+        }
         Some(campaign)
     }
 }
@@ -199,8 +212,9 @@ unsafe fn parse_description(
     let header = unsafe { slice::from_raw_parts(header, header_len) };
     let units_raw = unsafe { slice::from_raw_parts(units, units_len) };
     let party_raw = unsafe { slice::from_raw_parts(party, 3) };
+    let version = read_u16(header, 8);
     if read_u64(header, 0) != LIVE_MAGIC
-        || read_u16(header, 8) != LIVE_VERSION
+        || !matches!(version, 1 | 2)
         || read_u16(header, 10) != LEGEND_FULL_OBS as u16
     {
         return None;
@@ -243,8 +257,16 @@ unsafe fn parse_description(
     let mut summon_codes = [[0i16; 4]; 3];
     let mut equipped = Vec::new();
     let mut scroll_codes = [0i16; 4];
+    let mut state = None;
+    let mut modifiers = Vec::new();
+    let mut root_mask = [0xff; PACKED_MASK_LEN];
+    if version == 2 && (extra.is_null() || unit_count < 3 || units_raw.chunks_exact(LIVE_UNIT_LEN)
+        .take(3).zip(party_raw).any(|(unit, &job)| unit[0] != job)) {
+        return None;
+    }
     if !extra.is_null() {
-        if extra_len != LIVE_EXTRA_LEN {
+        let expected = if version == 1 { LIVE_EXTRA_LEN } else { MODIFIERS_AT + unit_count * 80 };
+        if extra_len != expected {
             return None;
         }
         let extra = unsafe { slice::from_raw_parts(extra, extra_len) };
@@ -253,23 +275,40 @@ unsafe fn parse_description(
                 summon_codes[champion][slot] = read_u16(extra, champion * 8 + slot * 2) as i16;
             }
         }
-        let count = usize::from(read_u16(extra, 24)).min(24);
-        for i in 0..count {
-            let at = 26 + i * 2;
-            // Codes, not catalog indices: the same numbering the observation's party
-            // block carries, so the client passes what it can see.
-            equipped.push((
-                read_u16(extra, at) as i16,
-                read_u16(extra, at + 1) as i16,
-            ));
+        let count = usize::from(read_u16(extra, 24));
+        if count > 24 {
+            return None;
         }
-        // Four scroll-slot spell codes follow the pairs, then padding.
+        for i in 0..count {
+            // V1 documents byte pairs. V2 explicitly stores two independent u16s.
+            let pair = if version == 1 {
+                (i16::from(extra[26 + i*2]), i16::from(extra[27 + i*2]))
+            } else {
+                (read_u16(extra, 26 + i*4) as i16, read_u16(extra, 28 + i*4) as i16)
+            };
+            equipped.push(pair);
+        }
+        let scroll_at = if version == 1 { 74 } else { SCROLL_AT };
         for slot in 0..4 {
-            scroll_codes[slot] = read_u16(extra, 26 + 24 * 2 + slot * 2) as i16;
+            scroll_codes[slot] = read_u16(extra, scroll_at + slot * 2) as i16;
+        }
+        if version == 2 {
+            let mut fields = std::array::from_fn(|i| read_u32(extra, STATE_AT + 4*i) as i32);
+            for (dst, &code) in fields[15..27].iter_mut().zip(summon_codes.iter().flatten()) {
+                *dst = i32::from(code);
+            }
+            state = Some(fields);
+            root_mask.copy_from_slice(&extra[MASK_AT..MODIFIERS_AT]);
+            for record in extra[MODIFIERS_AT..].chunks_exact(80) {
+                modifiers.push(std::array::from_fn(|i| read_u32(record, i*4) as i32));
+            }
         }
     }
     let minion_job_present = read_u16(header, 38) != 0;
     Some(Description {
+        state,
+        modifiers,
+        root_mask,
         units: resolved,
         equipped,
         scenario_index: read_u16(header, 16),
@@ -369,16 +408,12 @@ pub unsafe extern "C" fn astrals_v8_legend_coach_from_live(
             line.fill(-1);
         }
 
-        // TACTICAL, not LIGHT: a live board has no restored encounter budget, and the
-        // one-step teacher is the only teacher that needs nothing but the battle. LIGHT's
-        // beam search is what the offline teacher uses and is what `coach_search_slot`
-        // selects when a caller asks for a slot search; the live path asks for the
-        // strongest answer that stays inside Coach's 200-1000 ms budget at a real board.
-        let Some(searched) = crate::legend::coach_search_line(
+        let Some(searched) = crate::legend::coach_search_line_filtered(
             &campaign,
             crate::legend::SearchConfig::LIGHT,
             search_seed,
             line_len.max(1),
+            Some(&description.root_mask),
         ) else {
             // Not an error: a position with no legal action or an already-decided battle
             // has nothing to search, and saying so through last_error lets the caller
@@ -405,12 +440,15 @@ pub unsafe extern "C" fn astrals_v8_legend_coach_from_live(
 }
 
 const LIVE_MAGIC: u64 = u64::from_le_bytes(*b"ASTRLIVE");
-const LIVE_VERSION: u16 = 1;
 const LIVE_HEADER_LEN: usize = 48;
 const LIVE_UNIT_LEN: usize = 12;
 /// Optional party-visible block: 3 x 4 summon codes (`i16`), then a `u16` pair count
 /// and that many `(owner u8, passive index u8)` pairs, up to 24.
 const LIVE_EXTRA_LEN: usize = 26 + 24 * 2 + 4 * 2;
+const SCROLL_AT: usize = 26 + 24 * 4;
+const STATE_AT: usize = SCROLL_AT + 8;
+const MASK_AT: usize = STATE_AT + 40 * 4;
+const MODIFIERS_AT: usize = MASK_AT + PACKED_MASK_LEN;
 /// Same bound the snapshot format allocates.
 const LIVE_UNIT_CAP: usize = 128;
 

@@ -44,7 +44,18 @@ const COACH_WIDTH: usize = 4;
 /// Header 48 bytes, unit records 12, optional party block 26 + 24 pairs + 4 scrolls.
 const LIVE_HEADER_LEN: usize = 48;
 const LIVE_UNIT_LEN: usize = 12;
-const LIVE_EXTRA_LEN: usize = 26 + 24 * 2 + 4 * 2;
+// ASTRLIVE v2: pairs are two independent u16s, followed by inventory,
+// battle state, the game's root mask and one modifier record per unit.
+const SCROLL_AT: usize = 26 + 24 * 4;
+const STATE_AT: usize = SCROLL_AT + 8;
+const MASK_AT: usize = STATE_AT + 40 * 4;
+const MODIFIERS_AT: usize = MASK_AT + LEGAL_BYTES;
+const UNIT_FIELDS: [&str; 20] = [
+    "protect", "fatigue", "curse", "poison", "confuse", "rebirth", "speed_up",
+    "mark", "damage_up", "damage_down", "activated", "lunge", "haste", "ignore_obstacles",
+    "skill_damage_1_bonus", "skill_damage_2_bonus", "summons_repeatable",
+    "execute_threshold_bonus", "earth_health", "health_up",
+];
 
 /// Track B: fp32 p95 6.20 ms at 8 intra-op threads, 8.35 ms at 1; 4->8 buys ~0.7 ms.
 const DEFAULT_THREADS: usize = 4;
@@ -453,7 +464,7 @@ impl LiveBuffers {
 
         let mut header = vec![0u8; LIVE_HEADER_LEN];
         header[0..8].copy_from_slice(b"ASTRLIVE");
-        write_u16(&mut header, 8, 1);
+        write_u16(&mut header, 8, 2);
         write_u16(&mut header, 10, OBS_LEN as u16);
         write_u16(&mut header, 12, units.len() as u16);
         write_u16(&mut header, 16, int_of(position, "scenario") as u16);
@@ -468,6 +479,10 @@ impl LiveBuffers {
         write_u16(&mut header, 40, minion_code.max(0) as u16);
         header[44..48].copy_from_slice(&(int_of(position, "blocked") as u32).to_le_bytes());
 
+        if !(3..=128).contains(&units.len()) {
+            return Err("expected three heroes and at most 128 total units".into());
+        }
+        let mut extra = vec![0u8; MODIFIERS_AT + units.len() * UNIT_FIELDS.len() * 4];
         let mut unit_block = vec![0u8; units.len() * LIVE_UNIT_LEN];
         for index in 0..units.len() {
             let Some(entry) = units.get(index) else { continue };
@@ -488,6 +503,12 @@ impl LiveBuffers {
                 | (u8::from(int_of(&record, "confuse") != 0) << 2)
                 | (u8::from(int_of(&record, "recent") != 0) << 3);
             unit_block[at + 11] = int_of(&record, "haste").clamp(0, 255) as u8;
+            for (field, &key) in UNIT_FIELDS.iter().enumerate() {
+                let value = record.get(key).and_then(|v| v.try_to::<i32>().ok())
+                    .unwrap_or(if field >= 14 { -1 } else { 0 });
+                let start = MODIFIERS_AT + (index * UNIT_FIELDS.len() + field) * 4;
+                extra[start..start + 4].copy_from_slice(&value.to_le_bytes());
+            }
         }
 
         let mut party_block = vec![0u8; 3];
@@ -498,7 +519,6 @@ impl LiveBuffers {
 
         // The party-visible block, so the observation's summon and equipped fields are
         // the game's rather than zeros.
-        let mut extra = vec![0u8; LIVE_EXTRA_LEN];
         if let Some(codes) = position.get("summon_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
             for i in 0..codes.len().min(12) {
                 let Some(code) = codes.get(i) else { continue };
@@ -507,25 +527,63 @@ impl LiveBuffers {
         }
         let mut pair_count = 0usize;
         if let Some(pairs) = position.get("equipped").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
-            for i in 0..pairs.len().min(24) {
-                let Some(entry) = pairs.get(i) else { continue };
-                let pair = entry.try_to::<Vector2i>();
-                if let Ok(pair) = pair {
-                    let at = 26 + pair_count * 2;
-                    write_u16(&mut extra, at, pair.x as u16);
-                    write_u16(&mut extra, at + 1, pair.y as u16);
-                    pair_count += 1;
+            if pairs.len() > 24 {
+                return Err("too many equipped upgrades".into());
+            }
+            for entry in pairs.iter_shared() {
+                let pair = entry.try_to::<Vector2i>().map_err(|_| "expected equipped Vector2i")?;
+                if !(1..=12).contains(&pair.x) || !(1..=32767).contains(&pair.y) {
+                    return Err("invalid equipped owner or passive code".into());
                 }
+                let at = 26 + pair_count * 4;
+                write_u16(&mut extra, at, pair.x as u16);
+                write_u16(&mut extra, at + 2, pair.y as u16);
+                pair_count += 1;
             }
         }
         write_u16(&mut extra, 24, pair_count as u16);
         if let Some(codes) = position.get("scroll_codes").and_then(|v| v.try_to::<Array<Variant>>().ok()) {
             for i in 0..codes.len().min(4) {
                 let Some(code) = codes.get(i) else { continue };
-                write_u16(&mut extra, 26 + 24 * 2 + i * 2, code.to::<i64>() as u16);
+                write_u16(&mut extra, SCROLL_AT + i * 2, code.to::<i64>() as u16);
             }
         }
 
+        let mut state = [0i32; 40];
+        for (i, key) in ["action_count", "overkill", "extra_xp", "minions_killed",
+            "last_scroll_code", "previous_skill", "party_level", "summon_spent"].into_iter().enumerate() {
+            state[i] = int_of(position, key) as i32;
+        }
+        for (key, at) in [("recent_movers", 8), ("turn_start_health", 11)] {
+            if let Some(rows) = position.get(key).and_then(|v| v.try_to::<Array<Variant>>().ok()) {
+                for (i, row) in rows.iter_shared().take(3).enumerate() {
+                    state[at + i] = row.try_to::<i32>().map_err(|_| "invalid history entry")?;
+                }
+            }
+        }
+        if state[8] == 0 {
+            if let Some(slot) = unit_block.chunks_exact(LIVE_UNIT_LEN).take(3)
+                .position(|record| record[10] & 8 != 0) {
+                state[8] = slot as i32 + 1;
+            }
+        }
+        state[14] = int_of(position, "temporary_summons") as i32;
+        for (i, key) in ["summon_used_this_turn", "summon_used_since_reflection"].into_iter().enumerate() {
+            state[27+i] = position.get(key).and_then(|v| v.try_to::<i32>().ok()).unwrap_or(-1);
+        }
+        state[29] = int_of(position, "last_skill_actor") as i32;
+        for (dst, value) in extra[STATE_AT..MASK_AT].chunks_exact_mut(4).zip(state) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        let mask = &mut extra[MASK_AT..MODIFIERS_AT];
+        mask.fill(0xff);
+        if let Some(raw) = position.get("root_mask") {
+            let bits = raw.try_to::<PackedByteArray>().map_err(|_| "invalid root mask")?;
+            if bits.len() != LEGAL_BYTES {
+                return Err("expected 74 root mask bytes".into());
+            }
+            mask.copy_from_slice(bits.as_slice());
+        }
         Ok(Self {
             header,
             units: unit_block,

@@ -68,6 +68,11 @@ shift_skills! {
 }
 
 impl ShiftSkill {
+    pub(super) fn from_live_code(code: i16) -> Option<Self> {
+        let id = crate::legend::camp::snap::summon_id_by_code(code.try_into().ok()?)?;
+        Self::from_id(id)
+    }
+
     pub(super) fn swaps_on_teleport(self) -> bool {
         matches!(
             self,
@@ -133,6 +138,45 @@ pub(in crate::legend) struct BattleSummons {
 }
 
 impl BattleSummons {
+    /// Use the reported slots verbatim. `from_party` would roll fresh opening
+    /// summons and shift skills across any gaps in a live loadout.
+    pub(super) fn from_live(
+        codes: [[i16; SUMMON_SLOTS_PER_CHAMPION]; PARTY_SIZE],
+        temporary: u16,
+        spent: u16,
+        this_turn: i32,
+        since_reflection: i32,
+    ) -> Option<Self> {
+        let mut result = Self::default();
+        for (slot, code) in codes.into_iter().flatten().enumerate() {
+            if code != 0 {
+                result.set_slot(slot, Some(ShiftSkill::from_live_code(code)?));
+                if temporary & (1 << slot) != 0 {
+                    result.temporary[slot] = code;
+                }
+            }
+        }
+        result.spent = spent;
+        result.used_this_turn = match this_turn {
+            -1 => 0,
+            bits => bits.try_into().ok()?,
+        };
+        result.used_since_reflection = match since_reflection {
+            -1 => spent | result.used_this_turn,
+            bits => bits.try_into().ok()?,
+        };
+        let referenced = temporary | spent | result.used_this_turn | result.used_since_reflection;
+        (referenced & !result.equipped_mask == 0).then_some(result)
+    }
+
+    pub(super) fn unique_slot(&self, actor: usize, skill: ShiftSkill) -> Option<usize> {
+        let start = actor * SUMMON_SLOTS_PER_CHAMPION;
+        let mut slots = (start..start + SUMMON_SLOTS_PER_CHAMPION)
+            .filter(|&slot| self.equipped[slot] == Some(skill));
+        let slot = slots.next()?;
+        slots.next().is_none().then_some(slot)
+    }
+
     #[inline]
     pub(super) fn set_slot(&mut self, slot: usize, skill: Option<ShiftSkill>) {
         self.equipped[slot] = skill;

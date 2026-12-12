@@ -431,6 +431,7 @@ impl LegendCampaign {
             progress,
             phase,
             random_roster: flags & FLAG_RANDOM_ROSTER != 0,
+            live_ranges: None,
         })
     }
 

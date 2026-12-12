@@ -826,6 +826,35 @@ impl LegendParty {
         Ok(())
     }
 
+    /// Replace the constructor's signature summon with the reported inventory.
+    /// Battle slots can have gaps; keep their exact indices in the observation.
+    pub(super) fn set_live_summons(
+        &mut self,
+        codes: [[i16; 4]; PARTY_SIZE],
+        temporary: u16,
+    ) -> Option<()> {
+        self.summon_unit_mask = 0;
+        for (role, slots) in codes.iter().enumerate() {
+            self.summons[role].clear();
+            for (slot, &code) in slots.iter().enumerate() {
+                let transient = temporary & (1 << (role * 4 + slot)) != 0;
+                self.summon_codes[role][slot] = if transient { 0 } else { code };
+                if code != 0 && !transient {
+                    let idx = usize::try_from(code).ok()?.checked_sub(1)?;
+                    let skill = index().summons.get(idx)?;
+                    self.summons[role].push(skill.id);
+                    self.summon_unit_mask |= 1 << skill.unit_idx;
+                }
+            }
+        }
+        Some(())
+    }
+
+    pub(super) fn set_live_level(&mut self, level: u8) {
+        self.level = level;
+        self.drafted_level = level;
+    }
+
     /// Install the summon codes and equipped pairs a live client reported.
     ///
     /// Both are taken as the **codes the observation itself carries**, not as catalog
@@ -843,8 +872,8 @@ impl LegendParty {
         summon_codes: [[i16; 4]; PARTY_SIZE],
         equipped_codes: &[(i16, i16)],
         scroll_codes: [i16; SCROLL_SLOTS],
-    ) {
-        self.summon_codes = summon_codes;
+    ) -> Option<()> {
+        self.set_live_summons(summon_codes, 0)?;
         // Scroll slots, addressed by the observation's own codes. `0` means "no
         // scroll", which is the fourth slot's normal state, so a zero is skipped
         // rather than looked up.
@@ -874,11 +903,18 @@ impl LegendParty {
             let Some(passive) = cat.passives.iter().position(|p| p.code == passive_code) else {
                 continue;
             };
+            // Do not call equip_idx: replacements and scroll conversions already
+            // happened in the game before it captured this inventory.
+            self.equipped[written] = LegendUpgrade {
+                owner: cat.champs[owner].id,
+                id: cat.passives[passive].id,
+            };
             self.equipped_owners[written] = owner as u8;
             self.equipped_ids[written] = passive as u8;
             written += 1;
         }
         self.equipped_len = written as u8;
+        Some(())
     }
 
     #[inline]

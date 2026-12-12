@@ -14,6 +14,7 @@ use crate::settlement::{VictoryXp, efficiency_xp};
 mod champion;
 #[cfg(test)]
 mod growth;
+mod live;
 mod passives;
 pub(super) mod pathing;
 mod scroll;
@@ -390,6 +391,7 @@ pub(in crate::legend) fn job_for_id(id: &str) -> Option<Job> {
         .or_else(|| (0..JOB_CODE_COUNT).filter_map(job_from_code).find(|job| job.id() == id))
 }
 
+#[cfg(test)]
 /// The on-wire `Job` discriminator, shared with the snapshot format.
 pub(in crate::legend) fn job_code_of(job: Job) -> u8 {
     snap::job_code(job)
@@ -582,16 +584,20 @@ impl LegendBattle {
             BattlePassives::from_party(party),
         )?;
         b.summons = summons;
-        b.equipped_upgrades = party.equipped().len() as u16;
-        b.upgrades = UpgradeSet::from_party(party);
-        b.sync_scroll_inventory(party);
-        b.party_level = party.level();
-        upgrades::apply_stats(&mut b);
-        upgrades::apply_abilities(&mut b);
+        b.install_upgrades(party);
         if start {
             b.start_turn();
         }
         Some(b)
+    }
+
+    fn install_upgrades(&mut self, party: &LegendParty) {
+        self.equipped_upgrades = party.equipped().len() as u16;
+        self.upgrades = UpgradeSet::from_party(party);
+        self.sync_scroll_inventory(party);
+        self.party_level = party.level();
+        upgrades::apply_stats(self);
+        upgrades::apply_abilities(self);
     }
 
     fn construct_inline(
@@ -718,8 +724,8 @@ impl LegendBattle {
     ///
     /// Separate from `from_setup_inline` because that one *derives* the units from a
     /// generated encounter, which is exactly what a live game cannot provide. This
-    /// takes the units as given and leaves every RNG-derived field at its seed, which
-    /// is correct for a read-only observation view: nothing here is ever stepped.
+    /// takes the units as given. Search can simulate successors; its RNG streams
+    /// start from the supplied seeds, not the game's current RNG states.
     ///
     /// `blocked` must already be masked to `TILE_COUNT` bits by the caller; the units
     /// must already be validated and in the simulator's order (champions 0..2 first,
@@ -778,15 +784,6 @@ impl LegendBattle {
             scroll_cast_requests: Vec::new(),
             engine_modifier_dispatched: [0; 5],
         }
-    }
-
-    /// Empty unit list, sized for the live capacity.
-    pub(in crate::legend) fn inline_units_new() -> InlineUnits {
-        InlineUnits::new()
-    }
-
-    pub(in crate::legend) fn inline_units_push(units: &mut InlineUnits, unit: LegendUnit) {
-        units.push(unit);
     }
 
     pub fn actions(&self) -> i32 {
