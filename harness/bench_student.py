@@ -1,0 +1,116 @@
+"""Time real OPD updates on pilot group 1. Run from a clean tree with PYTHONPATH=python."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+import numpy as np
+import torch
+
+import train_legend_opd as opd
+
+
+def digest(path):
+    with Path(path).open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def write(path, obj):
+    with path.open('x') as f:
+        print(json.dumps(obj, indent=2, allow_nan=False), file=f)
+
+
+def evaluate(out, spec):
+    # Independent wall clock + device samples, not the trainer's loss or throughput.
+    start = json.loads((out / 'start.json').read_text())
+    times = json.loads((out / 'times.json').read_text())
+    samples = np.loadtxt(out / 'gpu.csv', delimiter=',', usecols=(1, 2, 3))
+    stamp = np.loadtxt(out / 'gpu.csv', delimiter=',', usecols=0, dtype=str, encoding='utf8',
+                       converters={0: lambda x: x.strip()})
+    from datetime import datetime
+    ts = np.array([datetime.strptime(x, '%Y/%m/%d %H:%M:%S.%f').timestamp() for x in stamp])
+    steps = times['steps']
+    if len(steps) != 230 or times['rows'] != 117639 or np.diff(ts).max() > 0.6:
+        raise RuntimeError('incomplete steps or GPU sampling')
+    warm = spec['config']['warmup_steps']
+    window = samples[(ts >= steps[warm - 1]) & (ts <= times['end'])]
+    if len(window) < 20:
+        raise RuntimeError('short measurement window')
+    elapsed = times['end'] - steps[warm - 1]
+    rate = (times['rows'] - 512 * warm) / elapsed
+    util = window[:, 0].mean()
+    return dict(commit=start['commit'], sha256=start['sha256'], rows=times['rows'], steps=len(steps),
+                load_s=times['loaded'] - times['begin'], group_s=times['end'] - times['begin'],
+                group_rows_s=times['rows'] / (times['end'] - times['begin']),
+                group_gpu_pct=float(samples[(ts >= times['begin']) & (ts <= times['end']), 0].mean()),
+                measured_s=elapsed, samples=len(window), gpu_pct=float(util), rows_s=rate,
+                peak_device_mib=float(samples[:, 1].max()), mean_w=float(window[:, 2].mean()),
+                cpu_s=times['cpu_s'], gpu_csv_sha256=digest(out / 'gpu.csv'),
+                times_sha256=digest(out / 'times.json'), target_met=int(util > 90 and rate > 1600))
+
+
+def main(exp):
+    spec = json.loads((exp / 'spec.json').read_text())
+    subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
+    pilot = exp.parent / 'dagger-student-512x16-pilot-v1'
+    src = json.loads((pilot / 'spec.json').read_text())
+    cfg = spec['config']
+    if os.environ['CUDA_VISIBLE_DEVICES'] != '1' or torch.cuda.mem_get_info()[0] < 40 * 2**30:
+        raise RuntimeError('requires GPU 1 with 40 GiB free')
+    args = opd.parse_args(json.loads((pilot / 'start.json').read_text())['argv'] +
+                          ['--microbatch', str(cfg['microbatch'])] + cfg['extra_args'])
+    out = Path(spec['output'])
+    args.out = out / 'unused.pt'
+    device = torch.device(args.device)
+    torch.set_num_threads(args.torch_threads)
+    torch.cuda.set_per_process_memory_fraction(40 * 2**30 / torch.cuda.get_device_properties(device).total_memory)
+    registry = digest(args.preregistration)
+    ready = opd.ShardQueue(args.train_from, False, registry_digest=registry).scan()
+    plan, inventory = opd.student_plan([p for p, _ in ready], args)
+    hashes = dict(python=digest(sys.executable), simulator=digest(os.environ['ASTRALS_SIM_LIBRARY']),
+                  registry=registry, selected_inventory=inventory)
+    if any(src['sha256'][k] != v for k, v in hashes.items()) or plan[0].rows != 117639:
+        raise RuntimeError('pilot inputs changed')
+    hashes['smi'] = digest(shutil.which('nvidia-smi'))
+    for lib in ('libtorch_cuda.so', 'libtorch_cpu.so'):
+        hashes[lib] = digest(Path(torch.__file__).parent / 'lib' / lib)
+    torch.manual_seed(args.seed)
+    _, model, _ = opd.build_model_and_teacher(args, device)
+    opt = opd.make_optimizer(model, args)
+    out.mkdir(parents=True, exist_ok=False)
+    write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
+                                   preflight='PASS', torch=torch.__version__, gpu=torch.cuda.get_device_name()))
+    steps = []
+    opt.register_step_post_hook(lambda *_: steps.append(time.time()))
+    torch.cuda.synchronize()
+    with (out / 'gpu.csv').open('x') as f:
+        monitor = subprocess.Popen(['nvidia-smi', '-i', '1', '-lms', '200', '--format=csv,noheader,nounits',
+                                    '--query-gpu=timestamp,utilization.gpu,memory.used,power.draw'], stdout=f)
+        try:
+            begin = time.time()
+            data = opd.load_student_group(plan[0].paths)
+            loaded = time.time()
+            cpu = time.process_time()
+            stats = opd.update(model, opt, data, args, np.random.default_rng([0, 1, 0, 1]),
+                               lr_schedule=lambda i: opd.student_lr(i, plan[-1].steps_after, args.lr, args.warmup_updates))
+            torch.cuda.synchronize()
+            end = time.time()
+            cpu = time.process_time() - cpu
+        finally:
+            monitor.terminate()
+            monitor.wait()
+    write(out / 'times.json', dict(begin=begin, loaded=loaded, end=end, steps=steps,
+                                   cpu_s=cpu, rows=len(data.obs)))
+    with (out / 'metrics.jsonl').open('x') as f:
+        print(json.dumps(stats, allow_nan=False), file=f)
+    result = evaluate(out, spec)
+    write(out / 'eval.json', result)
+    print(result, flush=True)
+
+
+if __name__ == '__main__':
+    main(Path(sys.argv[1]))
