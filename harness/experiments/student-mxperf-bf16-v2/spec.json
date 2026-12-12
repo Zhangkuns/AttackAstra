@@ -1,0 +1,25 @@
+{
+  "id": "student-mxperf-bf16-v2",
+  "commit": "5ba6c0eeef7e0cd558d289952a6527cf5965883f",
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-mxperf-bf16-v2",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": false
+  },
+  "acceptance": {
+    "metric": "rows_s",
+    "pass": ">0",
+    "fail": "<=0"
+  }
+}

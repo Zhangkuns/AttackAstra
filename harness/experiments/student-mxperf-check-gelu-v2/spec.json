@@ -1,0 +1,26 @@
+{
+  "id": "student-mxperf-check-gelu-v2",
+  "commit": "5ba6c0eeef7e0cd558d289952a6527cf5965883f",
+  "single_variable": "student_fp8",
+  "output": ".local/offline-training/student-mxperf-check-gelu-v2",
+  "gpu_memory_gib": 40,
+  "physical_gpu": 1,
+  "parent": "dagger-student-512x16-bf16-e1-v1",
+  "config": {
+    "student_fp8": "mx-dx-gelu",
+    "batches": 8,
+    "seed": 0
+  },
+  "limits": {
+    "max_mean_kl": 0.02,
+    "min_agreement": 0.9,
+    "max_layer_relative_l2": 0.5
+  },
+  "notes": "Frozen BF16 vs mx-dx-gelu on the same eight graph batches.",
+  "acceptance": {
+    "metric": "numerics_ok",
+    "pass": ">=1",
+    "fail": "<1"
+  },
+  "baseline_spec": "harness/experiments/student-mx-numerics-v1/spec.json"
+}
