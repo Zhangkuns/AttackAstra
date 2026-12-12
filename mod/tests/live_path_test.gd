@@ -297,6 +297,21 @@ func _test_harbor(native: Object, described: Dictionary) -> void:
 	position.equipped.pop_back()
 	position.waves[3] = 1
 	_check("non-minion wave refused", not native.call("tutor_observe_live", position).get("ok", false))
+	# A restricted draft produced raw value logits outside [-1,1].
+	var draft := PackedInt32Array()
+	draft.resize(448)
+	draft[0] = 4
+	draft[3] = -1
+	draft[5] = 1
+	draft[225] = 12
+	var bits := PackedByteArray()
+	bits.resize(74)
+	bits[13] = 128 # only Sorcerer (104)
+	var preview := PackedInt32Array()
+	preview.resize(5920)
+	var policy: Dictionary = native.call("tutor_policy", draft, bits, preview)
+	_check("restricted draft returns bounded outcome heads", Contract.validate_policy(policy).ok
+		and policy.value_campaign >= 0.0 and policy.value_battle >= 0.0 and policy.actions[0].action == 104)
 
 
 ## Run Coach against the position Intuition just answered.

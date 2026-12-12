@@ -857,10 +857,17 @@ impl AstraTutorNative {
                 "no legal action received a finite logit".to_string(),
             ));
         }
-        let value_campaign =
-            extract_scalar(&outputs, "campaign_logit").map_err(|e| (REASON_GRAPH_MISMATCH, e))?;
-        let value_battle =
-            extract_scalar(&outputs, "battle_logit").map_err(|e| (REASON_GRAPH_MISMATCH, e))?;
+        // Like python/tutor_engine.py, convert the two raw outcome logits
+        // exactly once. future_clear is already sigmoid-ed by the graph.
+        let outcome = |name: &str| {
+            let x = extract_scalar(&outputs, name).map_err(|e| (REASON_GRAPH_MISMATCH, e))?;
+            if !x.is_finite() {
+                return Err((REASON_GRAPH_MISMATCH, format!("non-finite {name}")));
+            }
+            Ok((1.0 / (1.0 + (-f64::from(x)).exp())) as f32)
+        };
+        let value_campaign = outcome("campaign_logit")?;
+        let value_battle = outcome("battle_logit")?;
         let future_clear =
             extract_scalar(&outputs, "future_clear").map_err(|e| (REASON_GRAPH_MISMATCH, e))?;
 
