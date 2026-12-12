@@ -1,0 +1,9 @@
+{
+  "id": "student-gpu-graph-v1", "commit": "cc9f3ee753d21a0d024c3ff2c9620a5aa1179ee7",
+  "baseline_spec": "harness/experiments/student-gpu-m512-v1/spec.json",
+  "single_variable": "extra_args", "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-gpu-graph-v1",
+  "config": {"microbatch": 512, "warmup_steps": 10, "extra_args": ["--student-cuda-graph"]},
+  "notes": "bench_student.py pilot group 1. Only enable packed CUDA graph execution. Infrastructure only.",
+  "acceptance": {"metric": "target_met", "pass": ">=1", "fail": "<1", "notes": "Mean GPU >90% and >1600 rows/s after warmup."}
+}

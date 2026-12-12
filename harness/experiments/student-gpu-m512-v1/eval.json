@@ -1,0 +1,28 @@
+{
+  "commit": "029b3c7008b126fa669fa735c77cf2a1cba99349",
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5"
+  },
+  "rows": 117639,
+  "steps": 230,
+  "load_s": 1.841881513595581,
+  "group_s": 25.491786241531372,
+  "group_rows_s": 4614.780576197592,
+  "group_gpu_pct": 72.8203125,
+  "measured_s": 21.919748067855835,
+  "samples": 110,
+  "gpu_pct": 82.34545454545454,
+  "rows_s": 5133.225055857427,
+  "peak_device_mib": 13325.0,
+  "mean_w": 438.3444545454546,
+  "cpu_s": 23.648513101000002,
+  "gpu_csv_sha256": "c5141a36df61f61f96ba8120615070cf1aaabfe2b1c2ff1e1aaec657c66a7aeb",
+  "times_sha256": "0d3ed644d50aecae41484af7a6792560aaa57a635fbd5acdaf7b6feb44d636aa",
+  "target_met": 0
+}
