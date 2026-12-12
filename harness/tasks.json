@@ -1495,6 +1495,26 @@
       "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
       "outcome": "bf79d1e: 512 residual FAIL -10.09% vs BF16; Lt TN PASS +11.14% vs residual; native layouts and direct increments TIE. Direct vs BF16 PASS at widths 768/1024/1280 (+13.56/+21.88/+23.66%). Three 512 frozen gates PASS. 9c6193b: ten micro correctness gates PASS. No new full epoch or quality claim.",
       "artifacts": ["python/student_lt.py", "harness/experiments/student-mxlt-512-mx-lt-v1", "harness/experiments/student-mxlt-1024-mx-lt-direct-v1", "harness/experiments/student-mxlt-micro-packed-v1"]
+    },
+    {
+      "id": "student-236m-lt-probes-v1",
+      "title": "Measure packed FFN recomputation, hybrid Lt and batch scaling on a 1024x16 student",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["student-mxlt-v1"],
+      "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
+      "outcome": "732b012: 5 PASS including control, 3 TIE. Direct b256 +19.28% vs BF16. TIE: packed -1.64% vs Lt, hybrid +1.46% vs mx-dx-gelu, direct b512 +0.64% vs b256. f7bfe9a: two 512x16 frozen gates PASS. No 236M quality claim.",
+      "artifacts": ["harness/experiments/student-236m-mx-lt-direct-b256-v1", "harness/experiments/student-236m-mx-lt-packed-b256-v1", "harness/experiments/student-mxlt-check-mx-lt-packed-v1", "harness/experiments/student-mxlt-check-mx-lt-dx-gelu-v1"]
+    },
+    {
+      "id": "student-236m-paired-e1-v1",
+      "title": "Run matched 1024x16 b256 BF16 and direct Lt full epochs with frozen checks and paired 10k reload",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-236m-lt-probes-v1"],
+      "acceptance": {"metric": "trial_score", "pass": ">=1", "fail": "<0"},
+      "outcome": "1267612: BF16 launched on GPU 1. Frozen direct/packed/hybrid and direct epoch queued behind machine gates; independent review pending. No promotion.",
+      "artifacts": ["harness/experiments/dagger-student-1024x16-bf16-e1-v1", "harness/experiments/student-236m-check-mx-lt-direct-v1", "harness/experiments/student-236m-check-mx-lt-packed-v1", "harness/experiments/student-236m-check-mx-lt-dx-gelu-v1", "harness/experiments/dagger-student-1024x16-mx-lt-direct-e1-v1"]
     }
   ]
 }
