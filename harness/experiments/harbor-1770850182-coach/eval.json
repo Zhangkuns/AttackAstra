@@ -1,0 +1,269 @@
+{
+  "battle_won": 1,
+  "decisions": 13,
+  "enemies": 4,
+  "hp": {
+    "ACOLYTE_JOB": 3,
+    "ARCHITECT_JOB": 1,
+    "DWARF_JOB": 0,
+    "GARGOYLE_JOB": 0,
+    "SIREN_JOB": 0,
+    "TEMPLAR_JOB": 4
+  },
+  "leaders": 0,
+  "turn": 4,
+  "code_commit": "09657d9e7d9306bad1413670491fa39ba2c30e84",
+  "spec_commit": "e513067",
+  "seed": 1770850182,
+  "scenario": 10,
+  "terminal": true,
+  "source": "Isolated Godot battle from pre-battle save + native live Coach",
+  "coach_decisions": 13,
+  "fallbacks": 0,
+  "root_samples": 542,
+  "log_sha256": "c8c57d79e8cd2e344f46a7370ffa9e75f10ce858933a57961c2dbf2b654a3c31",
+  "driver_sha256": "4f69dce3ce335d0d7ba64add209dc2a0448fe49383c8480e7ee0e2ef418d4b04",
+  "moves": [
+    {
+      "turn": 1,
+      "action": 60,
+      "label": "Acolyte: Pain Split (2,3)",
+      "path": [
+        "(2, 3)"
+      ],
+      "root_samples": 80,
+      "leaders": 3,
+      "hp": {
+        "ACOLYTE_JOB": 8,
+        "ARCHITECT_JOB": 9,
+        "DWARF_JOB": 8,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 15,
+        "TEMPLAR_JOB": 10
+      }
+    },
+    {
+      "turn": 1,
+      "action": 81,
+      "label": "Architect: Apportion (1,1)",
+      "path": [
+        "(3, 0)",
+        "(2, 1)",
+        "(2, 0)",
+        "(1, 1)"
+      ],
+      "root_samples": 68,
+      "leaders": 3,
+      "hp": {
+        "ACOLYTE_JOB": 8,
+        "ARCHITECT_JOB": 8,
+        "DWARF_JOB": 8,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 11,
+        "TEMPLAR_JOB": 10
+      }
+    },
+    {
+      "turn": 1,
+      "action": 17,
+      "label": "Templar: Blade Dance (4,0)",
+      "path": [
+        "(3, -1)",
+        "(4, 0)"
+      ],
+      "root_samples": 30,
+      "leaders": 3,
+      "hp": {
+        "ACOLYTE_JOB": 8,
+        "ARCHITECT_JOB": 6,
+        "DWARF_JOB": 8,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 8,
+        "TEMPLAR_JOB": 10
+      }
+    },
+    {
+      "turn": 1,
+      "action": 0,
+      "label": "End turn",
+      "path": null,
+      "root_samples": 2,
+      "leaders": 3,
+      "hp": {
+        "ACOLYTE_JOB": 8,
+        "ARCHITECT_JOB": 6,
+        "DWARF_JOB": 3,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 8,
+        "TEMPLAR_JOB": 9
+      }
+    },
+    {
+      "turn": 2,
+      "action": 78,
+      "label": "Architect: Apportion (3,0)",
+      "path": [
+        "(2, 0)",
+        "(2, 1)",
+        "(3, 0)"
+      ],
+      "root_samples": 72,
+      "leaders": 3,
+      "hp": {
+        "ACOLYTE_JOB": 7,
+        "ARCHITECT_JOB": 5,
+        "DWARF_JOB": 3,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 8,
+        "TEMPLAR_JOB": 6
+      }
+    },
+    {
+      "turn": 2,
+      "action": 61,
+      "label": "Acolyte: Pain Split (3,3)",
+      "path": [
+        "(3, 2)",
+        "(3, 3)"
+      ],
+      "root_samples": 42,
+      "leaders": 3,
+      "hp": {
+        "ACOLYTE_JOB": 7,
+        "ARCHITECT_JOB": 5,
+        "DWARF_JOB": 3,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 5,
+        "TEMPLAR_JOB": 6
+      }
+    },
+    {
+      "turn": 2,
+      "action": 20,
+      "label": "Templar: Blade Dance (2,1)",
+      "path": [
+        "(3, -1)",
+        "(3, 0)",
+        "(2, 1)"
+      ],
+      "root_samples": 30,
+      "leaders": 2,
+      "hp": {
+        "ACOLYTE_JOB": 5,
+        "ARCHITECT_JOB": 5,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 2,
+        "TEMPLAR_JOB": 6
+      }
+    },
+    {
+      "turn": 2,
+      "action": 0,
+      "label": "End turn",
+      "path": null,
+      "root_samples": 2,
+      "leaders": 1,
+      "hp": {
+        "ACOLYTE_JOB": 5,
+        "ARCHITECT_JOB": 5,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 0,
+        "TEMPLAR_JOB": 6
+      }
+    },
+    {
+      "turn": 3,
+      "action": 64,
+      "label": "Architect: Apportion (2,-3)",
+      "path": [
+        "(3, -2)",
+        "(2, -3)"
+      ],
+      "root_samples": 84,
+      "leaders": 1,
+      "hp": {
+        "ACOLYTE_JOB": 4,
+        "ARCHITECT_JOB": 4,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 6,
+        "SIREN_JOB": 0,
+        "TEMPLAR_JOB": 5
+      }
+    },
+    {
+      "turn": 3,
+      "action": 7,
+      "label": "Templar: Blade Dance (3,-2)",
+      "path": [
+        "(2, 0)",
+        "(2, -1)",
+        "(3, -2)"
+      ],
+      "root_samples": 46,
+      "leaders": 1,
+      "hp": {
+        "ACOLYTE_JOB": 4,
+        "ARCHITECT_JOB": 4,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 5,
+        "SIREN_JOB": 0,
+        "TEMPLAR_JOB": 5
+      }
+    },
+    {
+      "turn": 3,
+      "action": 57,
+      "label": "Acolyte: Pain Split (4,2)",
+      "path": [
+        "(4, 2)"
+      ],
+      "root_samples": 14,
+      "leaders": 1,
+      "hp": {
+        "ACOLYTE_JOB": 4,
+        "ARCHITECT_JOB": 2,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 3,
+        "SIREN_JOB": 0,
+        "TEMPLAR_JOB": 5
+      }
+    },
+    {
+      "turn": 3,
+      "action": 0,
+      "label": "End turn",
+      "path": null,
+      "root_samples": 2,
+      "leaders": 1,
+      "hp": {
+        "ACOLYTE_JOB": 4,
+        "ARCHITECT_JOB": 2,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 2,
+        "SIREN_JOB": 0,
+        "TEMPLAR_JOB": 5
+      }
+    },
+    {
+      "turn": 4,
+      "action": 16,
+      "label": "Templar: Blade Dance (3,0)",
+      "path": [
+        "(2, -1)",
+        "(3, 0)"
+      ],
+      "root_samples": 70,
+      "leaders": 1,
+      "hp": {
+        "ACOLYTE_JOB": 3,
+        "ARCHITECT_JOB": 1,
+        "DWARF_JOB": 0,
+        "GARGOYLE_JOB": 1,
+        "SIREN_JOB": 0,
+        "TEMPLAR_JOB": 4
+      }
+    }
+  ]
+}

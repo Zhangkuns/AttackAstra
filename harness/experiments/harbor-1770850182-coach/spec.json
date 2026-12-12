@@ -1,7 +1,7 @@
 {
   "id": "harbor-1770850182-coach",
-  "code_commit": "09657d9e7d9306bad1413670491fa39ba2c30e84",
-  "variable": "Decision rule: take live Coach's first returned action on each settled player decision.",
+  "commit": "09657d9e7d9306bad1413670491fa39ba2c30e84",
+  "single_variable": "Decision rule: take live Coach's first returned action on each settled player decision.",
   "scope": "Single saved battle diagnostic only. Godot resolves actions, the Steam native Rust simulator searches. No manual overrides. Reject missing search, policy fallback, rejected input or missing terminal state as incomplete.",
   "seed": 1770850182,
   "difficulty_index": 6,
