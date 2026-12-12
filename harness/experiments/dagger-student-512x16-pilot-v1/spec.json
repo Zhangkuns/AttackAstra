@@ -1,0 +1,45 @@
+{
+  "id": "dagger-student-512x16-pilot-v1",
+  "title": "Fixed-corpus EntityV2 512x16 pilot, 1,005,512 rows",
+  "commit": "dd4eabfde474bdf08fa848313e163fe670471774",
+  "single_variable": "max_shards",
+  "notes": "First run under the mixed-epoch/10k protocol. Not a comparison to the legacy smoke. Record speed, memory, group losses and 10k wins; the pilot gate tests basic learning and execution, not superiority. No automatic promotion.",
+  "output": ".local/offline-training/dagger-student-512x16-pilot-v1",
+  "gpu_memory_gib": 40,
+  "physical_gpu": 1,
+  "simulator": ".local/cargo-target-rollout-v2/release/libastrals_sim.so",
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "manifests": "ba07a6b60baa55810c86b16c2bb11fbe8003b3263e7ee481cf602aa2508490d3",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20"
+  },
+  "root": ".local/offline-training/p7-p2-ablation",
+  "sources": [
+    "dagger-colab-5t4-hf-sims128-rust-5h-v1/download/runs/rust-5t4-20261212T001425Z/colab0/shards",
+    "dagger-colab-5t4-hf-sims128-rust-5h-v1/download/runs/rust-5t4-20261212T001425Z/colab1/shards",
+    "dagger-kaggle-t4x2-sims128-rust-4h-v1/download-v1/collect/gpu0/shards",
+    "dagger-kaggle-t4x2-sims128-rust-4h-v1/download-v1/collect/gpu1/shards",
+    "dagger-local-dual6000-sims128-rust-bf16-5h-v1/gpu0/shards",
+    "dagger-local-dual6000-sims128-rust-bf16-5h-v1/gpu1/shards",
+    "dagger-local-dual6000-sims128-v1/gpu0/shards",
+    "dagger-local-dual6000-sims128-v1/gpu1/shards",
+    "dagger-p3tower-3090-sims128-rust-bf16-5h-v1/shards",
+    "dagger-p3tower-3090-sims128-v1/shards"
+  ],
+  "config": {
+    "student_512x16": true, "seed": 0, "max_shards": 42, "epochs": 1, "mix_shards": 4,
+    "minibatch": 512, "microbatch": 64, "lr": 0.00002, "warmup_updates": 98,
+    "distill_loss": "forward_kl", "value_weight": 0.5, "kl_limit": 0, "disable_ppo": true,
+    "checkpoint_every": 1, "eval_every": 1, "eval_episodes": 10000, "eval_batch_size": 1024,
+    "max_decisions": 512, "max_battle_actions": 128, "workers": 16, "torch_threads": 1,
+    "device": "cuda:0", "cuda_memory_gib": 40, "amp_bf16": true, "fused_adam": true
+  },
+  "cohort": "dagger-ablation-10k-heldout-v1",
+  "expected": {"rows": 1005512, "groups": 11, "steps": 1968},
+  "acceptance": {
+    "metric": "first_battle_wins", "pass": ">=5000", "fail": "<2500",
+    "notes": "Operational floor on independent ordered greedy 10k after verifying full training cursor and finite checkpoint. Require independent verdict before full pretrain."
+  }
+}

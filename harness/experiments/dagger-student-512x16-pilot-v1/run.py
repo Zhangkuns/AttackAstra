@@ -1,0 +1,120 @@
+"""Run from a clean checkout with PYTHONPATH=python. Use --check to verify inputs only."""
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+import torch
+from torch.optim.optimizer import register_optimizer_step_post_hook
+
+import train_legend_opd as opd
+from legend_cohort import COHORT, cohort_seeds
+
+
+def digest(path):
+    with Path(path).open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def write(path, data):
+    with path.open('x') as f:
+        print(json.dumps(data, indent=2, allow_nan=False), file=f)
+
+
+def main():
+    exp = Path(__file__).resolve().parent
+    spec = json.loads((exp / 'spec.json').read_text())
+    out = Path(spec['output'])
+    best = out / 'student.pt'
+    dirs = [Path(spec['root']) / s for s in spec['sources']]
+    argv = ['--out', str(best)]
+    for folder in dirs:
+        argv.extend(['--train-from', str(folder)])
+    for name, value in spec['config'].items():
+        argv.append('--' + name.replace('_', '-'))
+        if value is not True:
+            argv.append(str(value))
+    args = opd.parse_args(argv)
+    registry = digest(args.preregistration)
+    manifests = [(str(p), digest(p / 'manifest.json')) for p in dirs]
+    ready = opd.ShardQueue(dirs, False, registry_digest=registry).scan()
+    plan, inventory = opd.student_plan([p for p, _ in ready], args)
+    hashes = dict(python=digest(sys.executable), simulator=digest(os.environ['ASTRALS_SIM_LIBRARY']),
+                  registry=registry, manifests=hashlib.sha256(json.dumps(manifests).encode()).hexdigest(),
+                  selected_inventory=inventory)
+    expected = dict(rows=sum(g.rows for g in plan), groups=len(plan), steps=plan[-1].steps_after)
+    if hashes != spec['sha256'] or expected != spec['expected'] or COHORT != spec['cohort']:
+        raise SystemExit(f'input mismatch: {hashes} {expected}')
+    print('inputs verified', expected, flush=True)
+    if sys.argv[1:] == ['--check']:
+        return
+    if sys.argv[1:] or os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']):
+        raise SystemExit('unexpected arguments or GPU')
+    subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
+    commit = opd.git_commit()
+    out.mkdir(parents=True, exist_ok=False)
+    start = dict(commit=commit, code_commit=spec['commit'], dirty=False, preflight='PASS',
+                 utc=datetime.now(timezone.utc).isoformat(), pid=os.getpid(), gpu=spec['physical_gpu'],
+                 torch=torch.__version__, sha256=hashes, argv=argv, **expected)
+    write(out / 'start.json', start)
+    step = 0
+    t0 = time.monotonic()
+
+    def progress(optimizer, _args, _kwargs):
+        nonlocal step
+        step += 1
+        if step == 1 or step % 20 == 0 or step == expected['steps']:
+            print(json.dumps(dict(step=step, elapsed=time.monotonic()-t0, lr=optimizer.param_groups[0]['lr'],
+                                  peak_reserved_mib=torch.cuda.max_memory_reserved() / 2**20)), flush=True)
+
+    with (out / 'gpu.csv').open('x') as gpu:
+        monitor = subprocess.Popen(['nvidia-smi', '-i', str(spec['physical_gpu']), '-l', '2',
+            '--query-gpu=timestamp,utilization.gpu,memory.used,power.draw,temperature.gpu',
+            '--format=csv,noheader,nounits'], stdout=gpu)
+        try:
+            with register_optimizer_step_post_hook(progress):
+                if opd.main(argv) or step != expected['steps'] or not best.is_file():
+                    raise SystemExit('incomplete pilot; no verdict')
+            train_seconds = time.monotonic() - t0
+            torch.cuda.empty_cache()
+            torch.set_num_threads(1)
+            saved = opd.load_checkpoint(best)
+            state = saved['student_state']
+            if (saved['training']['commit'] != commit or state['contract']['inventory_sha256'] != inventory
+                    or state['steps'] != step or state['completed_groups'] != len(plan)):
+                raise SystemExit('checkpoint provenance or cursor mismatch')
+            for key in ('ppo_battle_critic', 'ppo_outside_critic', 'model'):
+                weights = saved[key]['state_dict'] if key == 'model' else saved[key]
+                if not all(torch.isfinite(v).all() for v in weights.values()):
+                    raise SystemExit('non-finite checkpoint')
+            policy = opd.checkpoint_model(saved).to(args.device).eval()
+            seeds = cohort_seeds()
+            print('independent reload evaluation', flush=True)
+            summary, rows = opd.evaluate_campaigns(policy, seeds, mode='model', workers=args.workers,
+                batch_size=args.eval_batch_size, device=args.device, max_decisions=args.max_decisions,
+                max_battle_actions=args.max_battle_actions)
+            if ([r['seed'] for r in rows] != seeds or summary['episodes'] != 10000
+                    or not summary['greedy'] or summary['search_expansions']):
+                raise SystemExit('incomplete independent evaluation')
+            with (out / 'rows.jsonl').open('x') as f:
+                for row in rows:
+                    print(json.dumps(row), file=f)
+            summary.update(commit=commit, code_commit=spec['commit'], cohort=COHORT, plan=expected,
+                           sha256=dict(hashes, best=digest(best), last=digest(opd.last_checkpoint_path(best)),
+                                       rows=digest(out / 'rows.jsonl')), train_including_selection_s=train_seconds,
+                           peak_reserved_mib=torch.cuda.max_memory_reserved() / 2**20)
+            shutil.copyfile(opd.metrics_path(best), exp / 'metrics.jsonl')
+            write(exp / 'eval.json', summary)
+            subprocess.run(['./harness/eval_verdict.py', str(exp)], check=True)
+        finally:
+            monitor.terminate()
+            monitor.wait()
+
+
+if __name__ == '__main__':
+    main()
