@@ -8,6 +8,7 @@ import subprocess
 import sys
 from threading import Event
 import time
+from collections import Counter
 
 import numpy as np
 import torch
@@ -60,14 +61,19 @@ def profile_update(out, args, data, model, opt):
     copies = [e for e in events if e.get('cat') == 'gpu_memcpy']
     sync = [e for e in events if e.get('cat') == 'cuda_runtime' and 'Synchronize' in e['name']]
     span = max(e['ts'] + e['dur'] for e in kernels) - min(e['ts'] for e in kernels)
-    families = {}
+    families = Counter()
+    totals, counts = Counter(), Counter()
     for kernel in kernels:
         name = kernel['name'].lower()
-        family = next((key for key in ('gemm', 'layernorm', 'layer_norm', 'gelu', 'copy_kernel',
-                                       'add_kernel', 'flash_attn', 'fused_norm') if key in name), 'other')
-        families[family] = families.get(family, 0) + kernel['dur'] / 1000
+        family = next((key for key in ('gemm', 'cutlass', 'layernorm', 'layer_norm', 'gelu', 'copy_kernel',
+                                       'add_kernel', 'flash_attn', 'fused_norm', '_norm_pack', '_pack',
+                                       'reduce_kernel', 'adam') if key in name), 'other')
+        families[family] += kernel['dur'] / 1000
+        totals[kernel['name']] += kernel['dur'] / 1000
+        counts[kernel['name']] += 1
     result = dict(json.loads((out / 'start.json').read_text()), trace_sha256=digest(trace),
                   kernel_family_ms=families,
+                  operators=[dict(kernel=k, ms=v, calls=counts[k]) for k, v in totals.most_common()],
                   kernels=len(kernels), kernel_ms=sum(e['dur'] for e in kernels) / 1000,
                   kernel_span_ms=span / 1000, copies=len(copies),
                   copy_ms=sum(e['dur'] for e in copies) / 1000, sync_calls=len(sync),
@@ -130,7 +136,7 @@ def main(exp):
     batch = cfg.get('batch', 512)
     args = opd.parse_args(json.loads((pilot / 'start.json').read_text())['argv'] +
                           ['--minibatch', str(batch), '--microbatch', str(cfg.get('microbatch', batch))]
-                          + cfg['extra_args'])
+                          + cfg['extra_args'] + (['--student-fp8', cfg['precision']] if cfg.get('precision') else []))
     out = Path(spec['output'])
     args.out = out / 'unused.pt'
     device = torch.device(args.device)
@@ -150,19 +156,43 @@ def main(exp):
         hashes[lib] = digest(Path(torch.__file__).parent / 'lib' / lib)
     for lib in ('libcublas.so.12', 'libcublasLt.so.12'):
         hashes[lib] = digest(Path(torch.__file__).parents[1] / 'nvidia/cublas/lib' / lib)
+    packages = Path(torch.__file__).parents[1]
+    for lib in ('triton/_C/libtriton.so', 'triton/backends/nvidia/bin/ptxas-blackwell',
+                'nvidia/cuda_cupti/lib/libcupti.so.12', 'nvidia/cuda_runtime/lib/libcudart.so.12'):
+        hashes[Path(lib).name] = digest(packages / lib)
     out.mkdir(parents=True, exist_ok=False)
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
                                    torch=torch.__version__, gpu=torch.cuda.get_device_name()))
     if cfg.get('groups'):
         return pipeline(out, args, plan, cfg['groups'])
+    if cfg.get('stages'):
+        from mx_stages import run
+        stages = run()
+        with (out / 'metrics.jsonl').open('x') as f:
+            for row in stages['cases']:
+                print(json.dumps(row, allow_nan=False), file=f)
+        write(out / 'eval.json', dict(json.loads((out / 'start.json').read_text()), **stages,
+                                      checked_cases=sum(c['byte_checks_passed'] for c in stages['cases'])))
+        return
     torch.manual_seed(args.seed)
-    _, model, _ = opd.build_model_and_teacher(args, device)
+    width = cfg.get('width', 512)
+    if width not in (512, 1024):
+        raise ValueError('unsupported benchmark width')
+    from unittest.mock import patch
+    shape = dict(opd.STUDENT_512, d_model=width, ffn_width=4 * width, heads=width // 32)
+    with patch.object(opd, 'STUDENT_512', shape):
+        _, model, _ = opd.build_model_and_teacher(args, device)
     opt = opd.make_optimizer(model, args)
     if cfg.get('profile'):
         return profile_update(out, args, opd.load_student_group(plan[0].paths), model, opt)
     steps = []
-    opt.register_step_post_hook(lambda *_: steps.append(time.time()))
+    def mark(*_):
+        if 'precision' in cfg and len(steps) + 1 == cfg['warmup_steps']:
+            torch.cuda.synchronize()  # Do not charge queued warmup work to the measured steps.
+        steps.append(time.time())
+
+    opt.register_step_post_hook(mark)
     torch.cuda.synchronize()
     with (out / 'gpu.csv').open('x') as f:
         monitor = subprocess.Popen(['nvidia-smi', '-i', '1', '-lms', '200', '--format=csv,noheader,nounits',
@@ -185,6 +215,17 @@ def main(exp):
     with (out / 'metrics.jsonl').open('x') as f:
         print(json.dumps(stats, allow_nan=False), file=f)
     result = evaluate(out, spec)
+    if 'precision' in cfg:
+        if stats['graph_steps'] != len(data.obs) // batch or not all(torch.isfinite(p).all() for p in model.parameters()):
+            raise RuntimeError('inactive graph path or nonfinite weights')
+        result.update(graph_steps=stats['graph_steps'], config=cfg, parameters=sum(p.numel() for p in model.parameters()))
+        if 'control' in spec:
+            ref = json.loads((Path('.local/offline-training') / spec['control'] / 'eval.json').read_text())
+            if (ref['commit'] != result['commit'] or ref['sha256'] != result['sha256']
+                    or ref['config'] != dict(cfg, precision=False) or result['graph_steps'] != ref['graph_steps']
+                    or result['parameters'] != ref['parameters']):
+                raise RuntimeError('unmatched control')
+            result.update(control=spec['control'], speed_ratio=result['rows_s'] / ref['rows_s'])
     write(out / 'eval.json', result)
     print(result, flush=True)
 
