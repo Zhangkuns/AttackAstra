@@ -411,6 +411,11 @@ impl LegendCampaign {
         }
     }
 
+    /// Optional live wave suffix: base length, one-based rotating node (0 fixed), eight job codes.
+    pub(crate) fn set_live_waves(&mut self, waves: &[i32]) -> bool {
+        self.battle.as_mut().is_some_and(|b| b.set_live_waves(waves))
+    }
+
     /// Finish a live decision after `set_live_movement`. Reject a malformed
     /// extension atomically; no observation or search should use a partial row.
     pub(crate) fn restore_live_state(&mut self, state: &[i32], units: &[[i32; 20]]) -> bool {

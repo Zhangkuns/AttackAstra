@@ -190,7 +190,7 @@ Run `6adfd57` against the release library, not a rebuilt shared target:
 
 ```sh
 ASTRALS_SIM_LIBRARY=/absolute/path/to/releases/d6816a2/libastrals_sim.so \
-  .venv/bin/python harness/audit_mod_live.py > /tmp/legend-live-audit.json
+  .venv/bin/python harness/audit_mod_live.py --wire 1 > /tmp/legend-live-audit.json
 sha256sum /tmp/legend-live-audit.json
 ```
 

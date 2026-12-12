@@ -67,6 +67,38 @@ impl LegendUnit {
 }
 
 impl LegendBattle {
+    fn restore_upgrade_history(&mut self, bits: i32) -> Option<()> {
+        // Wire order is independent of the equipped order and simulator slots.
+        const IDS: [&str; 9] = [
+            "RECALL",
+            "LIBRARY_OBELISK",
+            "WEATHERVANE",
+            "TINKER_TOOLS",
+            "ZEAL",
+            "ICE_WITCH",
+            "MEDITATION",
+            "OASIS_CRYSTAL",
+            "UNLEASH",
+        ];
+        if !(0..1 << IDS.len()).contains(&bits) {
+            return None;
+        }
+        for (entry, memory) in self.upgrades.entries().iter().zip(&mut self.upgrade_memory) {
+            let id = entry.id();
+            let Some(bit) = IDS.iter().position(|&name| name == id) else {
+                continue;
+            };
+            if bits & (1 << bit) != 0 {
+                match id {
+                    "RECALL" => memory.scratch = 1,
+                    "TINKER_TOOLS" => memory.turn_flags |= 2,
+                    _ => memory.turn_flags |= 1,
+                }
+            }
+        }
+        Some(())
+    }
+
     pub(in crate::legend) fn install_live_party(
         &mut self,
         party: &LegendParty,
@@ -117,10 +149,13 @@ impl LegendBattle {
         units: &[[i32; 20]],
         ranges: [(u8, i16); 3],
     ) -> Option<()> {
-        if units.len() != self.units.len() || state[0] < 0 || state[0] == i32::MAX {
+        // Refreshing a free action can make this negative. Leave headroom for
+        // both increments and chained refunds throughout live search.
+        if units.len() != self.units.len() || state[0].checked_abs()? > i32::MAX - 65_536 {
             return None;
         }
         self.actions = state[0];
+        self.restore_upgrade_history(state[33])?;
         self.overkill = state[1].try_into().ok()?;
         self.extra_xp = state[2].try_into().ok()?;
         self.minions_killed = state[3].try_into().ok()?;
@@ -144,9 +179,23 @@ impl LegendBattle {
         for (unit, row) in self.units.iter_mut().zip(units) {
             unit.restore_modifiers(row, earth_count)?;
         }
+        let mut recent_usage = 0;
         for (i, range) in ranges.into_iter().enumerate() {
             self.calibrate_live_range(i, range);
-            self.recent_movers[i] = role(state[8 + i])?.map(|actor| (actor, None));
+            let actor = role(state[8 + i])?;
+            let slot = match state[30 + i] {
+                0 => None,
+                value @ 1..=12 => {
+                    let slot = value as usize - 1;
+                    if slot / SUMMON_SLOTS_PER_CHAMPION != actor? || state[15 + slot] == 0 {
+                        return None;
+                    }
+                    recent_usage |= 1 << slot;
+                    Some(slot)
+                }
+                _ => return None,
+            };
+            self.recent_movers[i] = actor.map(|actor| (actor, slot));
             self.turn_start_health[i] = state[11 + i].try_into().ok()?;
         }
 
@@ -159,7 +208,11 @@ impl LegendBattle {
             codes,
             temporary,
             state[7].try_into().ok()?,
-            state[27],
+            if state[27] == -1 {
+                recent_usage
+            } else {
+                state[27]
+            },
             state[28],
         )?;
         party.set_live_summons(codes, temporary)?;
@@ -273,6 +326,9 @@ mod tests {
         for i in 0..3 {
             state[8 + i] = obs[273 + i].into();
             state[11 + i] = b.turn_start_health[i].into();
+            state[30 + i] = b.recent_movers[i]
+                .and_then(|(_, slot)| slot)
+                .map_or(0, |slot| slot as i32 + 1);
         }
         let mut temporary = [0; 12];
         b.write_temporary_summons(&mut temporary);
@@ -410,6 +466,79 @@ mod tests {
     }
 
     #[test]
+    fn free_glide_then_psychic_whip_restores_negative_actions() {
+        let mut c = draft_campaign(42, TEAM, 0);
+        let (party, battle) = c.opening_fixture_parts();
+        party.set_scrolls_for_fixture([Some("SPELL_PSYCHIC_WHIP"), None, None, None]);
+        party.add_summon_for_fixture(2, "SKILL_GLIDE");
+        assert!(battle.summons.add_for_upgrade(2, "SKILL_GLIDE"));
+        battle.sync_scroll_inventory(party);
+        let glide = c
+            .legal_actions()
+            .find(|&a| usize::from(a) >= usize::from(LEGEND_CAST_SUMMON) + 8 * TILE_COUNT)
+            .unwrap();
+        c.step(glide).unwrap();
+        c.step(LEGEND_CAST_SCROLL).unwrap();
+        assert_eq!(c.battle().actions(), -1);
+        let (mut live, state, rows) = project(&c);
+        assert!(live.restore_live_state(&state, &rows));
+        assert_eq!(observe(&live)[7], -1);
+    }
+
+    #[test]
+    fn reflection_clears_older_summon_but_keeps_newer_basic() {
+        let mut c = draft_campaign(42, TEAM, 0);
+        c.opening_fixture_parts().0.set_scrolls_for_fixture([
+            Some("SPELL_REFLECTION"),
+            None,
+            None,
+            None,
+        ]);
+        let (mut live, mut state, rows) = project(&c);
+        state[8..11].copy_from_slice(&[2, 1, 3]);
+        state[31] = 1;
+        state[7] = 1;
+        state[27] = -1;
+        assert!(live.restore_live_state(&state, &rows));
+        assert!(live.battle().summons.used_this_turn(0));
+        assert_eq!(&observe(&live)[273..276], &[2, 1, 3]);
+        live.step(LEGEND_CAST_SCROLL).unwrap();
+        assert_eq!(&observe(&live)[273..276], &[2, 0, 0]);
+    }
+
+    #[test]
+    fn restored_recall_persists_but_obelisk_resets_next_turn() {
+        use crate::legend::upgrades::UpgradeEvent;
+        let cast = || UpgradeEvent::SpellCast {
+            spell: "SPELL_BARRAGE",
+            power: 1,
+            dealt_damage: false,
+            deaths: 0,
+            damaged: vec![],
+            astral_hits: 0,
+            empty_scroll_slot: true,
+        };
+        for (mage, id, bit) in [
+            ("ORACLE_JOB", "RECALL", 0),
+            ("SORCERER_JOB", "LIBRARY_OBELISK", 1),
+        ] {
+            let mut c = draft_campaign(42, [TEAM[0], mage, TEAM[2]], 0);
+            c.opening_fixture_parts().0.equip_for_fixture(mage, id);
+            let (mut live, mut state, rows) = project(&c);
+            state[33] = 1 << bit;
+            assert!(live.restore_live_state(&state, &rows));
+            let battle = live.opening_fixture_parts().1;
+            assert!(!battle.dispatch_upgrade_event(cast()), "{id}");
+            battle.start_turn_for_fixture();
+            assert_eq!(
+                battle.dispatch_upgrade_event(cast()),
+                id == "LIBRARY_OBELISK",
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn reflection_refreshes_temporary_slots_and_invalidates_recent_summon() {
         let mut c = draft_campaign(42, TEAM, 0);
         c.opening_fixture_parts().0.set_scrolls_for_fixture([
@@ -518,6 +647,8 @@ mod tests {
         assert!(!live.restore_live_state(&state[..39], &rows));
         assert!(!live.restore_live_state(&state, &rows[1..]));
         for (index, value) in [
+            (0, i32::MIN),
+            (0, i32::MAX),
             (4, 999),
             (5, -32768),
             (7, 4096),
@@ -525,6 +656,9 @@ mod tests {
             (16, -1),
             (27, -2),
             (29, 4),
+            (30, 13),
+            (31, 1),
+            (33, 512),
         ] {
             let mut bad = state;
             bad[0] = 100;

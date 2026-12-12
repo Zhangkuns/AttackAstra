@@ -42,6 +42,7 @@ const TutorOverlay := preload("res://src/overlay/TutorOverlay.gd")
 const TutorCapture := preload("res://src/capture/TutorCapture.gd")
 const TutorReward := preload("res://src/capture/TutorReward.gd")
 const TutorDraft := preload("res://src/capture/TutorDraft.gd")
+const TutorWaves := preload("res://src/capture/TutorWaves.gd")
 
 ## Contract constants, section 2.
 const ACTION_SPACE := 592
@@ -656,6 +657,7 @@ func _poll_capture() -> void:
 	if tree == null or tree.root == null:
 		return
 	var battle_scene: Node = TutorCapture.find_battle_scene(tree.root)
+	TutorReward.watch_victory(battle_scene)
 	if battle_scene == null:
 		var draft := TutorDraft.capture(tree)
 		if not draft.is_empty():
@@ -697,6 +699,13 @@ func _poll_capture() -> void:
 			print("[AstraTutor] capture skipped: %s" % captured.reason)
 		return
 	var description: Dictionary = (captured.description as Dictionary).duplicate(true)
+	description["waves"] = TutorWaves.capture(battle_scene)
+	if description.waves.is_empty():
+		_clear_live_hint()
+		_report_refusal("waves", "unsupported minion composition")
+		return
+	if not captured.script_errors.is_empty():
+		_report_refusal("partial capture", "; ".join(captured.script_errors))
 	# The run-level fields the encoder needs and the battle does not hold.
 	var run: Dictionary = _run_context(battle_scene)
 	for key: String in run:

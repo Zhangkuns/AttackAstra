@@ -615,10 +615,8 @@ static func describe(battle_scene: Node) -> Result:
 		if code < 39:
 			out.reason = "unknown minion job in battle.parameters.minion_jobs"
 			return out
-		if minion >= 0 and code != minion:
-			out.script_errors.append("mixed minion wave: only first type and total count fit live format")
-			break
-		minion = code
+		if minion < 0:
+			minion = code # Legacy header; TutorWaves supplies the full order.
 	var killed: Array = read_prop_or(result, "minions_killed", [])
 	var description: Dictionary = {
 		"scenario": index,
@@ -636,7 +634,8 @@ static func describe(battle_scene: Node) -> Result:
 		"extra_xp": int(read_prop_or(result, "extra_exp", 0)),
 		"minions_killed": killed.size(),
 		"last_scroll_code": 0, "previous_skill": 0, "last_skill_actor": 0,
-		"recent_movers": [0, 0, 0], "turn_start_health": [0, 0, 0],
+		"recent_movers": [0, 0, 0], "recent_slots": [0, 0, 0],
+		"turn_start_health": [0, 0, 0], "upgrade_history_bits": 0,
 		"party": party_codes,
 		"units": records,
 		"summon_codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -742,12 +741,23 @@ static func _loadout(d: Dictionary, team: Array, inventory: Object, codes: Dicti
 	return ""
 
 
+# Live state[33]: bit zero is Recall's battle-wide gate; the rest reset each turn.
+const TURN_UPGRADE_BITS := {
+	"LIBRARY_OBELISK": 1, "WEATHERVANE": 2, "TINKER_TOOLS": 3, "ZEAL": 4,
+	"ICE_WITCH": 5, "MEDITATION": 6, "OASIS_CRYSTAL": 7, "UNLEASH": 8,
+}
+
+
 static func _history(d: Dictionary, team: Array, battle: Object, codes: Dictionary,
 		errors: Array[String]) -> void:
 	var result: Object = battle.get("result")
 	var snapshot: Object = battle.get("start_of_turn_snapshot")
 	var hp: Dictionary = read_prop_or(snapshot, "unit_to_health_map", {})
 	var casts: Array = read_prop_or(result, "spell_casts", [])
+	for spell in casts:
+		if read_prop(spell, "power_level") == 1:
+			d.upgrade_history_bits |= 1
+			break
 	if not casts.is_empty():
 		var id := str(read_prop(casts.back(), "id"))
 		d.last_scroll_code = codes.spells.get(id, 0)
@@ -760,9 +770,15 @@ static func _history(d: Dictionary, team: Array, battle: Object, codes: Dictiona
 	for role in 3:
 		var actor: Object = team[role]
 		d.turn_start_health[role] = int(hp.get(actor, d.units[role].health))
+		for passive in read_prop_or(actor, "passives", []):
+			if read_prop(passive, "_has_activated_this_turn"):
+				var id := str(read_prop(read_prop(passive, "data"), "id"))
+				if TURN_UPGRADE_BITS.has(id):
+					d.upgrade_history_bits |= 1 << TURN_UPGRADE_BITS[id]
 		var skills := [actor.get("skill")]
 		skills.append_array(read_prop_or(actor, "summon_skills", []))
-		for skill in skills:
+		for j in skills.size():
+			var skill: Object = skills[j]
 			var data: Object = read_prop(skill, "data")
 			if data == null:
 				continue
@@ -771,13 +787,17 @@ static func _history(d: Dictionary, team: Array, battle: Object, codes: Dictiona
 			# instance actually used, not a newly created copy.
 			var last := int(read_prop_or(skill, "last_turn_used", 0))
 			if not owners.has(id) or last > owners[id].y:
-				owners[id] = Vector2i(role + 1, last)
-			elif last == owners[id].y and owners[id].x != role + 1:
-				owners[id].x = 0 # The action log stores GameSkill, not its actor.
+				var slot := role * 4 + j if j >= 1 and j <= 4 else 0
+				owners[id] = Vector3i(role + 1, last, slot)
+			elif last == owners[id].y:
+				# The log stores GameSkill, not which copy was used.
+				owners[id].z = 0
+				if owners[id].x != role + 1:
+					owners[id].x = 0
 	var rank := 0
 	for i in range(actions.size() - 1, -1, -1):
 		var id := str(read_prop(actions[i], "id"))
-		var owner: Vector2i = owners.get(id, Vector2i.ZERO)
+		var owner: Vector3i = owners.get(id, Vector3i.ZERO)
 		if i == actions.size() - 1:
 			d.last_skill_actor = owner.x
 			if codes.summons.has(id):
@@ -803,6 +823,7 @@ static func _history(d: Dictionary, team: Array, battle: Object, codes: Dictiona
 		if owner.y < d.turn:
 			break
 		d.recent_movers[rank] = owner.x
+		d.recent_slots[rank] = owner.z
 		rank += 1
 	if actions.is_empty():
 		var recent: Variant = invoke(battle, "get_most_recent_champion_to_move_this_turn")

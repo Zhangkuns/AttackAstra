@@ -33,6 +33,9 @@ use std::{ptr, slice};
 ///                effective range u8 (0 unknown), revenge u16, flags u8
 ///                (bits 0..3 fatigue, ignore obstacles, confuse, latest mover), haste u8
 ///   party       3 x job_code u8  (one champion per role, in role order)
+///   extra v2    12 summon u16s, pair count u16, 24 (owner u16, passive u16),
+///               4 scroll u16s, 40 state i32s, 74 root mask bytes (MSB),
+///               20 modifier i32s per unit, optional 10 wave i32s.
 /// ```
 ///
 /// Returns `0` on success. On any rejection nothing is written and
@@ -111,6 +114,7 @@ const PACKED_MASK_LEN: usize = LEGEND_FULL_ACTIONS.div_ceil(8);
 /// disagree about what the client sent. The owned form is what makes that possible:
 /// `LivePosition` borrows its units, so it cannot outlive the decode that produced them.
 struct Description {
+    waves: Option<[i32; 10]>,
     state: Option<[i32; 40]>,
     modifiers: Vec<[i32; 20]>,
     root_mask: [u8; PACKED_MASK_LEN],
@@ -179,6 +183,11 @@ impl Description {
         }
         if let Some(state) = &self.state {
             if !campaign.restore_live_state(state, &self.modifiers) {
+                return None;
+            }
+        }
+        if let Some(waves) = &self.waves {
+            if !campaign.set_live_waves(waves) {
                 return None;
             }
         }
@@ -258,6 +267,7 @@ unsafe fn parse_description(
     let mut equipped = Vec::new();
     let mut scroll_codes = [0i16; 4];
     let mut state = None;
+    let mut waves = None;
     let mut modifiers = Vec::new();
     let mut root_mask = [0xff; PACKED_MASK_LEN];
     if version == 2 && (extra.is_null() || unit_count < 3 || units_raw.chunks_exact(LIVE_UNIT_LEN)
@@ -266,7 +276,7 @@ unsafe fn parse_description(
     }
     if !extra.is_null() {
         let expected = if version == 1 { LIVE_EXTRA_LEN } else { MODIFIERS_AT + unit_count * 80 };
-        if extra_len != expected {
+        if extra_len != expected && !(version == 2 && extra_len == expected + 40) {
             return None;
         }
         let extra = unsafe { slice::from_raw_parts(extra, extra_len) };
@@ -299,13 +309,17 @@ unsafe fn parse_description(
             }
             state = Some(fields);
             root_mask.copy_from_slice(&extra[MASK_AT..MODIFIERS_AT]);
-            for record in extra[MODIFIERS_AT..].chunks_exact(80) {
+            if extra_len > expected {
+                waves = Some(std::array::from_fn(|i| read_u32(extra, expected + 4 * i) as i32));
+            }
+            for record in extra[MODIFIERS_AT..expected].chunks_exact(80) {
                 modifiers.push(std::array::from_fn(|i| read_u32(record, i*4) as i32));
             }
         }
     }
     let minion_job_present = read_u16(header, 38) != 0;
     Some(Description {
+        waves,
         state,
         modifiers,
         root_mask,

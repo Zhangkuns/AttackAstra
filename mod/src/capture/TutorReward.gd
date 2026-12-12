@@ -13,6 +13,9 @@ const RIGHT := 168
 const SIDES := ["left", "right"]
 const CATALOG := "res://src/capture/legend-camp-catalog.json"
 static var _codes := {}
+static var _terminal := PackedInt32Array()
+static var _terminal_battle := 0
+static var _fallback_reported := 0
 
 
 static func visible_screen(scene: Node) -> Control:
@@ -164,22 +167,74 @@ static func scroll_code(id: String) -> int:
 	return _codes.spells.get(id, -1) if _load_codes() else -1
 
 
-## Victory has healed and repositioned the party and reset modifiers/uses.
-## Read that board directly: there is no running battle to reconstruct, and
-## a resumed region-end camp has a completed graph node but no battle.scenario.
+## BattleStateMachine emits entering after switching states but before enter()
+## resets skill usage, moves and heals champions, and removes obstacles.
+static func watch_victory(scene: Node) -> void:
+	var machine: Object = Capture.read_prop(scene, "state_machine")
+	if machine == null or not machine.has_signal("entering"):
+		return
+	var callback := _on_entering.bind(scene)
+	if not machine.is_connected("entering", callback):
+		machine.connect("entering", callback)
+
+
+static func _on_entering(_state: int, scene: Node) -> void:
+	_terminal.clear()
+	_terminal_battle = 0
+	_fallback_reported = 0
+	var state: Object = Capture.invoke(scene.state_machine, "_get_current_state")
+	if state == null or not "_camp_screen" in state:
+		return
+	var battle: Object = scene.context.battle
+	if not Capture.invoke(battle, "is_victory"):
+		return # Region-end resume also enters this state.
+	_terminal = _board(scene.context, battle)
+	if not _terminal.is_empty():
+		_terminal_battle = battle.get_instance_id()
+		print("[AstraTutor] cached terminal camp board before victory cleanup")
+
+
+## Only obs[6:225] is frozen. XP, level, inventory and offers keep changing.
 static func observation(scene: Node, run: Object, tail: PackedInt32Array, width: int) -> PackedInt32Array:
 	var ctx: Object = scene.get("context")
 	var battle: Object = Capture.read_prop(ctx, "battle")
 	var graph: Object = run.get("current_graph")
 	var node: Object = Capture.invoke(graph, "get_last_completed_node")
-	var team := Capture.live_team(Capture.read_prop(ctx, "units"))
-	var tiles: Variant = Capture.invoke(Capture.read_prop(ctx, "map_controller"), "get_all_tiles")
-	if battle == null or node == null or team.size() != 3 or not tiles is Array:
+	if battle == null or node == null:
 		return PackedInt32Array()
-	var obs := PackedInt32Array([1, run.graph_index, graph.get_completed_count() - 1,
-		node.scenario_index, mini(run.exp_total, 32767), run.level_index + 1, battle.turn_number,
-		Capture.read_prop_or(battle.result, "action_count", 0)])
+	var team := Capture.live_team(Capture.read_prop(ctx, "units"))
+	if team.size() < 3:
+		return PackedInt32Array()
+	for role in 3:
+		if _code("champions", team[role].job) != tail[role]:
+			return PackedInt32Array()
+	var obs := _terminal.duplicate()
+	if _terminal_battle != battle.get_instance_id():
+		if _fallback_reported != battle.get_instance_id():
+			_fallback_reported = battle.get_instance_id()
+			print("[AstraTutor] camp: terminal board unavailable (resume or missed victory); advice uses approximate current board")
+		obs = _board(ctx, battle)
+	if obs.is_empty():
+		return obs
+	obs[0] = 1
+	obs[1] = run.graph_index
+	obs[2] = graph.get_completed_count() - 1
+	obs[3] = node.scenario_index
+	obs[4] = mini(run.exp_total, 32767)
+	obs[5] = run.level_index + 1
+	obs.append_array(tail)
+	obs.resize(width)
+	return obs
+
+
+static func _board(ctx: Object, battle: Object) -> PackedInt32Array:
+	var tiles: Variant = Capture.invoke(ctx.map_controller, "get_all_tiles")
+	if not tiles is Array:
+		return PackedInt32Array()
+	var obs := PackedInt32Array()
 	obs.resize(225)
+	obs[6] = mini(battle.turn_number, 32767)
+	obs[7] = clampi(Capture.read_prop_or(battle.result, "action_count", 0), -32768, 32767)
 	for i in Capture.TILE_COORDS.size():
 		obs[8 + i * 7] = Capture.TILE_COORDS[i].x
 		obs[9 + i * 7] = Capture.TILE_COORDS[i].y
@@ -187,16 +242,26 @@ static func observation(scene: Node, run: Object, tail: PackedInt32Array, width:
 		var i := Capture.tile_index(tile.coordinates)
 		if i >= 0:
 			obs[10 + i * 7] = int(tile.move_condition == 1)
-	for role in team.size():
-		var unit: Object = team[role]
-		var i := Capture.tile_index(unit.coordinates)
-		if i < 0 or obs[11 + i * 7] != 0 or _code("champions", unit.job) != tail[role]:
+	# LegendCampaign::write_base_and_units retains all living occupants,
+	# including surviving minions. Camp has no extended modifier block.
+	var errors: Array[String] = []
+	for side in 2:
+		var units: Variant = Capture.invoke(ctx.units, "get_team_units", [side, true])
+		if not units is Array:
 			return PackedInt32Array()
-		obs[11 + i * 7] = Capture.job_code(unit.job.id) + 1
-		obs[12 + i * 7] = unit.current_health
-		obs[13 + i * 7] = unit.max_health
-	obs.append_array(tail)
-	obs.resize(width)
+		for unit in units:
+			if unit.current_health <= 0:
+				continue
+			var u := Capture._unit_dictionary(unit, obs[6], errors)
+			if u.is_empty() or obs[11 + u.tile * 7] != 0:
+				return PackedInt32Array()
+			var base: int = 11 + u.tile * 7
+			obs[base] = u.job + 1
+			obs[base + 1] = mini(u.health, 32767)
+			obs[base + 2] = mini(u.max_health, 32767)
+			obs[base + 3] = u.used | (u.protect << 1) | (u.fatigue << 2) | (u.curse << 3) \
+				| (u.poison << 4) | (u.confuse << 5) | (u.rebirth << 6) \
+				| (int(u.speed_up > 0) << 7) | (mini(u.speed_up, 127) << 8)
 	return obs
 
 

@@ -302,7 +302,8 @@ func _render_marks(anchors: Dictionary) -> void:
 			if rect.has_area():
 				var mint := Color("71ffb3")
 				rings.append({"rect": rect.grow(2), "color": mint})
-				entries.append({"center": Vector2(rect.get_center().x, rect.position.y - 12),
+				var label_y := rect.end.y + 12 if TutorReward.HUB.has(action) else rect.position.y - 12
+				entries.append({"center": Vector2(rect.get_center().x, label_y),
 					"rank": 1, "text": "%s  %s%%" % [entry.label, TutorStrip.percent(prob)], "color": mint})
 			break
 		var anchor: Dictionary = _anchor_for(action, anchors)

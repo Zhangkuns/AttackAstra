@@ -47,6 +47,7 @@ pack_files=PackedStringArray(
 "res://src/TutorLabel.gd",
 "res://src/capture/TutorCapture.gd",
 "res://src/capture/TutorDraft.gd",
+"res://src/capture/TutorWaves.gd",
 "res://src/capture/TutorReward.gd",
 "res://src/capture/legend-camp-catalog.json",
 "res://src/backend/MockBackend.gd",

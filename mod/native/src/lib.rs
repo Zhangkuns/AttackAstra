@@ -554,7 +554,7 @@ impl LiveBuffers {
             "last_scroll_code", "previous_skill", "party_level", "summon_spent"].into_iter().enumerate() {
             state[i] = int_of(position, key) as i32;
         }
-        for (key, at) in [("recent_movers", 8), ("turn_start_health", 11)] {
+        for (key, at) in [("recent_movers", 8), ("turn_start_health", 11), ("recent_slots", 30)] {
             if let Some(rows) = position.get(key).and_then(|v| v.try_to::<Array<Variant>>().ok()) {
                 for (i, row) in rows.iter_shared().take(3).enumerate() {
                     state[at + i] = row.try_to::<i32>().map_err(|_| "invalid history entry")?;
@@ -572,6 +572,17 @@ impl LiveBuffers {
             state[27+i] = position.get(key).and_then(|v| v.try_to::<i32>().ok()).unwrap_or(-1);
         }
         state[29] = int_of(position, "last_skill_actor") as i32;
+        state[33] = int_of(position, "upgrade_history_bits") as i32;
+        if let Some(raw) = position.get("waves") {
+            let waves = raw.try_to::<Array<Variant>>().map_err(|_| "invalid waves")?;
+            if waves.len() != 10 {
+                return Err("expected 10 wave fields".into());
+            }
+            for entry in waves.iter_shared() {
+                let n = entry.try_to::<i32>().map_err(|_| "invalid wave entry")?;
+                extra.extend_from_slice(&n.to_le_bytes());
+            }
+        }
         for (dst, value) in extra[STATE_AT..MASK_AT].chunks_exact_mut(4).zip(state) {
             dst.copy_from_slice(&value.to_le_bytes());
         }

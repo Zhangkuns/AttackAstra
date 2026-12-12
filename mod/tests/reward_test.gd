@@ -13,6 +13,12 @@ class Data:
 
 class Member:
 	var job: Data
+	var current_health := 4
+	var max_health := 12
+	var coordinates: Vector2i
+	var team := 0
+	var skill: Object
+	var modifiers: Object
 	var equipped_summon_skills := []
 	var summon_skills := []
 	func _init(id: String): job = Data.new(id)
@@ -35,12 +41,40 @@ class Inventory:
 	var equipped_upgrades := [Upgrade.new(team_members[1], "INQUISITION")]
 
 class Scene extends Node:
+	signal entering(state: int)
+	var context: Object
 	var state_machine: Object = self
 	var _camp_screen: Control
 	var _level_up_screen: Control
 	var _summon_reward_screen: Control
 	var _reward_screen: Control
 	func _get_current_state(): return self
+
+class Board extends Node:
+	var battle: Object = self
+	var result: Object = self
+	var units: Object = self
+	var map_controller: Object = self
+	var current_graph: Object = self
+	var graph_index := 0
+	var scenario_index := 19
+	var exp_total := 13
+	var level_index := 1
+	var action_count := 8
+	var turn_number := 2
+	var victory := true
+	var teams := [[], []]
+	var has_been_used_this_turn := true
+	var data := Data.new("SPEED_UP")
+	var value := 3
+	var move_condition := 1
+	var coordinates: Vector2i
+	func get_all_instances(_all): return [self]
+	func is_victory(): return victory
+	func get_last_completed_node(): return self
+	func get_completed_count(): return 1
+	func get_team_units(side, _dead): return teams[side]
+	func get_all_tiles(): return [self]
 
 class Choice extends Control:
 	var is_enabled := true
@@ -128,6 +162,7 @@ func _run():
 	hub.summon_reward_button.add_child(hub.summon_reward_button.label)
 	hub.summon_reward_button.label.text = "Zodiac"
 	var c := expect(hub, [110, 111, 112])
+	_terminal_board(c.tail.duplicate())
 	check(Labels.action_label(111, locale, c.labels) == "Zodiac", "hub button name")
 	check(Array(c.tail.slice(0, 9)) == [11, 1, 2, 1, 73, 7, 10, 0, 76], "role order and leader")
 	check(Array(c.tail.slice(20, 22)) == [11, 107] and c.tail[34] == 0, "leader passive, no offer")
@@ -182,6 +217,48 @@ func _run():
 	scene.free()
 	print("REWARD: %d checks, %d failures" % [checks, failures])
 	quit(int(failures != 0))
+
+func _terminal_board(tail: PackedInt32Array):
+	var board := Board.new()
+	scene.context = board
+	var team := inventory.team_members
+	var tiles := Reward.Capture.TILE_COORDS
+	board.coordinates = tiles[4]
+	board.teams = [team, [Member.new("FIRE_MINION_JOB")]]
+	board.teams[1][0].coordinates = tiles[3]
+	board.teams[1][0].team = 1
+	for i in 3: team[i].coordinates = tiles[i]
+	team[1].skill = board
+	team[1].modifiers = board
+	team[2].current_health = 0
+	Reward.watch_victory(scene)
+	Reward.watch_victory(scene)
+	check(scene.entering.get_connections().size() == 1, "single synchronous hook")
+	scene.entering.emit(1)
+	team[1].coordinates = tiles[5]
+	team[1].current_health = 12
+	team[2].current_health = 12
+	board.teams[1].clear()
+	board.move_condition = 0
+	board.has_been_used_this_turn = false
+	board.value = 0
+	board.turn_number = 0
+	board.exp_total = 42
+	var obs := Reward.observation(scene, board, tail, 436)
+	check(Array(obs.slice(4, 8)) == [42, 2, 2, 8], "fresh XP and terminal counters")
+	check(Array(obs.slice(18, 22)) == [1, 4, 12, 897], "terminal HP, used and speed flags")
+	check(obs[25] == 0 and obs[32] == 40 and obs[38] == 1, "dead omitted, minion and obstacle retained")
+	tail[34] = 3
+	obs = Reward.observation(scene, board, tail, 436)
+	check(obs[259] == 3 and obs[19] == 4 and obs[267] == 0, "fresh offer, stable board")
+	board.victory = false
+	scene.entering.emit(1)
+	obs = Reward.observation(scene, board, tail, 436)
+	check(obs[18] == 0 and obs[47] == 12 and obs[32] == 0, "resume keeps advice without stale terminal board")
+	team[1].skill = null
+	team[1].modifiers = null
+	scene.context = null
+	board.free()
 
 func _scrolls():
 	var page := Scrolls.new()

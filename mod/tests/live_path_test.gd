@@ -283,6 +283,20 @@ func _test_harbor(native: Object, described: Dictionary) -> void:
 	position.summon_spent = 1
 	var spent: Dictionary = native.call("tutor_observe_live", position)
 	_check("spent summon cannot be cast again", spent.obs[276] == 1 and not Contract.bit_is_set(spent.legal_bits, chosen))
+	position.action_count = -1
+	position.recent_slots = [0, 1, 0]
+	position.upgrade_history_bits = 3
+	position.waves = [2, 0, 39, 40, 0, 0, 0, 0, 0, 0]
+	for i in 22:
+		position.equipped.append(Vector2i(2, i + 2))
+	var full: Dictionary = native.call("tutor_observe_live", position)
+	_check("24 pairs and wave extension preserve signed counters and scrolls", full.get("ok", false)
+		and full.obs[7] == -1 and Array(full.obs.slice(229, 233)) == [73, 7, 10, 3])
+	position.equipped.append(Vector2i(2, 24))
+	_check("25th pair refused", not native.call("tutor_observe_live", position).get("ok", false))
+	position.equipped.pop_back()
+	position.waves[3] = 1
+	_check("non-minion wave refused", not native.call("tutor_observe_live", position).get("ok", false))
 
 
 ## Run Coach against the position Intuition just answered.

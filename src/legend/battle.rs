@@ -36,6 +36,27 @@ pub(in crate::legend) struct InlineUnits {
     buf: [LegendUnit; INLINE_UNITS],
     len: u8,
     spill: Vec<LegendUnit>,
+    // Future arrivals belong to the live roster only. New and snapshot-restored
+    // rosters retain the ordinary single-biome behavior.
+    live_wave: Option<LiveWave>,
+}
+
+#[derive(Clone, Copy)]
+struct LiveWave {
+    jobs: [Job; 8],
+    count: u8,
+    rotation: u32,
+}
+
+impl LiveWave {
+    fn job(self, slot: u8, turn: u32) -> Job {
+        if slot < self.count {
+            return self.jobs[usize::from(slot)];
+        }
+        // DifficultyScriptExtraMinionInAstra: node index + turn - 1.
+        let offset = u64::from(self.rotation - 1) + u64::from(turn.saturating_sub(1));
+        self.jobs[(offset % u64::from(self.count)) as usize]
+    }
 }
 
 impl InlineUnits {
@@ -44,6 +65,7 @@ impl InlineUnits {
             buf: [LegendUnit::new(Job::Templar, 0, 0); INLINE_UNITS],
             len: 0,
             spill: Vec::new(),
+            live_wave: None,
         }
     }
     #[inline]
@@ -2787,6 +2809,38 @@ impl LegendBattle {
         index
     }
 
+    pub(super) fn set_live_waves(&mut self, row: &[i32]) -> bool {
+        if row.len() != 10 || !(0..=8).contains(&row[0]) || row[1] < 0 {
+            return false;
+        }
+        let (count, rotation, codes) = (row[0], row[1], &row[2..]);
+        let n = count as usize;
+        if codes[n..].iter().any(|&code| code != 0) || (rotation != 0 && n != 3) {
+            return false;
+        }
+        if n == 0 {
+            return true; // Absent extension; keep the legacy header.
+        }
+        let mut jobs = [Job::FireMinion; 8];
+        for (dst, &code) in jobs.iter_mut().zip(&codes[..n]) {
+            let Some(job) = u8::try_from(code).ok().and_then(job_from_code) else {
+                return false;
+            };
+            if !job.is_minion() || matches!(job, Job::SoulMinion | Job::BombMinion) {
+                return false;
+            }
+            *dst = job;
+        }
+        self.minion_job = Some(jobs[0]);
+        self.minions_per_turn = count as u8 + u8::from(rotation != 0);
+        self.units.live_wave = Some(LiveWave {
+            jobs,
+            count: count as u8,
+            rotation: rotation as u32,
+        });
+        true
+    }
+
     /// `BattleActions.spawn_minion_wave`: spawns the same wave `start_turn`
     /// uses and returns the new unit indices (also dispatches MinionWave).
     pub(in crate::legend) fn spawn_minion_wave(&mut self) -> Vec<usize> {
@@ -2819,7 +2873,8 @@ impl LegendBattle {
             dist_sum[tile] = sum;
         }
         let mut wave_len = 0;
-        for _ in 0..self.minions_per_turn {
+        let mut earth = minion_job == Job::EarthMinion;
+        for slot in 0..self.minions_per_turn {
             let free = all_tiles & !(occupied | self.blocked);
             let mut best_deg = 0u32;
             let mut best_dist = u16::MAX;
@@ -2838,6 +2893,8 @@ impl LegendBattle {
             let Some(tile) = self.pick_tile(ties) else {
                 break;
             };
+            let minion_job = self.units.live_wave.map_or(minion_job, |w| w.job(slot, self.turn));
+            earth |= minion_job == Job::EarthMinion;
             let hp = if minion_job == Job::EarthMinion { 3 } else { 2 };
             wave[wave_len] = self.spawn(minion_job, tile, hp);
             wave_len += 1;
@@ -2847,7 +2904,7 @@ impl LegendBattle {
                 dist_sum[t] += u16::from(self.board.distance[t][new_tile]);
             }
         }
-        if minion_job == Job::EarthMinion {
+        if earth {
             self.update_earth_health();
         }
         if wave_len != 0 {
@@ -3094,8 +3151,20 @@ impl LegendBattle {
     }
 
     fn pre_astral_attack(&mut self) {
-        match self.minion_job {
-            Some(Job::DarkMinion) => {
+        if let Some(wave) = self.units.live_wave {
+            for i in 0..usize::from(wave.count) {
+                if !wave.jobs[..i].contains(&wave.jobs[i]) {
+                    self.pre_astral_minions(wave.jobs[i]);
+                }
+            }
+        } else if let Some(job) = self.minion_job {
+            self.pre_astral_minions(job);
+        }
+    }
+
+    fn pre_astral_minions(&mut self, job: Job) {
+        match job {
+            Job::DarkMinion => {
                 let mut responded = false;
                 for unit in &mut self.units {
                     if unit.job == Job::DarkMinion && unit.health != 0 {
@@ -3109,7 +3178,7 @@ impl LegendBattle {
                     self.apply_basilisk_poison();
                 }
             }
-            Some(Job::AirMinion) => {
+            Job::AirMinion => {
                 let champions = self.units[..PARTY_SIZE]
                     .iter()
                     .filter(|u| u.health != 0)
@@ -3128,7 +3197,7 @@ impl LegendBattle {
                 }
                 self.explode_air_minions(blasts);
             }
-            Some(Job::LightMinion) => {
+            Job::LightMinion => {
                 let heals = self
                     .units
                     .iter()
@@ -3585,6 +3654,41 @@ mod primitive_tests {
     fn battle_with_gargoyle() -> LegendBattle {
         let setup = LegendSetup::from_seed(46).encounter(0, 0).unwrap();
         LegendBattle::from_setup(setup, Pcg32::new(46), Pcg32::new(46)).unwrap()
+    }
+
+    #[test]
+    fn live_wave_rotates_only_the_extra_and_preserves_order() {
+        let mut b = battle_with_gargoyle();
+        assert!(b.set_live_waves(&[3, 2, 39, 41, 40, 0, 0, 0, 0, 0]));
+        for (turn, extra) in [(1, Job::EarthMinion), (2, Job::IceMinion), (3, Job::FireMinion)] {
+            let mut copy = b.clone();
+            copy.turn = turn;
+            let wave = copy.spawn_minion_wave();
+            let jobs: Vec<_> = wave.iter().map(|&i| copy.units[i].job).collect();
+            assert_eq!(jobs, [Job::FireMinion, Job::EarthMinion, Job::IceMinion, extra]);
+            assert_eq!(copy.units[wave[1]].health, 3);
+            let earth = copy.units.iter().filter(|u| u.job == Job::EarthMinion && u.health > 0).count();
+            assert!(copy.units.iter().filter(|u| u.job.is_astral() && u.health > 0)
+                .all(|u| usize::from(u.earth_health) == earth));
+        }
+    }
+
+    #[test]
+    fn live_wave_validates_before_replacing_and_reacts_once_per_type() {
+        let mut b = battle_with_gargoyle();
+        assert!(b.set_live_waves(&[0; 10]));
+        assert!(b.units.live_wave.is_none());
+        assert!(b.set_live_waves(&[3, 0, 39, 42, 42, 0, 0, 0, 0, 0]));
+        assert!(!b.set_live_waves(&[0; 9]));
+        assert!(!b.set_live_waves(&[2, 1, 39, 40, 0, 0, 0, 0, 0, 0]));
+        assert!(!b.set_live_waves(&[1, 0, 39, 40, 0, 0, 0, 0, 0, 0]));
+        assert!(!b.set_live_waves(&[1, 0, 45, 0, 0, 0, 0, 0, 0, 0]));
+        let wave = b.spawn_minion_wave();
+        assert_eq!(wave.len(), 3);
+        b.pre_astral_attack();
+        for &i in &wave[1..] {
+            assert_eq!((b.units[i].job, b.units[i].health), (Job::DarkMinion, 3));
+        }
     }
 
     #[test]
