@@ -1344,11 +1344,11 @@
       "id": "dagger-student-512x16-pilot-v1",
       "title": "Pilot the 512x16 student on 42 fixed production shards and evaluate on the shared 10k",
       "owner": "generator",
-      "status": "running",
+      "status": "done",
       "depends_on": ["student-mixed-epochs-resume-10k"],
       "acceptance": {"metric": "first_battle_wins", "pass": ">=5000", "fail": "<2500"},
       "artifacts": ["harness/experiments/dagger-student-512x16-pilot-v1"],
-      "outcome": "Running 9257d3e (trainer dd4eabf) in .local/worktrees/student-pilot-v1, GPU 1. Selection followed by independent reload evaluation. Await evidence and read-only review."
+      "outcome": "PASS, operational floor only: 9257d3e (trainer dd4eabf), 1,005,512 rows / 1,968 steps. Greedy 10k reload: 7,440 first-battle wins, 367 campaign wins, 660 truncated. Mechanical and independent verdict 01a26a66-1084-7f92-bf19-748db8af8299. Training GPU utilization averaged 19.77%. No automatic promotion."
     }
   ]
 }

@@ -1,0 +1,52 @@
+{
+  "mode": "model",
+  "episodes": 10000,
+  "wins": 367,
+  "win_rate": 0.0367,
+  "wilson_95": [
+    0.033189052940687025,
+    0.04056677302121145
+  ],
+  "first_battle_wins": 7440,
+  "truncated": 660,
+  "total_cleared": 30671,
+  "cleared_histogram": {
+    "0": 2560,
+    "1": 1446,
+    "2": 1758,
+    "3": 911,
+    "4": 843,
+    "5": 669,
+    "6": 366,
+    "7": 219,
+    "8": 215,
+    "9": 291,
+    "10": 118,
+    "11": 237,
+    "12": 367
+  },
+  "decisions": 840537,
+  "search_expansions": 0,
+  "seconds": 47.14651947200764,
+  "greedy": true,
+  "commit": "9257d3ea92ed0d711ba242278bbbf50d6e24d955",
+  "code_commit": "dd4eabfde474bdf08fa848313e163fe670471774",
+  "cohort": "dagger-ablation-10k-heldout-v1",
+  "plan": {
+    "rows": 1005512,
+    "groups": 11,
+    "steps": 1968
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "manifests": "ba07a6b60baa55810c86b16c2bb11fbe8003b3263e7ee481cf602aa2508490d3",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "best": "2375deaee6801e61e3b404e3ac31f87cc74decea94a3c09dd4a369e8219111b6",
+    "last": "0f04823eff36f1cc0e25ae85f9582e597e9271520005d1f90504d8294ffc5842",
+    "rows": "d160c242125bb5a72fb9bdb13859b24cb29fcdce0f386b56a9eac1d9eb6b5a40"
+  },
+  "train_including_selection_s": 1279.1914136440028,
+  "peak_reserved_mib": 3682.0
+}
