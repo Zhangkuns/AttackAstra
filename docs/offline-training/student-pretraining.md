@@ -160,15 +160,16 @@ still require the harness `eval.json` and independent review.
 
 ## Experimental FP8 protocol
 
-`--student-fp8` changes only the four encoder matrix products per layer
+The `--student-fp8` modes change only the four encoder projections per layer
 (QKV, output, FFN up and down) and their two backward products on eligible
-graph batches. Keep native GELU, BF16 autocast, fused norm and the same
+graph batches. Leave `--student-fused-gelu` off, keep BF16 autocast, fused norm and the same
 FP32 parameters, optimizer and evaluation. Eager fallback and tails retain
 the ordinary BF16 path. Check `graph_steps` to measure exposure.
 
 Jack Cook, *End-to-End 4-Bit Training* (Zotero MNFP65QE, original X33RP7GZ),
 motivates checking transpose consistency and gradient bias separately from
-forward error. This is not the article's NVFP4/MXFP8 MoE recipe. Here one
+forward error. This is not the article's NVFP4/MXFP8 MoE recipe. With the
+bare `--student-fp8` flag one
 E4M3 cast and one tensor scale serve both orientations, so transpose does
 not regroup blocks or incur a second rounding. Rounding of the upstream
 gradient can still introduce bias. Track signed projection of the clipped
@@ -184,3 +185,27 @@ Use clean checkouts of the same commit with the same shared offline data.
 Both train from scratch. Paired intervals quantify cohort variation for
 one training seed, not across-training variation. Throughput includes setup
 and intermediate saves through the synchronized last update, not evaluation.
+
+### Native MXFP8 (81b34f6)
+
+`--student-fp8 mx` uses E4M3 values and one E8M0 scale per 32 elements along
+the reduction dimension. Transposing changes the groups. The backward copies
+of activations and weights are re-quantized from the forward quantized values.
+LayerNorm writes FP8 values and scales directly; a second kernel reads those
+for the transpose. GELU packs both orientations together. Backward packs both
+orientations of the upstream gradient from the original gradient and reduces
+bias in two stages, with the partial sums emitted during packing.
+
+`--student-fp8 mx-sr` additionally uses stochastic rounding for the backward
+copies and both gradient orientations. The local SM120 build uses software
+Philox rounding on GPU: PTXAS rejected native `cvt.rs` on that target. The
+SM100/103 native path has offline compilation tests only. Frozen checks for
+both modes are separate from the full `mx` run, which uses nearest rounding.
+
+For `dagger-student-512x16-mx-e1-v1` compare `train_including_selection_s`
+against `dagger-student-512x16-bf16-e1-v1`; the latter does not record time
+through the last update in its evaluation. With both sets of artifacts present,
+run `PYTHONPATH=python .venv/bin/python harness/experiments/dagger-student-512x16-mx-e1-v1/paired.py`
+from the repository root to verify hashes and ordered outcomes and print the
+archive evaluation. The paired intervals are descriptive; the preregistered
+verdict uses campaign wins only.
