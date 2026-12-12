@@ -1,0 +1,26 @@
+{
+  "id": "student-mxlt-check-mx-lt-packed-v1",
+  "commit": "b28117b0e050bd30bdc961f3b9fe748624787a0b",
+  "single_variable": "student_fp8",
+  "output": ".local/offline-training/student-mxlt-check-mx-lt-packed-v1",
+  "gpu_memory_gib": 40,
+  "physical_gpu": 1,
+  "parent": "dagger-student-512x16-bf16-e1-v1",
+  "config": {
+    "student_fp8": "mx-lt-packed",
+    "batches": 8,
+    "seed": 0
+  },
+  "limits": {
+    "max_mean_kl": 0.02,
+    "min_agreement": 0.9,
+    "max_layer_relative_l2": 0.5
+  },
+  "notes": "Frozen default 512x16 BF16 checkpoint vs mx-lt-packed, 4096 rows, same graph batches. Require successful cuBLASLt layout calls.",
+  "acceptance": {
+    "metric": "numerics_ok",
+    "pass": ">=1",
+    "fail": "<1"
+  },
+  "baseline_spec": "harness/experiments/student-mx-numerics-v1/spec.json"
+}
