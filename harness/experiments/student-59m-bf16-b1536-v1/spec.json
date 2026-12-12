@@ -1,0 +1,31 @@
+{
+  "id": "student-59m-bf16-b1536-v1",
+  "commit": "075f11588889f0e0a0581209980c114a7beb246e",
+  "gpu_memory_gib": 90,
+  "output": ".local/offline-training/student-59m-bf16-b1536-v1",
+  "config": {
+    "batch": 1536,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": false,
+    "lt_suite": true
+  },
+  "acceptance": {
+    "metric": "speed_ratio",
+    "pass": ">=1.02",
+    "fail": "<=0.98"
+  },
+  "physical_gpu": 1,
+  "control": "student-59m-bf16-b512-v1",
+  "baseline_spec": "harness/experiments/student-59m-bf16-b512-v1/spec.json",
+  "single_variable": "batch",
+  "control_batch": 512
+}
