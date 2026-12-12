@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 import train_legend_opd as opd
-from bench_student import digest, write
+from bench_student import digest, write, lt_calls, lt_metadata
 from legend_cohort import COHORT
 
 
@@ -72,7 +72,7 @@ def main(exp):
             or evidence['plan'] != parent_spec['expected'] or evidence['first_battle_wins'] < 5000
             or digest(checkpoint) != evidence['sha256']['best']):
         raise SystemExit('require verified full BF16 epoch and independent 10k reload')
-    modes = (True, 'mx', 'mx-sr', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu')
+    modes = (True, 'mx', 'mx-sr', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-lt-tn', 'mx-lt', 'mx-lt-direct')
     if os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']) or cfg['student_fp8'] not in modes:
         raise SystemExit('wrong GPU or disabled candidate')
     subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
@@ -100,10 +100,11 @@ def main(exp):
     if any(start['sha256'][k] != v for k, v in hashes.items()):
         raise SystemExit('dependencies changed')
     hashes.update(checkpoint=evidence['sha256']['best'], inventory=inventory, registry=registry)
+    lt = lt_metadata(hashes) if str(cfg['student_fp8']).startswith('mx-lt') else {}
     out = Path(spec['output'])
     out.mkdir(exist_ok=False)
     metadata = dict(commit=opd.git_commit(), parent_commit=start['commit'], sha256=hashes, config=cfg,
-                    gpu=spec['physical_gpu'], torch=torch.__version__, limits=spec['limits'])
+                    gpu=spec['physical_gpu'], torch=torch.__version__, limits=spec['limits'], **lt)
     write(out / 'start.json', metadata)
     saved = opd.load_checkpoint(checkpoint)
     model = opd.PPOPolicy(opd.checkpoint_model(saved), dual_critic=True,
@@ -137,6 +138,8 @@ def main(exp):
             model.zero_grad(set_to_none=True)
             del graph
             torch.cuda.empty_cache()
+    if lt:
+        metadata.update(lt_api_calls=lt_calls(cfg['student_fp8']))
     observed = dict(max_mean_kl=max(r['mean_kl'] for r in rows), min_agreement=min(r['agreement'] for r in rows),
                     max_layer_relative_l2=max(max(r['layer_relative_l2']) for r in rows),
                     mean_layer_projection_error=np.mean([r['layer_projection_error'] for r in rows], axis=0).tolist(),

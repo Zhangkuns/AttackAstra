@@ -17,7 +17,8 @@ _lock = threading.Lock()
 
 @lru_cache(None)
 def library():
-    path = Path(os.environ['ASTRA_CUBLASLT13']).resolve(strict=True)
+    default = Path(__file__).resolve().parents[1] / '.local/mxlt-13.6.0.2/nvidia/cu13/lib/libcublasLt.so.13'
+    path = Path(os.environ.get('ASTRA_CUBLASLT13', default)).resolve(strict=True)
     lib = c.CDLL(str(path), mode=c.RTLD_LOCAL)
     lib.cublasLtGetVersion.restype = c.c_size_t
     if not 130600 <= lib.cublasLtGetVersion() < 140000:

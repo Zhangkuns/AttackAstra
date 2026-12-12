@@ -26,6 +26,25 @@ def write(path, obj):
         print(json.dumps(obj, indent=2, allow_nan=False), file=f)
 
 
+def lt_metadata(hashes):
+    import student_lt
+    lib = student_lt.library()
+    sha = digest(lib._name)
+    if sha != '362e239322fd0989f2657db065615262add7e7a3b6f222070be2a05ecc8d586b':
+        raise RuntimeError('benchmark requires pinned nvidia-cublas 13.6.0.2')
+    hashes['libcublasLt.so.13'] = sha
+    return dict(lt_version=lib.cublasLtGetVersion(), lt_package='13.6.0.2')
+
+
+def lt_calls(mode):
+    import student_lt
+    calls = student_lt.counts()
+    expected = {'mx-lt-tn': {'TN'}, 'mx-lt': {'TN', 'NN', 'NT'}, 'mx-lt-direct': {'TN', 'NN', 'NT'}}
+    if {k for k, v in calls.items() if v} != expected.get(mode, set()):
+        raise RuntimeError(f'unexpected Lt API calls for {mode}: {calls}')
+    return calls
+
+
 def profile_update(out, args, data, model, opt):
     """Profile a single warmed step. Do not use instrumented durations for throughput."""
     import cProfile
@@ -160,10 +179,11 @@ def main(exp):
     for lib in ('triton/_C/libtriton.so', 'triton/backends/nvidia/bin/ptxas-blackwell',
                 'nvidia/cuda_cupti/lib/libcupti.so.12', 'nvidia/cuda_runtime/lib/libcudart.so.12'):
         hashes[Path(lib).name] = digest(packages / lib)
+    lt = lt_metadata(hashes) if cfg.get('lt_suite') or str(cfg.get('precision')).startswith('mx-lt') else {}
     out.mkdir(parents=True, exist_ok=False)
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
-                                   torch=torch.__version__, gpu=torch.cuda.get_device_name()))
+                                   torch=torch.__version__, gpu=torch.cuda.get_device_name(), **lt))
     if cfg.get('groups'):
         return pipeline(out, args, plan, cfg['groups'])
     if cfg.get('stages'):
@@ -177,7 +197,7 @@ def main(exp):
         return
     torch.manual_seed(args.seed)
     width = cfg.get('width', 512)
-    if width not in (512, 1024):
+    if width not in (512, 768, 1024, 1280):
         raise ValueError('unsupported benchmark width')
     from unittest.mock import patch
     shape = dict(opd.STUDENT_512, d_model=width, ffn_width=4 * width, heads=width // 32)
@@ -219,10 +239,13 @@ def main(exp):
         if stats['graph_steps'] != len(data.obs) // batch or not all(torch.isfinite(p).all() for p in model.parameters()):
             raise RuntimeError('inactive graph path or nonfinite weights')
         result.update(graph_steps=stats['graph_steps'], config=cfg, parameters=sum(p.numel() for p in model.parameters()))
+        if lt:
+            result.update(**lt, lt_api_calls=lt_calls(cfg['precision']))
         if 'control' in spec:
             ref = json.loads((Path('.local/offline-training') / spec['control'] / 'eval.json').read_text())
+            control_cfg = dict(cfg, precision=spec.get('control_precision', False))
             if (ref['commit'] != result['commit'] or ref['sha256'] != result['sha256']
-                    or ref['config'] != dict(cfg, precision=False) or result['graph_steps'] != ref['graph_steps']
+                    or ref['config'] != control_cfg or result['graph_steps'] != ref['graph_steps']
                     or result['parameters'] != ref['parameters']):
                 raise RuntimeError('unmatched control')
             result.update(control=spec['control'], speed_ratio=result['rows_s'] / ref['rows_s'])
