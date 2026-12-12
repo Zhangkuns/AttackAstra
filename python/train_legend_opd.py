@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 import copy
 from dataclasses import dataclass
@@ -864,7 +865,9 @@ def parse_args(argv=None):
     parser.add_argument("--resume", action="store_true", help="resume student from <out>.last.pt with identical config")
     parser.add_argument("--warmup-updates", type=int, help="student linear warmup before cosine decay (default 5%%)")
     parser.add_argument("--minibatch", type=int, default=512)
-    parser.add_argument("--microbatch", type=int, default=64, help="gradient accumulation to bound CUDA memory")
+    parser.add_argument("--microbatch", type=int, help="gradient accumulation to bound CUDA memory; default 64 or full student batch with sufficient CUDA budget")
+    parser.add_argument('--student-prefetch', action='store_true',
+                        help='load one upcoming student group concurrently in host RAM')
     parser.add_argument('--student-cuda-graph', action='store_true',
                         help='capture full student forward-KL batches; requires CUDA and microbatch=minibatch')
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
@@ -880,6 +883,12 @@ def parse_args(argv=None):
     parser.add_argument("--eval-episodes", type=int, default=EPISODES, help="10k; small diagnostics for legacy runs only")
     parser.add_argument("--eval-batch-size", type=int, default=1024)
     args = parser.parse_args(argv)
+    if args.microbatch is None:
+        args.microbatch = 64
+        if args.student_512x16 and args.device.startswith('cuda') and args.amp_bf16 and args.cuda_memory_gib >= 32:
+            args.microbatch = min(args.minibatch, 1024)
+    if args.student_prefetch and not args.student_512x16:
+        parser.error('--student-prefetch requires --student-512x16')
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
@@ -1464,6 +1473,8 @@ def train_student(args, stopping, ready, source_contract, device):
         raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
     settings = json.loads(json.dumps(vars(args), default=str))
     settings.pop('resume')
+    if not args.student_prefetch:
+        settings.pop('student_prefetch')
     if not args.student_cuda_graph:
         settings.pop('student_cuda_graph')  # Preserve pre-graph resume contracts.
     settings['clear_reward'] = REWARD.clear
@@ -1510,7 +1521,9 @@ def train_student(args, stopping, ready, source_contract, device):
     once = copy.copy(args)
     once.epochs = 1  # update() shuffles the union of the group's rows exactly once.
     graph = StudentGraph(model, once) if args.student_cuda_graph else None
-    with log.open('a' if args.resume else 'x') as metrics:
+    loader = ThreadPoolExecutor(max_workers=1) if args.student_prefetch else nullcontext()
+    next_group = None
+    with loader as pool, log.open('a' if args.resume else 'x') as metrics:
         def emit(record):
             history.append(record)
             line = json.dumps(record, allow_nan=False)
@@ -1534,7 +1547,11 @@ def train_student(args, stopping, ready, source_contract, device):
                 break
             group = plan[cursor]
             started = time.monotonic()
-            data = load_student_group(group.paths)
+            data = load_student_group(group.paths) if next_group is None else next_group.result()
+            next_group = None
+            if pool is not None and cursor + 1 < len(plan) and not stopping.is_set():
+                next_group = pool.submit(load_student_group, plan[cursor + 1].paths)
+            load_wait = time.monotonic() - started
             rng = np.random.default_rng([args.seed, group.epoch, cursor, 1])
             stats = update(model, optimizer, data, once, rng, student_graph=graph, lr_schedule=lambda step: student_lr(
                 group.steps_before + step, total, args.lr, warmup))
@@ -1544,6 +1561,7 @@ def train_student(args, stopping, ready, source_contract, device):
             cursor += 1
             pending = group.end_epoch and (group.epoch % args.eval_every == 0 or cursor == len(plan))
             emit(dict(event='update', epoch=group.epoch, group=cursor, rows=group.rows,
+                      load_wait_s=load_wait,
                       shards=[str(p) for p in group.paths], total_steps=group.steps_after,
                       lr=optimizer.param_groups[0]['lr'], seconds=time.monotonic() - started,
                       pending_eval=pending, **stats))

@@ -1,0 +1,107 @@
+{
+  "commit": "88a2fad88fadebe47cb08300b8c768723c112830",
+  "config": {
+    "microbatch": 64,
+    "profile": true,
+    "extra_args": []
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "trace_sha256": "142518d42d2215886aaa933e40920cb6a01ac8cf14ee58c91421f44ce5cd1bf5",
+  "kernels": 22392,
+  "kernel_ms": 106.036123,
+  "kernel_span_ms": 786.3890322265624,
+  "copies": 391,
+  "copy_ms": 0.547807,
+  "sync_calls": 91,
+  "sync_ms": 0.596567,
+  "cpu_top": [
+    {
+      "name": "<method 'run_backward' of 'torch._C._EngineBase' objects>",
+      "calls": 8,
+      "self_ms": 319.488806
+    },
+    {
+      "name": "<built-in method torch._C._nn.linear>",
+      "calls": 960,
+      "self_ms": 81.62524900000001
+    },
+    {
+      "name": "_encode_and_project",
+      "calls": 8,
+      "self_ms": 16.174914
+    },
+    {
+      "name": "update",
+      "calls": 1,
+      "self_ms": 12.821018
+    },
+    {
+      "name": "<built-in method torch.layer_norm>",
+      "calls": 320,
+      "self_ms": 11.195874000000002
+    },
+    {
+      "name": "<method 'to' of 'torch._C.TensorBase' objects>",
+      "calls": 755,
+      "self_ms": 8.316073
+    },
+    {
+      "name": "<built-in method torch.embedding>",
+      "calls": 248,
+      "self_ms": 7.586035000000001
+    },
+    {
+      "name": "<built-in method torch._C._nn.scaled_dot_product_attention>",
+      "calls": 128,
+      "self_ms": 7.193846000000001
+    },
+    {
+      "name": "<method 'float' of 'torch._C.TensorBase' objects>",
+      "calls": 632,
+      "self_ms": 7.168298
+    },
+    {
+      "name": "_call_impl",
+      "calls": 2320,
+      "self_ms": 6.690245
+    },
+    {
+      "name": "forward",
+      "calls": 128,
+      "self_ms": 6.254569000000001
+    },
+    {
+      "name": "_parse_obs",
+      "calls": 8,
+      "self_ms": 6.201978
+    },
+    {
+      "name": "<built-in method torch.where>",
+      "calls": 208,
+      "self_ms": 5.760224
+    },
+    {
+      "name": "_encode_offers_and_slots",
+      "calls": 8,
+      "self_ms": 5.717856
+    },
+    {
+      "name": "<method 'clamp' of 'torch._C.TensorBase' objects>",
+      "calls": 320,
+      "self_ms": 5.620783
+    }
+  ],
+  "preview_ms": 2.9751920000000003
+}

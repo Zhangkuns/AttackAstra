@@ -19,6 +19,14 @@ from train_offline import metrics_path
 class StudentTests(unittest.TestCase):
     argv = ["--student-512x16", "--out", "student.pt", "--train-from", "shards"]
 
+    def test_cuda_student_physical_batch_defaults(self):
+        fast = self.argv + ['--device', 'cuda:0', '--amp-bf16', '--cuda-memory-gib', '40']
+        self.assertEqual(parse_args(fast).microbatch, 512)
+        self.assertEqual(parse_args(fast + ['--minibatch', '1024']).microbatch, 1024)
+        self.assertEqual(parse_args(fast + ['--microbatch', '64']).microbatch, 64)
+        self.assertEqual(parse_args(fast + ['--cuda-memory-gib', '8']).microbatch, 64)
+        self.assertEqual(parse_args(self.argv).microbatch, 64)
+
     def test_scratch_is_fixed_offline_only(self):
         args = parse_args(self.argv)
         self.assertIsNone(args.init)

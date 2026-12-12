@@ -75,10 +75,12 @@ class StudentResumeTests(unittest.TestCase):
                        greedy=True, search_expansions=0)
         return summary, [dict(seed=seed) for seed in seeds]
 
-    def train(self, out, *, interrupt=False, resume=False):
+    def train(self, out, *, interrupt=False, resume=False, prefetch=False):
         argv = ["--student-512x16", "--train-from", str(self.shards), "--out", str(out),
                 "--device", "cpu", "--mix-shards", "2", "--epochs", "2", "--minibatch", "3",
                 "--microbatch", "2", "--checkpoint-every", "1", "--eval-every", "1"]
+        if prefetch:
+            argv.append('--student-prefetch')
         args = opd.parse_args(argv + (["--resume"] if resume else []))
         stopping = Event()
         update = opd.update
@@ -96,6 +98,19 @@ class StudentResumeTests(unittest.TestCase):
                 patch.object(opd, "evaluate_campaigns", self.evaluate), \
                 patch.object(opd, "update", track_update), redirect_stdout(io.StringIO()):
             self.assertEqual(opd.train_from_shards(args, stopping), 0)
+
+    def test_prefetch_keeps_order_and_resume(self):
+        baseline = self.out.with_name('sync.pt')
+        self.train(baseline)
+        groups, self.groups = self.groups, []
+        self.train(self.out, interrupt=True, prefetch=True)
+        self.train(self.out, resume=True, prefetch=True)
+        self.assertEqual(groups, self.groups)
+        expected = load_checkpoint(last_checkpoint_path(baseline))
+        actual = load_checkpoint(last_checkpoint_path(self.out))
+        for key in ('ppo_optimizer', 'ppo_battle_critic', 'ppo_outside_critic'):
+            torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
+        torch.testing.assert_close(actual['model']['state_dict'], expected['model']['state_dict'], rtol=0, atol=0)
 
     def interrupt(self):
         self.train(self.out, interrupt=True)

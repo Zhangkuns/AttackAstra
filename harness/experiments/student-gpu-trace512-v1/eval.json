@@ -1,0 +1,107 @@
+{
+  "commit": "88a2fad88fadebe47cb08300b8c768723c112830",
+  "config": {
+    "microbatch": 512,
+    "profile": true,
+    "extra_args": []
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "trace_sha256": "df3daed76339a1900b5fce58e924fc35049672137ea77596d720f88a1fa3c13e",
+  "kernels": 2663,
+  "kernel_ms": 79.45934299999999,
+  "kernel_span_ms": 103.50348828125,
+  "copies": 55,
+  "copy_ms": 0.8706670000000001,
+  "sync_calls": 14,
+  "sync_ms": 11.295616,
+  "cpu_top": [
+    {
+      "name": "<method 'run_backward' of 'torch._C._EngineBase' objects>",
+      "calls": 1,
+      "self_ms": 30.186180000000004
+    },
+    {
+      "name": "<method 'cpu' of 'torch._C.TensorBase' objects>",
+      "calls": 1,
+      "self_ms": 30.111203000000003
+    },
+    {
+      "name": "<method 'nonzero' of 'torch._C.TensorBase' objects>",
+      "calls": 2,
+      "self_ms": 13.400967000000001
+    },
+    {
+      "name": "<built-in method torch._C._nn.linear>",
+      "calls": 120,
+      "self_ms": 4.690086000000001
+    },
+    {
+      "name": "dense_previews",
+      "calls": 1,
+      "self_ms": 1.193769
+    },
+    {
+      "name": "step",
+      "calls": 1,
+      "self_ms": 0.9214100000000001
+    },
+    {
+      "name": "_encode_and_project",
+      "calls": 1,
+      "self_ms": 0.9077540000000001
+    },
+    {
+      "name": "concatenate",
+      "calls": 1,
+      "self_ms": 0.775607
+    },
+    {
+      "name": "<built-in method torch.layer_norm>",
+      "calls": 40,
+      "self_ms": 0.640869
+    },
+    {
+      "name": "<built-in method torch.as_tensor>",
+      "calls": 9,
+      "self_ms": 0.612515
+    },
+    {
+      "name": "update",
+      "calls": 1,
+      "self_ms": 0.571038
+    },
+    {
+      "name": "<method 'to' of 'torch._C.TensorBase' objects>",
+      "calls": 349,
+      "self_ms": 0.5623410000000001
+    },
+    {
+      "name": "<built-in method torch._foreach_norm>",
+      "calls": 1,
+      "self_ms": 0.48414
+    },
+    {
+      "name": "named_modules",
+      "calls": 1819,
+      "self_ms": 0.472185
+    },
+    {
+      "name": "_init_group",
+      "calls": 1,
+      "self_ms": 0.4714400000000001
+    }
+  ],
+  "preview_ms": 1.193769
+}
