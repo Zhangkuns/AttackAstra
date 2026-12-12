@@ -1,0 +1,26 @@
+{
+  "id": "student-236m-check-mx-lt-packed-v1",
+  "commit": "b28117b0e050bd30bdc961f3b9fe748624787a0b",
+  "single_variable": "student_fp8",
+  "output": ".local/offline-training/student-236m-check-mx-lt-packed-v1",
+  "gpu_memory_gib": 40,
+  "physical_gpu": 1,
+  "parent": "dagger-student-1024x16-bf16-e1-v1",
+  "config": {
+    "student_fp8": "mx-lt-packed",
+    "batches": 16,
+    "seed": 0
+  },
+  "limits": {
+    "max_mean_kl": 0.02,
+    "min_agreement": 0.9,
+    "max_layer_relative_l2": 0.5
+  },
+  "notes": "Compare mx-lt-packed to BF16 at frozen 236M weights on 16 identical graph batches, 4096 rows.",
+  "acceptance": {
+    "metric": "numerics_ok",
+    "pass": ">=1",
+    "fail": "<1"
+  },
+  "baseline_spec": "harness/experiments/student-236m-check-mx-lt-direct-v1/spec.json"
+}
