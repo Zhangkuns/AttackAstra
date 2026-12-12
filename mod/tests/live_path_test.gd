@@ -375,14 +375,21 @@ func _coach_case(tutor: Node, run: Dictionary, described: Dictionary,
 
 	# `q` must be a real number or an explicit null, never a missing key.
 	var q_ok := true
+	var ordered := true
+	var previous := 1.0
 	for entry: Dictionary in rows:
 		q_ok = q_ok and entry.has("q")
 		if entry.get("q") != null:
 			var q: float = float(entry["q"])
 			q_ok = q_ok and q >= -1.0 and q <= 1.0
+			ordered = ordered and q <= previous
+			previous = q
+		else:
+			previous = -INF
 		# `score` is not a contract key; the raw mean must not be sent under it.
 		q_ok = q_ok and not entry.has("score")
 	_check("every candidate has q in [-1,1] or an explicit null, and no raw score key", q_ok)
+	_check("native Coach preserves descending search Q before unsearched rows", ordered)
 
 	# (f) latency recorded, on both clocks.
 	_check("Coach reports its own latency", float(data.get("latency_ms", -1.0)) > 0.0,

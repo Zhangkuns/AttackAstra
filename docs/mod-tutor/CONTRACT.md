@@ -88,12 +88,15 @@ entries may not sum to 1 because only the top 3 are reported. Never call it a wi
   `visits: 0.0` with `q: null` and `"unsearched": true`. On the reference position the top three hold 0.875 of 32
   simulations (12/32, 12/32, 4/32) with `k=4`; a UI that draws a visit bar must not normalise those to 100%, or it
   will show a three-way split that does not exist.
-`prob` = policy mass over legal actions (renormalised after masking). **Intuition ranks by `prob`; Coach ranks by
-`visits`, with `prob` as the tie-break**, so a zero-visit filler action sorts last.
-* `q` = mean search value of that root edge, in `[-1, 1]`, from the frozen battle/campaign critics.
-  Raw search means are campaign returns measured up to ~2.8, so the engine reports `q = tanh(mean)` — monotone and
-  sign-preserving — and keeps the raw mean in a `debug` field. The `value_note` must say so verbatim; `q` is a
-  relative strength, never a calibrated win rate.
+* `prob` = policy mass over legal actions (renormalised after masking). Intuition ranks by `prob`.
+* **Native Coach (live and snapshot)** preserves the simulator's LIGHT order: descending raw tactical
+  score, then ascending action ID, with unsearched rows last. `visits` measures sampling coverage,
+  usually equal across actions. Neither it nor `prob` ranks moves. A legal action with zero policy
+  mass can be first. The first row must match the simulator's chosen action and `pv[0]`; refuse
+  inconsistent results instead of replacing the line. Native `q = tanh(score / 1000)`.
+* The separate Python adaptive search ranks by visits with policy mass as tie-break. Its frozen
+  critics give campaign returns and it reports `q = tanh(mean)`. Both backends report relative
+  strength in `[-1, 1]`, never a calibrated win rate.
 * If an action was not expanded because it fell outside `k=4`, report `q: null` and
   `"unsearched": true`; do not invent a number.
 * A calibrated win-rate number is **out of scope for v1**. It needs a separate calibration fit

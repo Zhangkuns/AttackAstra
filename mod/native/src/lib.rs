@@ -392,6 +392,7 @@ const COACH_LINE: usize = 3;
 /// second chance to disagree. One emitter means a key the validator requires cannot be
 /// present on one path and missing on the other.
 struct CoachReport<'a> {
+    chosen: i32,
     candidates: &'a [SearchedCandidate],
     /// Sum of all root sample counts: the denominator of every `visits` share.
     total: u32,
@@ -414,6 +415,106 @@ struct SearchedCandidate {
     /// Mean leaf value of that root edge: the hand-written tactical score, in
     /// `[-1000, 1000]`, comparable only within one decision.
     score: i32,
+}
+
+impl CoachReport<'_> {
+    fn rows(&self) -> Result<Vec<(&SearchedCandidate, f64)>, &'static str> {
+        // LIGHT already orders by tactical score, then action id. Samples measure
+        // coverage, not preference; a legal move with zero policy mass can win.
+        let mut rows: Vec<_> = self
+            .candidates
+            .iter()
+            .filter_map(|candidate| {
+                let prob = self.mass.prob(i64::from(candidate.action))?;
+                Some((candidate, prob))
+            })
+            .collect();
+        // Keep the search's order within each group, even on a truncated root.
+        rows.sort_by_key(|(candidate, _)| candidate.visits == 0);
+        rows.truncate(COACH_TOP);
+        let Some((first, _)) = rows.first() else {
+            return Err("the search returned no legal root candidate");
+        };
+        if first.visits == 0 || first.action != self.chosen || self.line.first() != Some(&self.chosen)
+        {
+            return Err("the searched move, legal root ranking and principal variation disagree");
+        }
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod coach_tests {
+    use super::*;
+
+    // Inputs in simulator order: (action, samples, raw score, legal policy mass).
+    fn rank(
+        inputs: &[(i32, u32, i32, Option<f32>)],
+        chosen: i32,
+        line: &[i32],
+    ) -> Result<Vec<i32>, &'static str> {
+        let mut mass = LegalMass {
+            probs: vec![0.0; ACTION_SPACE],
+            bits: vec![0; ACTION_SPACE / 8],
+        };
+        let mut candidates = Vec::new();
+        for &(action, visits, score, prob) in inputs {
+            if let Some(prob) = prob {
+                let index = action as usize;
+                mass.bits[index / 8] |= 0x80 >> (index % 8);
+                mass.probs[index] = prob;
+            }
+            candidates.push(SearchedCandidate { action, visits, score });
+        }
+        let report = CoachReport {
+            chosen,
+            candidates: &candidates,
+            total: candidates.iter().map(|c| c.visits).sum(),
+            line,
+            mass: &mass,
+            backend: "onnx+sim",
+            latency_ms: 1.0,
+        };
+        Ok(report.rows()?.iter().map(|(c, _)| c.action).collect())
+    }
+
+    // Seed 1770850182, scenario 8. Representative scores from rounded log Qs.
+    #[test]
+    fn decision_72_keeps_both_scrolls_above_end_turn() {
+        let root = [
+            (217, 2, -4, Some(0.003)),
+            (219, 2, -29, Some(0.0)),
+            (0, 2, -35, Some(0.997)),
+        ];
+        assert_eq!(rank(&root, 217, &[217]).unwrap(), [217, 219, 0]);
+    }
+
+    #[test]
+    fn decision_76_zero_prior_beats_terminal_loss() {
+        let root = [(219, 2, -34, Some(0.0)), (0, 2, -1000, Some(1.0))];
+        assert_eq!(rank(&root, 219, &[219]).unwrap(), [219, 0]);
+    }
+
+    #[test]
+    fn preserve_search_ties_and_trim_only_after_ranking() {
+        let root = [
+            (7, 1, 4, Some(0.0)),
+            (9, 2, 4, Some(0.0)),
+            (2, 2, 3, Some(0.0)),
+            (0, 2, 1, Some(1.0)),
+        ];
+        assert_eq!(rank(&root, 7, &[7, 217, 0]).unwrap(), [7, 9, 2]);
+    }
+
+    #[test]
+    fn refuse_conflicting_or_missing_search_evidence() {
+        let root = [(219, 2, -34, Some(0.0)), (0, 2, -1000, Some(1.0))];
+        assert!(rank(&root, 0, &[0]).is_err());
+        assert!(rank(&root, 219, &[0]).is_err());
+        assert!(rank(&root, 219, &[]).is_err());
+        assert!(rank(&[(219, 2, -34, None), root[1]], 219, &[219]).is_err());
+        assert!(rank(&[(219, 0, -1000, Some(1.0))], 219, &[219]).is_err());
+    }
 }
 
 /// Write a little-endian `u16` into a byte buffer, ignoring an out-of-range offset.
@@ -921,9 +1022,7 @@ impl AstraTutorNative {
     /// The numbers this has to get right, each of which was wrong in the version this
     /// replaces (`COACH-BLOCKERS.md` 3):
     ///
-    /// * `prob` is the *policy's* mass for that action, not the search's. Coach ranks by
-    ///   `visits` with `prob` as the tie-break, so a missing `prob` is a missing key the
-    ///   validator rejects, and a fabricated one would break the tie-break silently.
+    /// * `prob` is the policy's mass for that action, not a Coach ranking key.
     /// * `visits` is a share of the *whole* root, not of the reported rows. The rows are
     ///   disjoint and legitimately sum to less than 1.
     /// * `q` is `tanh(mean / 1000)` over the search's raw mean, in `[-1, 1]`, and `null`
@@ -935,58 +1034,18 @@ impl AstraTutorNative {
     fn coach_dict(&self, report: CoachReport<'_>) -> Dictionary<Variant, Variant> {
         let total = f64::from(report.total.max(1));
 
-        // CONTRACT 2.2: "Coach ranks by `visits`, with `prob` as the tie-break".
-        //
-        // This is not decoration. `SearchConfig::LIGHT` samples every legal root action
-        // exactly once per sample, so on a real board every root action reports the same
-        // `visits` and the tie-break is what actually orders the rows. Emitting the
-        // search's own score order instead would contradict the contract's stated rule
-        // whenever the two disagree, and the overlay draws whatever order it is given.
-        //
-        // The sort key is `(visits desc, prob desc, action asc)`. `action asc` is only
-        // there to make the output deterministic when both numbers tie, which they do
-        // routinely; without it two identical requests could draw different rows.
-        let mut ranked: Vec<(i64, f64, f64, i64, u32, i32)> = Vec::new();
-        for candidate in report.candidates {
-            let Some(prob) = report.mass.prob(i64::from(candidate.action)) else {
-                // An action outside the mask cannot be drawn, and the GDScript validator
-                // would reject the whole response for it. Skipping one row keeps the
-                // other two real numbers.
-                continue;
-            };
-            let share = if candidate.visits == 0 {
-                0.0
-            } else {
-                f64::from(candidate.visits) / total
-            };
-            ranked.push((
-                i64::from(candidate.visits),
-                prob,
-                share,
-                i64::from(candidate.action),
-                candidate.visits,
-                candidate.score,
-            ));
-        }
-        ranked.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
-                .then(a.3.cmp(&b.3))
-        });
-        ranked.truncate(COACH_TOP);
-        if ranked.is_empty() {
-            return Self::unavailable(
-                "the search returned no candidate inside the encoder's legal mask",
-            );
-        }
+        let ranked = match report.rows() {
+            Ok(rows) => rows,
+            Err(reason) => return Self::unavailable(reason),
+        };
 
         let mut list: Array<Dictionary<Variant, Variant>> = Array::new();
-        for &(_, prob, share, action, visits, score) in &ranked {
-            let unsearched = visits == 0;
+        for (candidate, prob) in ranked {
+            let unsearched = candidate.visits == 0;
             let mut entry: Dictionary<Variant, Variant> = Dictionary::new();
-            entry.set("action", action);
+            entry.set("action", i64::from(candidate.action));
             entry.set("prob", prob);
-            entry.set("visits", share);
+            entry.set("visits", f64::from(candidate.visits) / total);
             // `tanh(mean/1000)`: monotone and sign-preserving, so ranking survives the
             // compression. CONTRACT 2.2 forbids presenting it as a win rate, and
             // `value_note` below says so in words.
@@ -994,51 +1053,26 @@ impl AstraTutorNative {
                 // Contract-legal only because `unsearched` is true below.
                 entry.set("q", &Variant::nil());
             } else {
-                entry.set("q", (f64::from(score) / 1000.0).tanh().clamp(-1.0, 1.0));
+                entry.set("q", (f64::from(candidate.score) / 1000.0).tanh().clamp(-1.0, 1.0));
             }
             entry.set("unsearched", unsearched);
             entry.set("label", &GString::new().to_variant());
             list.push(&entry);
         }
 
-        // The PV must start at rank 1 or it is not a continuation of the recommendation.
-        //
-        // CONTRACT 2.2 also allows a one-ply line ("line.len() == 1 is a legitimate
-        // answer"). So when the contract's ordering puts a different action first than the
-        // search's own best-scoring move, the honest report is the single move: splicing
-        // the search's continuation onto a different first action would be a line the
-        // search never evaluated, which is the kind of number this file exists to refuse.
-        let top_action: i64 = ranked[0].3;
+        // Later plies use their own legal masks. Only strip the FFI's -1 padding.
         let pv: Array<Dictionary<Variant, Variant>> = report
             .line
             .iter()
-            .filter(|action| **action >= 0)
-            .enumerate()
-            .filter_map(|(index, action)| {
-                let action = i64::from(*action);
-                if index == 0 && action != top_action {
-                    return None;
-                }
-                if index > 0 && Some(i64::from(report.line[0])) != Some(top_action) {
-                    return None;
-                }
+            .take_while(|&&action| action >= 0)
+            .map(|&action| {
                 let mut step: Dictionary<Variant, Variant> = Dictionary::new();
-                step.set("action", action);
+                step.set("action", i64::from(action));
                 // Filled by GDScript from game data, like every other label.
                 step.set("label", &GString::new().to_variant());
-                Some(step)
+                step
             })
             .collect();
-        let pv: Array<Dictionary<Variant, Variant>> = if pv.is_empty() {
-            let mut step: Dictionary<Variant, Variant> = Dictionary::new();
-            step.set("action", top_action);
-            step.set("label", &GString::new().to_variant());
-            let mut single: Array<Dictionary<Variant, Variant>> = Array::new();
-            single.push(&step);
-            single
-        } else {
-            pv
-        };
 
         let mut dict: Dictionary<Variant, Variant> = Dictionary::new();
         dict.set("actions", &list.to_variant());
@@ -1256,6 +1290,7 @@ impl AstraTutorNative {
             .collect();
         let line = [chosen[0]];
         self.coach_dict(CoachReport {
+            chosen: chosen[0],
             candidates: &candidates,
             total: totals[0],
             line: &line,
@@ -1400,7 +1435,7 @@ impl AstraTutorNative {
             }
             (chosen[0], totals[0], actions, visits, scores, line)
         };
-        let (_chosen, total, actions, visits, scores, line) = search;
+        let (chosen, total, actions, visits, scores, line) = search;
         if total == 0 {
             return Self::unavailable("the search expanded no root action for this position");
         }
@@ -1414,6 +1449,7 @@ impl AstraTutorNative {
             })
             .collect();
         self.coach_dict(CoachReport {
+            chosen,
             candidates: &candidates,
             total,
             line: &line,

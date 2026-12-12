@@ -59,5 +59,14 @@ func _run() -> void:
 			or result.get("sims", 0) <= 0 or tutor.mode != "coach" \
 			or overlay.marks_drawn < 1 or overlay.labels_drawn < 1:
 		return _fail("missing native Coach overlay")
+	var rows: Array = result.get("actions", [])
+	var pv: Array = result.get("pv", [])
+	if rows.is_empty() or pv.is_empty() or rows[0].action != pv[0].action:
+		return _fail("Coach recommendation disagrees with search line")
+	var previous := 1.0
+	for row: Dictionary in rows:
+		if row.q == null or row.q > previous:
+			return _fail("Harbor candidates are not in search order")
+		previous = row.q
 	print("[TutorTest] Harbor OK: ", overlay.get_strip().get_row_texts())
 	get_tree().quit()
