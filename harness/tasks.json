@@ -1349,6 +1349,16 @@
       "acceptance": {"metric": "first_battle_wins", "pass": ">=5000", "fail": "<2500"},
       "artifacts": ["harness/experiments/dagger-student-512x16-pilot-v1"],
       "outcome": "PASS, operational floor only: 9257d3e (trainer dd4eabf), 1,005,512 rows / 1,968 steps. Greedy 10k reload: 7,440 first-battle wins, 367 campaign wins, 660 truncated. Mechanical and independent verdict 01a26a66-1084-7f92-bf19-748db8af8299. Training GPU utilization averaged 19.77%. No automatic promotion."
+    },
+    {
+      "id": "student-gpu-integrated-v1",
+      "title": "Profile and maximize real 512x16 student throughput including group loads and checkpoint writes",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["dagger-student-512x16-pilot-v1"],
+      "acceptance": {"metric": "rows_s", "pass": ">6200", "fail": "<=6200"},
+      "artifacts": ["harness/bench_student.py", "harness/experiments/student-gpu-integrated-v1", "python/test_student_graph.py", "docs/offline-training/student-pretraining.md"],
+      "outcome": "PASS infrastructure only, 4f8f55c: 975,563 rows / 1,909 updates, 6555.93 rows/s at 90.60% GPU including ten saves; middle 6922.99 at 95.55%. Fast1024 FAIL 6407.92 vs fast512 7159.21 steady. 58 targeted tests passed. Independent reviewer 01a26a7c-10a7-7ba2-807b-f2b785771aa5. No quality verdict."
     }
   ]
 }
