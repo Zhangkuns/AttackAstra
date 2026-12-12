@@ -1,0 +1,125 @@
+{
+  "experiment": "dagger-local-dual6000-sims128-rust-bf16-5h-v1",
+  "status": "pass",
+  "commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "head_at_start": "ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83",
+  "manifest_commit": "ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83",
+  "spec_sha256": "fe14e051d6f502a46518fd15aa742528508418b81eee6a1b2a54f2c74b8b6692",
+  "runner_sha256": "23f5736bcff67b93da6996c8207588c123dd11a13fe437d1aff7bc4ffd503497",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "verified_total_rows": 4835028,
+  "verified_searched_rows": 1976154,
+  "verified_total_shards": 163,
+  "per_gpu": {
+    "gpu0": {
+      "rows": 2102428,
+      "searched_rows": 859417,
+      "shards": 71,
+      "wall_seconds": 18411.757790183998,
+      "rows_per_hour": 411081.9230978142,
+      "power_limit_w": 300
+    },
+    "gpu1": {
+      "rows": 2732600,
+      "searched_rows": 1116737,
+      "shards": 92,
+      "wall_seconds": 18510.95500715298,
+      "rows_per_hour": 531434.4935849425,
+      "power_limit_w": 600
+    }
+  },
+  "per_collector": {
+    "gpu0c0": {
+      "rows": 683186,
+      "searched_rows": 279331,
+      "shards": 23,
+      "wall_seconds": 18003.424630930065,
+      "rows_per_hour": 136611.20872384505,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu0c1": {
+      "rows": 711290,
+      "searched_rows": 290197,
+      "shards": 24,
+      "wall_seconds": 18408.38233179401,
+      "rows_per_hour": 139102.06523565014,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu0c2": {
+      "rows": 707952,
+      "searched_rows": 289889,
+      "shards": 24,
+      "wall_seconds": 18356.348685942008,
+      "rows_per_hour": 138841.72956203626,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu1c0": {
+      "rows": 683332,
+      "searched_rows": 279242,
+      "shards": 23,
+      "wall_seconds": 18451.964770313003,
+      "rows_per_hour": 133318.87582821734,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu1c1": {
+      "rows": 680915,
+      "searched_rows": 277930,
+      "shards": 23,
+      "wall_seconds": 18467.214488588972,
+      "rows_per_hour": 132737.61462589135,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu1c2": {
+      "rows": 684741,
+      "searched_rows": 279708,
+      "shards": 23,
+      "wall_seconds": 18507.476568076992,
+      "rows_per_hour": 133193.06880830656,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu1c3": {
+      "rows": 683612,
+      "searched_rows": 279857,
+      "shards": 23,
+      "wall_seconds": 18474.398731022957,
+      "rows_per_hour": 133211.5451133673,
+      "exit_code": 0,
+      "timed_out": true
+    }
+  },
+  "combined_wall_seconds": 18510.95500715298,
+  "combined_rows_per_hour": 940313.4950775881,
+  "combined_wall_basis": "Longest GPU pool wall time from first launch to observed final exit",
+  "precision": "bf16",
+  "native_search_verified": true,
+  "compact_previews_verified": true,
+  "checks": {
+    "crc": true,
+    "sha256": true,
+    "size": true,
+    "rollout_schema": true,
+    "legal_actions": true,
+    "finite_fields": true,
+    "manifest": true,
+    "provenance": true,
+    "per_host_disjointness": true,
+    "registry_exclusion": true,
+    "timed_exit": true,
+    "cleanup": true,
+    "cross_host_disjointness": true,
+    "other_experiment_recorded_seed_references": true
+  },
+  "independent_review": {
+    "verdict": "pass",
+    "conversation_id": "849f8216-4244-4f2a-99ef-eebf4be69f9e",
+    "notes": "Independent audit reproduced row counts, searched rows, shard counts, throughput, clean timed exits and disjoint seed intervals from both hosts."
+  }
+}

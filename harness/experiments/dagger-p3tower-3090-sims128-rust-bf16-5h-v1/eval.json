@@ -1,0 +1,81 @@
+{
+  "experiment": "dagger-p3tower-3090-sims128-rust-bf16-5h-v1",
+  "status": "pass",
+  "commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "head_at_start": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "manifest_commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "spec_sha256": "553195ab0232bc461408af4b9774356b7ed32e573aa24266a5537da85846dd6a",
+  "runner_sha256": "23f5736bcff67b93da6996c8207588c123dd11a13fe437d1aff7bc4ffd503497",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "verified_total_rows": 977744,
+  "verified_searched_rows": 399897,
+  "verified_total_shards": 66,
+  "per_gpu": {
+    "gpu0": {
+      "rows": 977744,
+      "searched_rows": 399897,
+      "shards": 66,
+      "wall_seconds": 18591.435168666067,
+      "rows_per_hour": 189327.95494628567,
+      "power_limit_w": 350
+    }
+  },
+  "per_collector": {
+    "gpu0c0": {
+      "rows": 340221,
+      "searched_rows": 139125,
+      "shards": 23,
+      "wall_seconds": 18548.95537581481,
+      "rows_per_hour": 66030.43541723964,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu0c1": {
+      "rows": 324936,
+      "searched_rows": 132534,
+      "shards": 22,
+      "wall_seconds": 18589.71985757188,
+      "rows_per_hour": 62925.61743600105,
+      "exit_code": 0,
+      "timed_out": true
+    },
+    "gpu0c2": {
+      "rows": 312587,
+      "searched_rows": 128238,
+      "shards": 21,
+      "wall_seconds": 18276.02288583084,
+      "rows_per_hour": 61573.19932404115,
+      "exit_code": 0,
+      "timed_out": true
+    }
+  },
+  "combined_wall_seconds": 18591.435168666067,
+  "combined_rows_per_hour": 189327.95494628567,
+  "combined_wall_basis": "Longest GPU pool wall time from first launch to observed final exit",
+  "precision": "bf16",
+  "native_search_verified": true,
+  "compact_previews_verified": true,
+  "checks": {
+    "crc": true,
+    "sha256": true,
+    "size": true,
+    "rollout_schema": true,
+    "legal_actions": true,
+    "finite_fields": true,
+    "manifest": true,
+    "provenance": true,
+    "per_host_disjointness": true,
+    "registry_exclusion": true,
+    "timed_exit": true,
+    "cleanup": true,
+    "cross_host_disjointness": true,
+    "other_experiment_recorded_seed_references": true
+  },
+  "independent_review": {
+    "verdict": "pass",
+    "conversation_id": "849f8216-4244-4f2a-99ef-eebf4be69f9e",
+    "notes": "Independent audit reproduced row counts, searched rows, shard counts, throughput, clean timed exits and disjoint seed intervals from both hosts."
+  }
+}
