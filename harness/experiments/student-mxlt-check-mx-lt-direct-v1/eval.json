@@ -1,0 +1,63 @@
+{
+  "commit": "bf79d1e02fe4987889d50f4d63c6f526b1d73ab1",
+  "parent_commit": "e1a824baef54b55e101a5deea4c6a7f5f3ef46bf",
+  "sha256": {
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libtriton.so": "593ae88c64a15230fdf84dd7a792b590496b614f0f09e2f9079745a0c4d9289e",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c",
+    "ptxas-blackwell": "983b0e9283855979f42cebfd80d43f9b6e786eb84f03f7570bf941c4d3a3c461",
+    "nvidia-smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "checkpoint": "8a712f2a2e138a246c3ab825c187fa9dd4462da879cfe18f55fa74a9e67d700f",
+    "inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "libcublasLt.so.13": "362e239322fd0989f2657db065615262add7e7a3b6f222070be2a05ecc8d586b"
+  },
+  "config": {
+    "student_fp8": "mx-lt-direct",
+    "batches": 8,
+    "seed": 0
+  },
+  "gpu": 1,
+  "torch": "2.11.0+cu128",
+  "limits": {
+    "max_mean_kl": 0.02,
+    "min_agreement": 0.9,
+    "max_layer_relative_l2": 0.5
+  },
+  "lt_version": 130600,
+  "lt_package": "13.6.0.2",
+  "lt_api_calls": {
+    "TN": 256,
+    "NN": 256,
+    "NT": 256
+  },
+  "max_mean_kl": 0.0013204871211200953,
+  "min_agreement": 0.9718004465103149,
+  "max_layer_relative_l2": 0.15158610045909882,
+  "mean_layer_projection_error": [
+    0.004552977217826992,
+    -0.0014986719615990296,
+    -0.00639342941576615,
+    -0.004223872849252075,
+    -0.00827959319576621,
+    -0.002984858621857711,
+    0.0003225908149033785,
+    0.0005086574528831989,
+    0.0016161370513145812,
+    0.006770152787794359,
+    0.006072014163692074,
+    -0.0006129638277343474,
+    0.0024742100795265287,
+    0.003710242221131921,
+    0.00568815760925645,
+    0.009583799361280398
+  ],
+  "mean_value_mse_delta": -0.0016350075602531433,
+  "numerics_ok": 1,
+  "rows": 4096,
+  "choices": 3676
+}

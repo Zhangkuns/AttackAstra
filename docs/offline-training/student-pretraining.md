@@ -209,3 +209,43 @@ run `PYTHONPATH=python .venv/bin/python harness/experiments/dagger-student-512x1
 from the repository root to verify hashes and ordered outcomes and print the
 archive evaluation. The paired intervals are descriptive; the preregistered
 verdict uses campaign wins only.
+
+### Isolated SM120 cuBLASLt 13.6 (ff8b7c1, 404c358)
+
+From the repository root, install once into a **new** directory. Do not replace
+the CUDA libraries in the PyTorch environment or change `LD_LIBRARY_PATH`.
+
+```sh
+uv pip install --target .local/mxlt-13.6.0.2 --no-deps --index-url https://pypi.org/simple nvidia-cublas==13.6.0.2
+export ASTRA_CUBLASLT13="$PWD/.local/mxlt-13.6.0.2/nvidia/cu13/lib/libcublasLt.so.13"
+export ASTRALS_SIM_LIBRARY="$PWD/.local/cargo-target-rollout-v2/release/libastrals_sim.so"
+export CUDA_VISIBLE_DEVICES=1 PYTHONPATH=python
+.venv/bin/python -m unittest test_student_mx.MXTests.test_lt_layouts
+```
+
+The loader defaults to the path above; set the absolute override for other
+worktrees or the GPU test. Harness probes pin the Linux library SHA256
+`362e239322fd0989f2657db065615262add7e7a3b6f222070be2a05ecc8d586b`;
+the runtime API only reports `130600`. The opt-in binding calls single GEMM
+directly on the current PyTorch stream, without installing Transformer Engine.
+No change to BF16, grouped GEMMs or hardware stochastic rounding.
+
+Use the existing graph + fused norm student preset. For a **new** preregistered
+run with `harness/run_student.py`, set `config.student_fp8` to one of these
+strings (equivalently `--student-fp8 MODE` on the trainer):
+
+| Mode | Forward / dX / dW | Column scales and values |
+|---|---|---|
+| `mx-residual` | torch TN / TN / TN | physical transpose, requantize |
+| `mx-lt-tn` | Lt 13 TN / TN / TN | physical transpose, requantize |
+| `mx-lt` | Lt 13 TN / NN / NT | same physical orientation, requantize |
+| `mx-lt-direct` | Lt 13 TN / NN / NT | both directions from unquantized input |
+
+NN/NT avoid a physical transpose, not the second block scaling direction.
+The Lt API counters cover eager warmup and capture, not graph replays. The
+old `mx` mode uses a different LayerNorm/GELU path. Do not reuse a previous
+output directory or resume a checkpoint with a different precision contract.
+Use a clean checkout and new output IDs with `harness/check_student_fp8.py`
+for frozen checks or `harness/bench_student.py` for short updates; the
+`student-mxlt-*-v1` specs show the controls. A speed or frozen check does not
+replace a full epoch and independent 10k reload.

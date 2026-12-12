@@ -101,6 +101,10 @@ def main(exp=Path(__file__).resolve().parent):
                    packages / 'triton/_C/libtriton.so', packages / 'triton/backends/nvidia/bin/ptxas-blackwell',
                    Path(shutil.which('nvidia-smi'))):
         hashes[binary.name] = digest(binary)
+    lt = {}
+    if str(args.student_fp8).startswith('mx-lt'):
+        from bench_student import lt_calls, lt_metadata
+        lt = lt_metadata(hashes)
     print('inputs verified', expected, flush=True)
     if sys.argv[1:] == ['--check']:
         return
@@ -115,7 +119,7 @@ def main(exp=Path(__file__).resolve().parent):
     out.mkdir(parents=True, exist_ok=False)
     start = dict(commit=commit, code_commit=spec['commit'], dirty=False, preflight='PASS',
                  utc=datetime.now(timezone.utc).isoformat(), pid=os.getpid(), gpu=spec['physical_gpu'],
-                 torch=torch.__version__, sha256=hashes, argv=argv, **expected)
+                 torch=torch.__version__, sha256=hashes, argv=argv, **expected, **lt)
     write(out / 'start.json', start)
     step = 0
     update_seconds = None
@@ -140,6 +144,8 @@ def main(exp=Path(__file__).resolve().parent):
                 if opd.main(argv) or step != expected['steps'] or not best.is_file():
                     raise SystemExit('incomplete training; no verdict')
             train_seconds = time.monotonic() - t0
+            if lt:
+                lt['lt_api_calls'] = lt_calls(args.student_fp8)
             torch.cuda.empty_cache()
             torch.set_num_threads(1)
             saved = opd.load_checkpoint(best)
@@ -164,7 +170,7 @@ def main(exp=Path(__file__).resolve().parent):
                 for row in rows:
                     print(json.dumps(row), file=f)
             graph_steps = sum(r.get('graph_steps', 0) for r in saved['history'] if r['event'] == 'update')
-            summary.update(commit=commit, code_commit=spec['commit'], cohort=COHORT, plan=expected,
+            summary.update(**lt, commit=commit, code_commit=spec['commit'], cohort=COHORT, plan=expected,
                            gpu=spec['physical_gpu'], graph_steps=graph_steps,
                            sha256=dict(hashes, best=digest(best), last=digest(opd.last_checkpoint_path(best)),
                                        rows=digest(out / 'rows.jsonl')), train_including_selection_s=train_seconds,
