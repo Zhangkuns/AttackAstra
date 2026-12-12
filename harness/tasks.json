@@ -1510,10 +1510,10 @@
       "id": "student-236m-paired-e1-v1",
       "title": "Run matched 1024x16 b256 BF16 and direct Lt full epochs with frozen checks and paired 10k reload",
       "owner": "generator",
-      "status": "running",
+      "status": "blocked",
       "depends_on": ["student-236m-lt-probes-v1"],
       "acceptance": {"metric": "trial_score", "pass": ">=1", "fail": "<0"},
-      "outcome": "1267612: BF16 launched on GPU 1. Frozen direct/packed/hybrid and direct epoch queued behind machine gates; independent review pending. No promotion.",
+      "outcome": "1267612: BF16 4784/10000 greedy wins; 9408 first battles PASS operational floor only. Direct, packed and hybrid frozen checks FAIL KL and layer L2 limits. No FP8 full epoch, paired score or promotion.",
       "artifacts": ["harness/experiments/dagger-student-1024x16-bf16-e1-v1", "harness/experiments/student-236m-check-mx-lt-direct-v1", "harness/experiments/student-236m-check-mx-lt-packed-v1", "harness/experiments/student-236m-check-mx-lt-dx-gelu-v1", "harness/experiments/dagger-student-1024x16-mx-lt-direct-e1-v1"]
     }
   ]
