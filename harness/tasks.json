@@ -1173,7 +1173,7 @@
     {
       "id": "dagger-kaggle-t4x2-sims128-rust-4h-v1",
       "title": "Bounded 4-hour dual-T4 Rust tree-search sims=128 collection",
-      "status": "in_progress",
+      "status": "completed",
       "owner": "generator",
       "depends_on": [
         "native-search-cpu-rust-v1"
@@ -1186,7 +1186,7 @@
       "artifacts": [
         "harness/experiments/dagger-kaggle-t4x2-sims128-rust-4h-v1"
       ],
-      "outcome": "Kaggle kernel v1 observed RUNNING. First completed shard from each T4: 29,882 total rows and 102,323 rows/hour on the combined wall clock (live diagnostics, pending output verification)."
+      "outcome": "pass: 427,729 verified rows (175,392 searched), 29 shards, 105,020 rows/hour combined wall rate. Both Rust compiled-FP16 collectors stopped at the four-hour cutoff and finished their final shards with exit code 0. Independent recheck passed."
     },
     {
       "id": "dagger-colab-5t4-hf-sims128-rust-5h-v1",

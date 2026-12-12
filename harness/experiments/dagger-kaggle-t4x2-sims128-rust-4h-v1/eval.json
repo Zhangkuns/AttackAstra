@@ -1,0 +1,77 @@
+{
+  "experiment": "dagger-kaggle-t4x2-sims128-rust-4h-v1",
+  "commit": "ce7549e8e7bcda2bd0864c21fba64953b6b554a8",
+  "kaggle_status": "COMPLETE",
+  "kernel_version": 1,
+  "runner_sha256": "c6b196ebd54211da0e7457b991c3b9faad1da03b2c27ac82bcf5250a393ab294",
+  "input_hashes": {
+    "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+    "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+    "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "python_archive_sha256": "34dd31152d774e2666dfebe6b78ed960d19742a47031a74b309f3005b62eb9c4",
+    "commit_marker_sha256": "5477bdded4faeec25709087980a5322c56c84dbe3a679d19735bb7b48a5d07c3"
+  },
+  "verified_total_rows": 427729,
+  "verified_searched_rows": 175392,
+  "verified_total_shards": 29,
+  "collection_wall_seconds": 14662.180314792,
+  "wall_rows_per_hour": 105020.15163778486,
+  "per_gpu": {
+    "gpu0": {
+      "verified_rows": 218998,
+      "verified_searched_rows": 89253,
+      "verified_shards": 15,
+      "elapsed_seconds": 14658.184777453,
+      "rows_per_hour": 53785.15907458705,
+      "seed_first": 94010000000000,
+      "seed_last": 94010000000959,
+      "termination": {
+        "event": "collect_done",
+        "shards": 15,
+        "dir": "/kaggle/working/collect/gpu0/shards",
+        "interrupted": false,
+        "timed_out": true,
+        "elapsed_seconds": 14658.184777453
+      },
+      "median_gpu_util_pct": 91.0
+    },
+    "gpu1": {
+      "verified_rows": 208731,
+      "verified_searched_rows": 86139,
+      "verified_shards": 14,
+      "elapsed_seconds": 14513.163736544,
+      "rows_per_hour": 51775.864562728166,
+      "seed_first": 94010100000000,
+      "seed_last": 94010100000895,
+      "termination": {
+        "event": "collect_done",
+        "shards": 14,
+        "dir": "/kaggle/working/collect/gpu1/shards",
+        "interrupted": false,
+        "timed_out": true,
+        "elapsed_seconds": 14513.163736544
+      },
+      "median_gpu_util_pct": 91.0
+    }
+  },
+  "telemetry_samples": 245,
+  "native_search_verified": true,
+  "fp16_mode": "compiled",
+  "exits": {
+    "gpu0c0": 0,
+    "gpu1c0": 0
+  },
+  "checks": {
+    "downloaded_crc_hash_schema_provenance": true,
+    "disjoint_seed_intervals": true,
+    "clean_timed_exits": true,
+    "complete_manifests": true,
+    "input_pins_match": true
+  },
+  "status": "pass",
+  "independent_review": {
+    "verdict": "pass",
+    "review_conversation": "bfe087c8-2a9e-4c5d-988c-f4064271e5a5",
+    "notes": "Rechecked all 29 downloaded NPZs against the metrics and Kaggle summary, including ZIP CRCs, SHA-256, sizes, complete manifests, compact preview and row schema, embedded provenance and disjoint seeds. Recomputed 427,729 rows, 175,392 searched and 105,020.15 rows per hour. Both collectors exited 0 after the timed cutoff and before the 14,700s soft stop. All input and runner pins agreed across run records. Collector manifests report the commit as unknown; source attribution is through the pinned Kaggle runtime summary and preregistration. Input blobs were outside the output download reviewed."
+  }
+}
