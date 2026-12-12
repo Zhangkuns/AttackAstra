@@ -1376,6 +1376,16 @@
       "acceptance": {"metric": "rows_s", "pass": ">6687.05", "fail": "<6424.81"},
       "artifacts": ["python/student_kernels.py", "python/test_student_kernels.py", "harness/experiments/student-kernel-pipeline-v1", "harness/experiments/student-kernel-pinned-v1", "docs/offline-training/student-pretraining.md"],
       "outcome": "107ec6e cuBLASLt FAIL; 7cae688 norm PASS, GELU incremental TIE. c901813 norm pipeline PASS 7281.20 rows/s at 89.47% (original duty missed); pinned warm snapshot PASS 15.58 vs 253.35 ms, throughput TIE 7327.89 rows/s at 91.01%. 99 tests passed. Independent reviewer 01a26a7c-10a7-7ba2-807b-f2b785771aa5. No strength verdict or FP8 run."
+    },
+    {
+      "id": "dagger-student-512x16-bf16-e1-v1",
+      "title": "Pretrain BF16 student on the full production corpus for one epoch and evaluate greedy 10k",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-kernel-pipeline-v1"],
+      "acceptance": {"metric": "first_battle_wins", "pass": ">=5000", "fail": "<2500"},
+      "artifacts": ["harness/experiments/dagger-student-512x16-bf16-e1-v1"],
+      "launch": "e1a824b, GPU 1, tmux astra-bf16-e1. Wait for 10k reload and independent review before separate FP8 experiments."
     }
   ]
 }
