@@ -1,0 +1,27 @@
+{
+  "id": "student-mxlt-768-bf16-v1",
+  "commit": "404c358947450c401543469fb2a6742548c0a34a",
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-mxlt-768-bf16-v1",
+  "config": {
+    "batch": 256,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 768,
+    "precision": false,
+    "lt_suite": true
+  },
+  "acceptance": {
+    "metric": "rows_s",
+    "pass": ">0",
+    "fail": "<=0"
+  },
+  "physical_gpu": 1
+}

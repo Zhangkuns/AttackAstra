@@ -1,0 +1,31 @@
+{
+  "id": "student-mxlt-512-mx-residual-v1",
+  "commit": "404c358947450c401543469fb2a6742548c0a34a",
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-mxlt-512-mx-residual-v1",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ],
+    "width": 512,
+    "precision": "mx-residual",
+    "lt_suite": true
+  },
+  "acceptance": {
+    "metric": "speed_ratio",
+    "pass": ">=1.02",
+    "fail": "<=0.98"
+  },
+  "control": "student-mxlt-512-bf16-v1",
+  "control_precision": false,
+  "baseline_spec": "harness/experiments/student-mxlt-512-bf16-v1/spec.json",
+  "single_variable": "precision",
+  "physical_gpu": 1
+}
