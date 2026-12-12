@@ -1535,6 +1535,16 @@
       "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
       "outcome": "c449de6: mx-lt-dx-gelu b512 PASS 8357.07 vs BF16 7955.74 rows/s. All larger batches FAIL vs own b512: b1024/1536/2048 BF16 -5.235/-6.331/-6.016%, hybrid -5.842/-7.890/-8.425%. Independent review 01a26c78-b047-7310-b527-1df0338aa907. Throughput only.",
       "artifacts": ["harness/experiments/student-59m-bf16-b512-v1", "harness/experiments/student-59m-bf16-b1024-v1", "harness/experiments/student-59m-bf16-b1536-v1", "harness/experiments/student-59m-bf16-b2048-v1", "harness/experiments/student-59m-mx-lt-dx-gelu-b512-v1", "harness/experiments/student-59m-mx-lt-dx-gelu-b1024-v1", "harness/experiments/student-59m-mx-lt-dx-gelu-b1536-v1", "harness/experiments/student-59m-mx-lt-dx-gelu-b2048-v1"]
+    },
+    {
+      "id": "student-59m-continuous-b1024-v1",
+      "title": "Continuous 512x16 b1024 hybrid Lt training, per-epoch checkpoints and queued CPU 10k",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-59m-batch-v1"],
+      "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
+      "notes": "d71e857: user-selected b1024 until manual stop. Per-epoch operational completion only, no quality verdict. See progress log for processes and stop procedure.",
+      "artifacts": ["harness/experiments/student-59m-continuous-b1024-v1", "python/student_cpu_eval.py", "python/test_student_cpu_eval.py"]
     }
   ]
 }
