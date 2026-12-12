@@ -1191,7 +1191,7 @@
     {
       "id": "dagger-colab-5t4-hf-sims128-rust-5h-v1",
       "title": "Bounded 5-hour 5x Colab T4 Rust tree-search sims=128 collection via GitHub clone and private HF",
-      "status": "in_progress",
+      "status": "failed",
       "owner": "generator",
       "depends_on": [
         "native-search-cpu-rust-v1"
@@ -1204,7 +1204,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-5t4-hf-sims128-rust-5h-v1"
       ],
-      "outcome": "Two of five T4 collectors started on the pinned merge with verified native Rust search and compiled FP16, 18,000s each. Third allocation returned quota_exhausted, and the last two slots were not attempted. Awaiting HF shard verification and timed exits."
+      "outcome": "2/5 Colab T4s allocated, followed by quota_exhausted on request 3. Both timed exits returned 0. 37 verified shards, 551,826 rows (225,640 searched) at code 9d13856109fc1f8c2d42dc894352c7816335e3a9. Per-T4 rates 54,457.99 and 53,055.68 rows/h, combined 106,346.67 rows/h over the collector span. Private HF terminal revision 34e1b0a8096df75b4aacf43e2efb8a0de10a9409. 13.57 CU used, 0 active assignments after cleanup. Mechanical and independent FAIL against 750,000 rows and five collectors. Review 74213704-9997-4aee-adcd-e1446910e865."
     },
     {
       "id": "dagger-local-dual6000-sims128-rust-bf16-5h-v1",
