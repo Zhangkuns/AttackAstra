@@ -1399,7 +1399,8 @@
       "id": "student-fp8-numerics-v1",
       "title": "Check E4M3 encoder against frozen BF16 on 8 paired training graph batches",
       "owner": "generator",
-      "status": "pending",
+      "status": "done",
+      "outcome": "cc7cd96 PASS 0.001163 max mean KL, 98.05% minimum agreement, 0.141 maximum layer relative L2. Independent 01a26a7c-10a7-7ba2-807b-f2b785771aa5.",
       "depends_on": ["dagger-student-512x16-bf16-e1-v1"],
       "acceptance": {"metric": "numerics_ok", "pass": ">=1", "fail": "<1"},
       "artifacts": ["harness/experiments/student-fp8-numerics-v1", "harness/check_student_fp8.py", "python/student_fp8.py"]
@@ -1408,10 +1409,19 @@
       "id": "student-fp8-pilot-v1",
       "title": "Run matched BF16 and E4M3 training and paired greedy 10k trials only after numerical acceptance",
       "owner": "generator",
-      "status": "pending",
+      "status": "running",
       "depends_on": ["student-fp8-numerics-v1"],
       "acceptance": {"metric": "trial_score", "pass": ">=1", "fail": "<0"},
       "artifacts": ["harness/experiments/student-bf16-control-v1", "harness/experiments/student-fp8-pilot-v1"]
+    },
+    {
+      "id": "student-mx-numerics-v1",
+      "title": "Measure fused native MXFP8 and the incremental stochastic rounding recipe on frozen graph batches",
+      "owner": "generator",
+      "status": "pending",
+      "depends_on": ["student-fp8-numerics-v1"],
+      "acceptance": {"metric": "numerics_ok", "pass": ">=1", "fail": "<1"},
+      "artifacts": ["harness/experiments/student-mx-numerics-v1", "harness/experiments/student-mx-sr-numerics-v1"]
     }
   ]
 }

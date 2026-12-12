@@ -1,0 +1,26 @@
+{
+  "id": "student-mx-sr-numerics-v1",
+  "commit": "81b34f68d2cc6daf78c3837c724f25cef25577b7",
+  "single_variable": "student_fp8",
+  "output": ".local/offline-training/student-mx-sr-numerics-v1",
+  "gpu_memory_gib": 40,
+  "physical_gpu": 1,
+  "parent": "dagger-student-512x16-bf16-e1-v1",
+  "config": {
+    "student_fp8": "mx-sr",
+    "batches": 8,
+    "seed": 0
+  },
+  "limits": {
+    "max_mean_kl": 0.02,
+    "min_agreement": 0.90,
+    "max_layer_relative_l2": 0.50
+  },
+  "notes": "Same frozen student MXFP8 probe; stochastic rounding only on transpose re-quantization and both upstream gradient orientations. GPU software SR on SM120.",
+  "acceptance": {
+    "metric": "numerics_ok",
+    "pass": ">=1",
+    "fail": "<1"
+  },
+  "baseline_spec": "harness/experiments/student-mx-numerics-v1/spec.json"
+}
