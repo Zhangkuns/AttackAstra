@@ -22,7 +22,7 @@ args=(--student-512x16 --out "$output/best.pt" --device cuda:0
       --cuda-memory-gib 40 --amp-bf16 --fused-adam --torch-threads 1
       --student-cuda-graph --student-canonical-attention --student-tight-pack
       --student-fused-norm
-      --student-lookahead --student-prefetch --student-async-save
+      --student-lookahead --student-prefetch --student-async-save --student-pinned-snapshot
       --checkpoint-every 1 --eval-every 1 --seed 0)
 for dir in "${inputs[@]}"; do args+=(--train-from "$dir"); done
 .venv/bin/python python/train_legend_opd.py "${args[@]}"
@@ -108,6 +108,26 @@ order, seed, batch, optimizer and save schedule. Check finite activations and
 gradients, per-layer relative gradient errors and legal-action policy KL on
 matched batches before a pilot. Require separate throughput and paired greedy
 10k verdicts with predefined tolerances before adopting it.
+
+### Continuous training and snapshot latency
+
+Ten pilot groups (975,563 rows, 1,909 updates), including startup and ten
+checkpoint writes. Middle excludes the first ten steps and final drain but
+includes internal group boundaries. See `harness/experiments/<id>/eval.json`.
+
+| ID | Actual commit | Full rows/s | Full GPU duty | Middle rows/s | Middle GPU duty |
+|---|---|---:|---:|---:|---:|
+| student-gpu-integrated-v1 | `4f8f55c` | 6555.93 | 90.60% | 6922.99 | 95.55% |
+| student-kernel-pipeline-v1 | `c901813` | 7281.20 | 89.47% | 7732.25 | 94.64% |
+| student-kernel-pinned-v1 | `c901813` | 7327.89 | 91.01% | 7772.04 | 96.05% |
+
+Norm passed the throughput gate (+11.06%) but missed the original 90% full
+GPU duty target. `--student-pinned-snapshot` queues CUDA tensor copies into
+page-locked host memory and waits before handing the snapshot to the writer.
+Use it for lower blocking latency when host memory allows. The first snapshot
+took 485.39 vs 504.68 ms; the median of the next nine fell from 253.35 to
+15.58 ms (PASS). This excludes background serialization. The extra +0.64%
+full throughput is a TIE within 2%. These runs stopped before selection.
 
 ## Recovery and selection
 

@@ -1359,6 +1359,16 @@
       "acceptance": {"metric": "rows_s", "pass": ">6200", "fail": "<=6200"},
       "artifacts": ["harness/bench_student.py", "harness/experiments/student-gpu-integrated-v1", "python/test_student_graph.py", "docs/offline-training/student-pretraining.md"],
       "outcome": "PASS infrastructure only, 4f8f55c: 975,563 rows / 1,909 updates, 6555.93 rows/s at 90.60% GPU including ten saves; middle 6922.99 at 95.55%. Fast1024 FAIL 6407.92 vs fast512 7159.21 steady. 58 targeted tests passed. Independent reviewer 01a26a7c-10a7-7ba2-807b-f2b785771aa5. No quality verdict."
+    },
+    {
+      "id": "student-kernel-pipeline-v1",
+      "title": "Measure single-GPU BF16 student fusion, GEMM preferences and checkpoint staging",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["student-gpu-integrated-v1"],
+      "acceptance": {"metric": "rows_s", "pass": ">6687.05", "fail": "<6424.81"},
+      "artifacts": ["python/student_kernels.py", "python/test_student_kernels.py", "harness/experiments/student-kernel-pipeline-v1", "harness/experiments/student-kernel-pinned-v1", "docs/offline-training/student-pretraining.md"],
+      "outcome": "107ec6e cuBLASLt FAIL; 7cae688 norm PASS, GELU incremental TIE. c901813 norm pipeline PASS 7281.20 rows/s at 89.47% (original duty missed); pinned warm snapshot PASS 15.58 vs 253.35 ms, throughput TIE 7327.89 rows/s at 91.01%. 99 tests passed. Independent reviewer 01a26a7c-10a7-7ba2-807b-f2b785771aa5. No strength verdict or FP8 run."
     }
   ]
 }

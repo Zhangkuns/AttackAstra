@@ -1,0 +1,73 @@
+{
+  "commit": "c9018131c2fb8055f920db8b7a72c39856c4c3be",
+  "config": {
+    "batch": 512,
+    "groups": 10,
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-prefetch",
+      "--student-async-save",
+      "--student-fused-norm",
+      "--student-pinned-snapshot"
+    ]
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "rows": 975563,
+  "steps": 1909,
+  "seconds": 133.13014435768127,
+  "rows_s": 7327.889597858101,
+  "gpu_pct": 91.00601503759398,
+  "samples": 665,
+  "to_first_step_s": 3.9350976943969727,
+  "final_drain_s": 3.7477705478668213,
+  "snapshot_ms": [
+    485.39354593958706,
+    15.73002606164664,
+    15.208130003884435,
+    15.730175073258579,
+    15.596812940202653,
+    15.578872058540583,
+    15.761643997393548,
+    15.549000934697688,
+    15.485199983231723,
+    15.319427940994501
+  ],
+  "warm_snapshot_ms": 15.578872058540583,
+  "boundary_step_s": [
+    0.6071012020111084,
+    0.15069293975830078,
+    0.16010570526123047,
+    0.16173148155212402,
+    0.15169930458068848,
+    0.15321850776672363,
+    0.1467134952545166,
+    0.14138031005859375,
+    0.15309524536132812
+  ],
+  "middle_gpu_pct": 96.0529695024077,
+  "middle_power_w": 552.6746227929375,
+  "middle_rows_s": 7772.041394172527,
+  "after_warmup_gpu_pct": 93.97352024922118,
+  "peak_device_mib": 30031.0,
+  "checkpoint_sha256": "132dc87a798e86ac967257207db759a4f2a878ffd1d04034cd8ad7f508bca155",
+  "times_sha256": "6e391a3ff73b2069a25995b6c63f9d15a9aaebfee2e4d804e765b3ec43979794",
+  "gpu_csv_sha256": "5654e77d5cebb6789b167797887c1c03a27b816f8325127d3b21f6ec3de331ea",
+  "target_met": 1
+}
