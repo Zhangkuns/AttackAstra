@@ -144,6 +144,24 @@ def _library(camp=False, squire=False, legend=False):
             previews_masked.argtypes = [ptr, ptr, count, ptr, count]
             previews_masked.restype = C.c_int32
             lib.battle_previews_masked = previews_masked
+        slots = getattr(lib, "astrals_legend_batch_battle_previews_slots", None)
+        if slots is not None:
+            slots.argtypes, slots.restype = [ptr, ptr, count, ptr, count], C.c_int32
+            lib.compact_previews = slots
+        tree_signatures = {
+            "create": ([count], ptr),
+            "destroy": ([ptr], None),
+            "reset": ([ptr, ptr, count, count, ptr], C.c_int32),
+            "start_chunk": ([ptr, ptr, ptr, ptr, count, ptr, ptr, ptr, ptr], C.c_int32),
+            "step_leaves": ([ptr, ptr, ptr, ptr, count, ptr, ptr, ptr, ptr], C.c_int32),
+            "sync_roots": ([ptr, ptr, ptr, count, ptr], C.c_int32),
+        }
+        symbols = {name: getattr(lib, "astrals_v9_tree_search_" + name, None)
+                   for name in tree_signatures}
+        if all(symbols.values()):
+            for name, symbol in symbols.items():
+                symbol.argtypes, symbol.restype = tree_signatures[name]
+            lib.tree_search = symbols
     snapshot = _snapshot_api(lib, ptr, count)
     if random_roster:
         teacher = getattr(lib, "astrals_v7_legend_teacher_actions", None)
@@ -398,6 +416,26 @@ class Batch:
                 raise RuntimeError(f"native batch battle_previews failed ({code})")
             return self._preview_view
 
+    def battle_previews_slots(self, slots):
+        """Preview selected slots in caller order. The returned buffer is borrowed."""
+        fn = getattr(self._lib, "compact_previews", None)
+        if fn is None or os.environ.get("ASTRA_DISABLE_COMPACT_PREVIEWS") == "1":
+            active = np.zeros(self._n, dtype=bool)
+            active[slots] = True
+            return self.battle_previews(active_mask=active)[slots]
+        indices = np.ascontiguousarray(_integers(slots, (len(slots),), np.dtype(np.uint32)))
+        with self._lock:
+            if not self._handle:
+                raise RuntimeError("batch is closed")
+            count = len(indices)
+            if getattr(self, "_compact_preview_buf", None) is None or len(self._compact_preview_buf) < count:
+                self._compact_preview_buf = np.empty((count, ACTION_COUNTS["legend-full"], LEGEND_PREVIEW_DIM),
+                                                     dtype=np.int16)
+            out = self._compact_preview_buf[:count]
+            if fn(self._handle, indices.ctypes.data, count, out.ctypes.data, out.size):
+                raise ValueError("invalid preview slot or incompatible native preview buffer")
+            return _readonly(out)
+
     def teacher_actions(self, where, decisions, battle_actions):
         """Score selected live Legend slots using counts before the next action."""
         teacher = getattr(self._lib, "teacher_actions", None)
@@ -588,3 +626,117 @@ class Batch:
     def __del__(self):
         if hasattr(self, "_lock"):
             self.close()
+
+
+class _TreeConfig(C.Structure):
+    _fields_ = [(name, C.c_double) for name in ("clear", "xp_scale", "xp_cap", "timeout_penalty")] + [
+        ("max_battle_actions", C.c_uint32), ("max_decisions", C.c_uint32),
+        ("timeout_as_defeat", C.c_uint8), ("leaf_critic_outside", C.c_uint8),
+    ]
+
+
+class _TreeRoot(C.Structure):
+    _fields_ = [("obs", C.c_int16 * SCENARIOS["legend-full"]),
+                ("battle_actions", C.c_uint32), ("decisions", C.c_uint32)]
+
+
+class _TreeLane(C.Structure):
+    _fields_ = [("seed", C.c_uint64), ("slot", C.c_uint32), ("root", C.c_uint32),
+                ("root_edge", C.c_uint32), ("action", C.c_uint16)]
+
+
+class NativeTreeSearch:
+    """One search context per advisor. Leaf buffers are valid until the next step."""
+
+    stats_names = ("searched_decisions", "simulations", "simulated_actions", "auto_actions",
+                   "interior_actions", "leaf_evaluations", "leaf_batches")
+
+    @staticmethod
+    def supported(scratch):
+        return hasattr(getattr(scratch, "_lib", None), "tree_search")
+
+    def __init__(self, scratch, capacity, *, preview):
+        if scratch._n != capacity:
+            raise ValueError("search capacity must match scratch size")
+        width = ACTION_COUNTS["legend-full"]
+        self.scratch = scratch
+        self._api = scratch._lib.tree_search
+        self._lanes = (_TreeLane * capacity)()
+        self._obs = np.empty((capacity, SCENARIOS["legend-full"]), np.int16)
+        self._legal = np.empty((capacity, width), np.bool_)
+        self._preview = np.empty((capacity, width, LEGEND_PREVIEW_DIM), np.int16) if preview else None
+        self._count = C.c_size_t()
+        self._outputs = (self._obs.ctypes.data, self._legal.ctypes.data,
+                         None if self._preview is None else self._preview.ctypes.data, C.byref(self._count))
+        self._handle = self._api["create"](capacity)
+        if not self._handle:
+            raise RuntimeError("could not allocate native tree search")
+
+    def reset(self, roots, edge_count, reward, config):
+        metadata = (_TreeRoot * len(roots))()
+        for index, root in enumerate(roots):
+            obs = np.ascontiguousarray(root.obs, dtype=np.int16)
+            if obs.shape != (SCENARIOS["legend-full"],):
+                raise ValueError("invalid native root observation width")
+            C.memmove(C.addressof(metadata[index]), obs.ctypes.data, obs.nbytes)
+            metadata[index].battle_actions = root.battle_actions
+            metadata[index].decisions = root.decisions
+        settings = _TreeConfig(reward.clear, reward.xp_scale, reward.xp_cap, reward.timeout_penalty,
+                               config.max_battle_actions, config.max_decisions, reward.timeout_as_defeat,
+                               config.leaf_critic == "outside")
+        self._visits = np.empty(edge_count, dtype=np.uint32)
+        self._totals = np.empty(edge_count, dtype=np.float64)
+        self._stats = np.empty(len(self.stats_names), dtype=np.uint64)
+        self._call("reset", metadata, len(roots), edge_count, C.byref(settings))
+
+    def _call(self, operation, *args):
+        if not self._handle:
+            raise RuntimeError("native tree search is closed")
+        status = self._api[operation](self._handle, *args)
+        if status:
+            raise RuntimeError(f"native tree search {operation} failed ({status})")
+
+    def start_chunk(self, source, lanes, root_indices, edge_offsets):
+        if source is self.scratch or not self.supported(source) or len(lanes) > len(self._lanes):
+            raise ValueError("invalid source or lane count for native search")
+        for index, (root, action, seed) in enumerate(lanes):
+            root_index = root_indices[root]
+            self._lanes[index] = _TreeLane(seed, int(root.slot), root_index,
+                                           edge_offsets[root_index] + action, int(root.actions[action]))
+        first, second = sorted((source, self.scratch), key=id)
+        with first._lock, second._lock:
+            self._call("start_chunk", source._handle, self.scratch._handle,
+                       self._lanes, len(lanes), *self._outputs)
+        return self._count.value
+
+    def leaf_inputs(self):
+        n = self._count.value
+        preview = None if self._preview is None else self._preview[:n]
+        return self._obs[:n], self._legal[:n], preview
+
+    def step_leaves(self, logits, values):
+        n = self._count.value
+        logits = np.ascontiguousarray(logits, dtype=np.float32)
+        values = np.ascontiguousarray(values, dtype=np.float32)
+        if logits.shape != (n, self._legal.shape[1]) or values.shape != (n, 2):
+            raise ValueError("invalid native search inference outputs")
+        with self.scratch._lock:
+            self._call("step_leaves", self.scratch._handle, logits.ctypes.data, values.ctypes.data,
+                       n, *self._outputs)
+        return self._count.value
+
+    def sync_roots(self, edges):
+        self._call("sync_roots", self._visits.ctypes.data, self._totals.ctypes.data,
+                   len(edges), self._stats.ctypes.data)
+        for edge, visits, total in zip(edges, self._visits, self._totals, strict=True):
+            edge.visits = int(visits)
+            edge.total = float(total)
+        return dict(zip(self.stats_names, map(int, self._stats), strict=True))
+
+    def close(self):
+        if getattr(self, "_handle", None):
+            self._api["destroy"](self._handle)
+            self._handle = None
+
+    def __del__(self):
+        self.close()

@@ -161,6 +161,27 @@ def assert_inf_aware_equal(test: unittest.TestCase, left, right, atol: float = 1
     test.assertTrue(torch.allclose(left[finite], right[finite], atol=atol, rtol=atol))
 
 
+class TestFastInferencePrecision(unittest.TestCase):
+    def test_amp_dtype(self):
+        from unittest.mock import patch
+        from fast_entity_v2 import _amp_dtype
+
+        for mode, expected in (
+            (None, torch.bfloat16),
+            ("bf16", torch.bfloat16),
+            ("fp16", torch.float16),
+            ("float16", torch.float16),
+            ("fp32", torch.float32),
+            ("float32", torch.float32),
+        ):
+            with self.subTest(mode=mode), patch.dict(os.environ):
+                if mode is None:
+                    os.environ.pop("ASTRA_FAST_PRECISION", None)
+                else:
+                    os.environ["ASTRA_FAST_PRECISION"] = mode
+                self.assertEqual(_amp_dtype(), expected)
+
+
 class TestActionDecoding(unittest.TestCase):
     def test_battle_actions(self):
         spec = entity_v2.decode_action(0)

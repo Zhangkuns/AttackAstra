@@ -8,6 +8,7 @@ mod seed;
 pub mod snapshot;
 mod tactics;
 mod teacher;
+pub(crate) mod tree_search;
 mod upgrades;
 use crate::rng::Pcg32;
 pub use battle::{LegendBattle, LegendUnit};

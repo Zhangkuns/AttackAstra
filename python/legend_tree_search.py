@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -10,7 +11,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import torch
 
-from astrals import Batch, LEGEND_BATTLE_OBS, LEGEND_CAST_SUMMON, TILE_COUNT, Status
+from astrals import Batch, LEGEND_BATTLE_OBS, LEGEND_CAST_SUMMON, TILE_COUNT, NativeTreeSearch, Status
 from eval_legend_model import BATTLE, CAMP, cleared, evaluate_campaigns
 from fast_entity_v2 import FastEvalRunner, fast_gpu_enabled, unwrap_entity_v2
 from xla_runtime import XLAEvalRunner, is_xla_device, resolve_device
@@ -180,20 +181,32 @@ class Inference:
 
     @torch.inference_mode()
     def __call__(self, env, obs, legal, slots, *, return_previews=False):
-        selected_legal = legal[slots]
-        if not selected_legal.any(axis=1).all():
-            raise RuntimeError("search inference row without legal actions")
         preview = None
         if self.preview:
-            selected = np.zeros(len(obs), dtype=bool)
-            selected[slots] = True
-            preview = env.battle_previews(active_mask=selected)[slots]
+            preview = env.battle_previews_slots(slots)
+            # Callers can retain previews while a second inference uses this batch.
+            if return_previews:
+                preview = preview.copy()
+        logits, values = self.eval_packed(obs[slots], legal[slots], preview)
+        if return_previews:
+            return logits, values, preview
+        return logits, values
+
+    @torch.inference_mode()
+    def eval_packed(self, obs, selected_legal, preview=None):
+        if not selected_legal.any(axis=1).all():
+            raise RuntimeError("search inference row without legal actions")
         if self.runner is not None:
-            logits, values = self.runner.policy_values(obs[slots], selected_legal, preview)
+            logits, values = self.runner.policy_values(obs, selected_legal, preview)
         else:
-            obs_t = torch.as_tensor(obs[slots], device=self.device)
+            obs_t = torch.as_tensor(obs, device=self.device)
             legal_t = torch.as_tensor(selected_legal, device=self.device)
-            prev_t = None if preview is None else torch.as_tensor(preview, device=self.device)
+            prev_t = None
+            if preview is not None:
+                # The compact preview API lends a read-only view. PyTorch tensors
+                # cannot represent read-only storage, so copy it in eager inference.
+                convert = torch.as_tensor if preview.flags.writeable else torch.tensor
+                prev_t = convert(preview, device=self.device)
             if self.cpu_bf16:
                 with torch.autocast("cpu", dtype=torch.bfloat16):
                     output = self.model.policy(obs_t, legal_t, preview_dense=prev_t)
@@ -207,8 +220,6 @@ class Inference:
                                 self.model.outside_critic(output.hidden.float())), dim=1).cpu().numpy()
         if not np.isfinite(values).all() or not np.isfinite(logits[selected_legal]).all():
             raise RuntimeError("nonfinite search policy or critic output")
-        if return_previews:
-            return logits, values, preview
         return logits, values
 
 
@@ -221,6 +232,10 @@ class Advisor:
         self.config = config
         self.stats = Counter()
         self.recorder = recorder
+        self._native = None
+        if (os.environ.get("ASTRA_DISABLE_RUST_SEARCH") != "1" and NativeTreeSearch.supported(scratch)
+                and callable(getattr(infer, "eval_packed", None))):
+            self._native = NativeTreeSearch(scratch, capacity, preview=bool(getattr(infer, "preview", False)))
 
     def select(self, env, active, decisions, battle_actions, obs, legal):
         slots = np.flatnonzero(active)
@@ -258,7 +273,16 @@ class Advisor:
         if not roots:
             return
         start = time.perf_counter()
-        self.stats["searched_decisions"] += len(roots)
+        native = self._native
+        if native is None:
+            self.stats["searched_decisions"] += len(roots)
+        else:
+            root_indices = {root: index for index, root in enumerate(roots)}
+            edges, edge_offsets = [], []
+            for root in roots:
+                edge_offsets.append(len(edges))
+                edges.extend(root.edges)
+            native.reset(roots, len(edges), self.reward, self.config)
         remaining = roots
         while remaining:
             draws = [root.draws() for root in remaining]
@@ -266,10 +290,21 @@ class Advisor:
                 worlds = [(root, root.world_seed(draw)) for root, n in zip(remaining, draws) if draw < n]
                 lanes = [(root, i, seed) for root, seed in worlds for i in root.candidates]
                 for offset in range(0, len(lanes), self.capacity):
-                    self.simulate(env, lanes[offset:offset + self.capacity])
+                    chunk = lanes[offset:offset + self.capacity]
+                    if native is None:
+                        self.simulate(env, chunk)
+                    else:
+                        n = native.start_chunk(env, chunk, root_indices, edge_offsets)
+                        while n:
+                            logits, values = self.infer.eval_packed(*native.leaf_inputs())
+                            n = native.step_leaves(logits, values)
+            if native is not None:
+                native_stats = native.sync_roots(edges)
             for root, n in zip(remaining, draws):
                 root.halve(n, self.config.strength)
             remaining = [root for root in remaining if root.budget > 0]
+        if native is not None:
+            self.stats.update(native_stats)
         self.stats["search_seconds"] += time.perf_counter() - start
 
     def simulate(self, source, lanes):
