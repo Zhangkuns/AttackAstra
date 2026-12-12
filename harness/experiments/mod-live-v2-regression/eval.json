@@ -1,0 +1,179 @@
+{
+  "commit": "f6b0302",
+  "failed_checks": 0,
+  "checks": [
+    {
+      "check": "60 simulator projections across 12 seeds: identical observations, masks and all shared legal previews",
+      "passed": true
+    },
+    {
+      "check": "13 fresh native Coach decisions on the saved Harbor fixed trajectory",
+      "passed": true
+    },
+    {
+      "check": "Battle summon executed and recaptured",
+      "passed": true
+    },
+    {
+      "check": "Harbor second battle captures a fresh native decision",
+      "passed": true
+    },
+    {
+      "check": "Scroll, upgrade and summon modals each draw a recommendation",
+      "passed": true
+    },
+    {
+      "check": "Three focused draft columns and leader each draw a recommendation",
+      "passed": true
+    },
+    {
+      "check": "No script errors in these host probes",
+      "passed": true
+    }
+  ],
+  "rows": 60,
+  "differences": {
+    "obs_diff": 0,
+    "missing": 0,
+    "extra": 0,
+    "shared_preview_diff": 0
+  },
+  "legal_previews": 2890,
+  "summon_actions": 723,
+  "fixed_actions": [
+    60,
+    81,
+    17,
+    0,
+    78,
+    61,
+    20,
+    0,
+    64,
+    7,
+    57,
+    0,
+    16
+  ],
+  "native_coach": 13,
+  "camp_terminal_cells": [
+    [
+      10,
+      1,
+      9,
+      0
+    ],
+    [
+      41,
+      2,
+      2,
+      0
+    ],
+    [
+      41,
+      2,
+      2,
+      0
+    ],
+    [
+      1,
+      4,
+      10,
+      1
+    ],
+    [
+      2,
+      3,
+      8,
+      0
+    ],
+    [
+      41,
+      2,
+      2,
+      0
+    ],
+    [
+      41,
+      2,
+      2,
+      0
+    ]
+  ],
+  "modals": {
+    "REWARD": {
+      "action": 168,
+      "frame": true
+    },
+    "UPGRADE": {
+      "action": 119,
+      "frame": true
+    },
+    "SUMMON": {
+      "action": 114,
+      "frame": true
+    }
+  },
+  "draft_frames": {
+    "draft": 4,
+    "restricted": 4
+  },
+  "errors": {
+    "harbor": 0,
+    "second": 0,
+    "summon": 0,
+    "scroll": 0,
+    "draft": 0,
+    "restricted": 0
+  },
+  "second_opening": "AUDIT 0 real_actions=0 real_skills=[[\"SKILL_TEMPLAR_SKILL\", true], [\"SKILL_JUDGEMENT\", true]] obs=[0, 0, 1, 12, 50, 2, 1, 0] tail=[11, 1, 2, 1, 73, 7, 10, 3, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 107, 11, 139, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] end=[0, 0, 0, 0, 0] summon_actions=9",
+  "cast_results": [
+    "AFTER SUMMON 1 -76 1",
+    "AFTER SCROLL 7 [73, 0, 10, 0]"
+  ],
+  "limits": "Fixed moves, not Coach autoplay; separate save for second battle; forced reward callbacks; isolated host, not Steam. Projection bypasses game capture.",
+  "sha256": {
+    "roundtrip5.json": "4a8201d3245b92dd184e33dbce9086ce40c2eac4d89234acb0c9b6a04fa6e633",
+    "libastra_tutor_native.so": "0f2c3b06e27d8e950446bdaa775d807290eac52027704233e9982bcbc92a0f0a",
+    "tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+    "astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+    "libastrals_sim.so": "3e29f6a30e70bea6ccac18ec26271812487f9488ee28fbe19db182ae62e1e6a4",
+    "astra_tutor.pck": "62036bf00592f6f99df825078229c49196e5ed3147b0af354f3988df31227f4b",
+    "Godot_v4.7-stable_linux.x86_64": "f85bbc6b15e22416c7d797cd60b63286dd67b9cb13498847056c18520ae55a75",
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "libonnxruntime.so.1.24.4": "1aacefdf0b4afa145d410b2381bbc3db3d978c485fb182c42a2b0b09f91f5310",
+    "__draft_test.gd": "a28eb63b96e1d65f1c3d8b1c8cb1ba59b0a6aa95713a8aeef4937f93ad4b71e7",
+    "__tutor_run_driver.gd": "2f6df3d5abb6051111d41c44eb293e1d1e4389927a8db379b1b1979740150abe",
+    "replay.sh": "c0bffcb6aecd8e7f1834c1c2507ab28967920ff03ee16b60ebd1cbfd83a0b604",
+    "p2-struct-anneal-100m-critic-fp32.onnx": "4cd2e5662c72b485b86ba11e1e5bae5c993c14cb09aef4551e8fc140ac8fd7da",
+    "harbor5.log": "05ab155bfbc47b29e3c66641e9ca386772491aeab4a82c30c3ae354cfb5806f9",
+    "second5.log": "1e175cd852e285c0c648055f4c7bf2c9db9d222193a073e9d2c7ea5ae9a712a5",
+    "summon5.log": "2c5e3da340e65a94f498891f0685eee9dd5594635cb7f6c851e41b3375ce5dcb",
+    "scroll5.log": "dc9484205e03ab86293dc75d22d6dc28f3df24dc4b9eed76a53375a1911929dc",
+    "draft5.log": "acf15aee01f65c5aa03a9996afde34a30aa546e06983102b8784c0898bf11e3f",
+    "restricted5.log": "07e9f1f27c064ba39265353f5ee55dd4791ad368ed15f6fcee6f4b7ca7680efe",
+    "verify5.log": "6aed056c9cf8d7927b1541b6c44d5c0c5360b59dd9706ede50d5fb3f05f58001",
+    "live5.log": "644f7193e0e11b444398a1dc2e4eee16c855a49f583b6aa5f4096ea1bfac594c",
+    "rustFinal.log": "c4492d2cd8f3d46a901414d0d20b5c101dd238093af3285c9e12d8c7586bf0d8",
+    "reward3.log": "d0097050b8efce974c7be00da74811c0b1087e191654ca5ffeec8e38f43d1a59",
+    "drafttest.log": "6d0724a2a3fcbd91c1d27ef6a5bd8ad1ef48bb9d0d91d9aec3b789c15e637072",
+    "capturetest.log": "38117fa9534130f4173870a9ef03f39e4cfcee004292820c54bb894c48f7b043",
+    "astrals_sim-a7a6c016d5932c4d": "6c1393da568da9086f2029a90351860fed5b8f19207a1119443e402884e25da2",
+    "astrals-748494178f4f74f5": "2421f0376bdb5ae1d77b02849f4bd1eaff5fb8246d24b48113254a6d17dc6e86",
+    "legend_baseline-1c166a464cfa5fc0": "f4476e1cc37977a6d74e091b03789ee9ff8b671a172ee7cfb8dfad45807b29fd",
+    "legend_collect-a0d179ddb3a9ebd2": "807de114554929eca67a65d2e436155ddee9e7472c66a8038b98b22cf0b47cf7",
+    "legend_replay-080adfc2e36cc82a": "9b2f6d873a6af089960069cfe67a38dadf95457e284e05c7dfbe0155b33f7cc6",
+    "legend_teacher-cb4d1a782793c854": "75d7be4b09f127d639cd16977db4e33c4a2034cbee551664b07582b23d35378d",
+    "legend_trace-2842d26e52c73f4c": "6b9ab61423fdb5bb512deb247b1307ce05ddf3bc8019f156a815ca1c490c69c3",
+    "coach_live-5eed932ec7bc1459": "ab7da5152028d1a5028cb57848ec48c7a938d060308948fba8af9a0e2d7df77c",
+    "legend_cross_region_trajectory-7b6bc9a1a5ae9360": "0fc30a63b334a2f4e01c0e6a65975dc57c294f93db7ee4f5f7ff298c148814a7",
+    "legend_harbor_trajectory-42f01039685b7e02": "9bd4930d2633cac756e4a4b3608f17dc5df6fafcce666480715f48de01c7e4f6",
+    "legend_live-3bd5494c4b160500": "5bcc67205d719a1249785b735e26ce888e4cd6664b45a2a930c5c60cc4344735",
+    "legend_mask_packing-a3bb9d28d8b98d4d": "ac699afbc2604de0bbde3e410457f6b53438bbdf3cad0c11198cf00481252e8e",
+    "legend_parity-28622ea52fa682ea": "4f59ecd15a6a30cfd5e93987ffc555e886884a5b859f82d265e30fe35c8f70cb",
+    "legend_snapshot-9a757ab5f765a75b": "9d544ed41154d5eb9662fcecead3c02af68d00e39cd0160f7b0f780a98593806",
+    "neon_invariants-d55ab2796d2c7d10": "8ccdd11b0462afd2be799d353de1fa144ca12fa0abdcf1e32363ce0d4e067114",
+    "parity-5353fcf639ca947a": "efa5b12a42bd27f4e977ba785f4e6e07057f40fc6fff15cbdfba88eea21f9ec3",
+    "squire_parity-e802ebd49d9cc391": "0d157132a4a169e04e358107dfb6d2f8ca16ca2ca861326c69202aafeb041d2d"
+  }
+}
