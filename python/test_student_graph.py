@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 import train_legend_opd as opd
+from entity_v2 import CANONICAL_TILE_XY, TILE_OBS
 from test_legend_opd import synthetic_rollout
 
 
@@ -27,20 +28,46 @@ class StudentGraphTests(unittest.TestCase):
         self.assertTrue(graph.eligible(mask))
         self.assertFalse(graph.eligible(mask[:3]))
 
+    def test_fast_path_guards(self):
+        flags = ['--student-canonical-attention', '--student-tight-pack']
+        with self.assertRaises(SystemExit):
+            opd.parse_args(FLAGS[:-1] + flags)
+        graph = opd.StudentGraph(None, opd.parse_args(FLAGS + flags))
+        mask = np.zeros((4, 592), bool)
+        mask[:, [0, 94]] = True
+        obs = np.zeros((4, 225), np.int16)
+        self.assertFalse(graph.eligible(mask, obs))
+        obs[:, TILE_OBS].reshape(4, 31, 7)[..., :2] = CANONICAL_TILE_XY
+        self.assertTrue(graph.eligible(mask, obs))
+        mask[:, 216:] = True
+        self.assertFalse(graph.eligible(mask, obs))
+
+    @unittest.skipUnless(torch.cuda.is_available(), 'CUDA required')
+    def test_canonical_replay(self):
+        self.check_replay(['--student-canonical-attention', '--student-tight-pack'])
+
     @unittest.skipUnless(torch.cuda.is_available(), 'CUDA required')
     def test_replay_after_eager_and_changed_targets(self):
-        args = opd.parse_args(FLAGS + ['--fused-adam'])
+        self.check_replay([])
+
+    def check_replay(self, extra):
+        args = opd.parse_args(FLAGS + ['--fused-adam'] + extra)
         eager = copy.copy(args)
         eager.student_cuda_graph = False
         torch.manual_seed(11)
         policy = opd.make_policy('entity_v2', dict(opd.STUDENT_512, d_model=64, layers=2, heads=4, ffn_width=192))
         model = opd.PPOPolicy(policy, dual_critic=True).cuda().eval()
+        if extra:
+            with torch.no_grad():
+                model.policy.backbone.tile_bias.normal_(std=0.1)
         ref = copy.deepcopy(model)
         opt = opd.make_optimizer(model, args)
         ref_opt = opd.make_optimizer(ref, eager)
         graph = opd.StudentGraph(model, args)
         data = synthetic_rollout(model, 'cuda')
         data.obs[:, 0] = np.where(data.battle, opd.BATTLE, opd.CAMP)
+        if extra:
+            data.obs[:, TILE_OBS].reshape(4, 31, 7)[..., :2] = CANONICAL_TILE_XY
         data.preview_shape = (592, 10)
         data.previews = [(np.array([1]), np.ones((1, 10), np.int16)) for _ in range(4)]
         data.root_actions[data.battle, 0] = 1

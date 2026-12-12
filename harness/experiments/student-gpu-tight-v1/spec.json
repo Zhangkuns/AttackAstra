@@ -1,0 +1,9 @@
+{
+  "id":"student-gpu-tight-v1", "commit":"a6522a629dd01f7b822283fa6c61e4e423bb6db6",
+  "baseline_spec":"harness/experiments/student-gpu-canonical-v1/spec.json",
+  "single_variable":"extra_args", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-gpu-tight-v1",
+  "config":{"microbatch":512,"warmup_steps":10,"extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack"]},
+  "notes":"bench_student.py pilot group 1. Change only static graph padding capacity, preserve eager fallback.",
+  "acceptance":{"metric":"rows_s", "pass":">5100", "fail":"<=5100", "notes":"Clear observed eager b512 throughput; compare to canonical separately."}
+}

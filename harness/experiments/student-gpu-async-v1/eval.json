@@ -1,0 +1,37 @@
+{
+  "commit": "a6522a629dd01f7b822283fa6c61e4e423bb6db6",
+  "config": {
+    "batch": 512,
+    "groups": 6,
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-prefetch",
+      "--student-async-save"
+    ]
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "rows": 589968,
+  "steps": 1155,
+  "seconds": 130.27781414985657,
+  "rows_s": 4528.537754873358,
+  "gpu_pct": 89.10599078341014,
+  "samples": 651,
+  "after_warmup_gpu_pct": 92.0702875399361,
+  "peak_device_mib": 27301.0,
+  "checkpoint_sha256": "f20fd9dcf16ef1a2f53f0a9e4c0407cf7500f4b837e203662f08fe0d46b8d8c1",
+  "times_sha256": "19a379b40b93df436483eb8a39f02d14e67487e936b742a98134d8c8938b2c4f",
+  "gpu_csv_sha256": "d1201810f1b1c64143beacd2ea97fc2ff8312360b469e7146568a3c679e3ed00",
+  "target_met": 0
+}

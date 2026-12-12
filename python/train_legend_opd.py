@@ -501,17 +501,26 @@ class StudentGraph:
 
         self.model = model
         self.args = args
-        self.cap_b, self.cap_c = _pack_capacities(args.minibatch)
+        if args.student_tight_pack:
+            self.cap_b, self.cap_c = _pack_capacities(args.minibatch, battle_per_row=36, camp_per_row=2)
+        else:
+            self.cap_b, self.cap_c = _pack_capacities(args.minibatch)
         self.graph = None
         self.replays = 0
 
-    def eligible(self, legal):
-        from entity_v2 import LEGEND_CAST_SCROLL, LEGEND_CONTINUE
+    def eligible(self, legal, obs=None):
+        from entity_v2 import (CANONICAL_TILE_XY, LEGEND_CAST_SCROLL, LEGEND_CONTINUE,
+                               PHASE_BATTLE, TILE_COUNT, TILE_OBS)
 
         # Never drop a legal action. With a missing head, eager leaves its grad
         # None (Adam must not decay the corresponding moments on this step).
         if len(legal) != self.args.minibatch:
             return False
+        if self.args.student_canonical_attention:
+            # Outside battle all tile keys are masked. Match _parse_obs's phase clamp.
+            xy = obs[obs[:, 0] <= PHASE_BATTLE, TILE_OBS].reshape(-1, TILE_COUNT, 7)[..., :2]
+            if not (xy == CANONICAL_TILE_XY).all():
+                return False
         camp = np.count_nonzero(legal[:, LEGEND_CONTINUE:LEGEND_CAST_SCROLL])
         battle = np.count_nonzero(legal) - camp
         return 0 < battle <= self.cap_b and 0 < camp <= self.cap_c
@@ -522,7 +531,7 @@ class StudentGraph:
         model.zero_grad(set_to_none=True)
         with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp_bf16):
             logits, _, _, _, hidden, _, _ = model.policy.backbone.forward_packed(
-                obs, legal, cap_b=self.cap_b, cap_c=self.cap_c, canonical_board=False,
+                obs, legal, cap_b=self.cap_b, cap_c=self.cap_c, canonical_board=args.student_canonical_attention,
                 preview_dense=preview)
             value = model.critic_value(obs, hidden)
         log_p = masked_log_policy(logits, legal)
@@ -544,10 +553,10 @@ class StudentGraph:
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         return {k: v.detach() for k, v in terms.items()}, norm
 
-    def run(self, data, idx, anchor, legal):
+    def run(self, data, idx, anchor, legal, obs):
         reference = data.behavior_logp[idx]
         prior = reference if data.teacher_reference is None else data.teacher_reference[idx]
-        arrays = (data.obs[idx], legal, data.dense_previews(idx), reference, prior,
+        arrays = (obs, legal, data.dense_previews(idx), reference, prior,
                   _root_adjustments(data, idx), data.searched[idx], anchor[idx], data.override[idx],
                   data.returns[idx])
         with torch.cuda.device(self.args.device):
@@ -636,9 +645,12 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None, student_gr
                 denominators["battle_ppo"] = max(1, int(battle_train[minibatch].sum()))
             optimizer.zero_grad(set_to_none=True)
             detached = {}
-            graph_batch = student_graph is not None and student_graph.eligible(rollout.legal[minibatch])
+            graph_batch = False
+            if student_graph is not None:
+                batch_obs, batch_legal = rollout.obs[minibatch], rollout.legal[minibatch]
+                graph_batch = student_graph.eligible(batch_legal, batch_obs)
             if graph_batch:
-                detached, grad_norm = student_graph.run(rollout, minibatch, anchor_train, rollout.legal[minibatch])
+                detached, grad_norm = student_graph.run(rollout, minibatch, anchor_train, batch_legal, batch_obs)
             for offset in range(0, 0 if graph_batch else len(minibatch), args.microbatch):
                 idx = minibatch[offset:offset + args.microbatch]
                 valid_cpu = valid = None
@@ -872,6 +884,10 @@ def parse_args(argv=None):
                         help='write one frozen CPU checkpoint concurrently with the next student group')
     parser.add_argument('--student-cuda-graph', action='store_true',
                         help='capture full student forward-KL batches; requires CUDA and microbatch=minibatch')
+    parser.add_argument('--student-canonical-attention', action='store_true',
+                        help='share board bias and use fused attention on verified canonical graph batches')
+    parser.add_argument('--student-tight-pack', action='store_true',
+                        help='reduce graph action padding, falling back to eager on overflow')
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
                         help="KL direction for both searched rows and behavior anchors")
     parser.add_argument("--disable-ppo", action="store_true", help="omit both camp and battle PPO losses")
@@ -893,6 +909,8 @@ def parse_args(argv=None):
         parser.error('--student-prefetch requires --student-512x16')
     if args.student_async_save and not args.student_512x16:
         parser.error('--student-async-save requires --student-512x16')
+    if (args.student_canonical_attention or args.student_tight_pack) and not args.student_cuda_graph:
+        parser.error('student attention and packing fast paths require --student-cuda-graph')
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
@@ -1503,12 +1521,11 @@ def train_student(args, stopping, ready, source_contract, device):
         raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
     settings = json.loads(json.dumps(vars(args), default=str))
     settings.pop('resume')
-    if not args.student_async_save:
-        settings.pop('student_async_save')
-    if not args.student_prefetch:
-        settings.pop('student_prefetch')
-    if not args.student_cuda_graph:
-        settings.pop('student_cuda_graph')  # Preserve pre-graph resume contracts.
+    # Preserve existing resume contracts when new fast paths are off.
+    for flag in ('student_async_save', 'student_prefetch', 'student_cuda_graph',
+                 'student_canonical_attention', 'student_tight_pack'):
+        if not settings[flag]:
+            settings.pop(flag)
     settings['clear_reward'] = REWARD.clear
     contract = dict(version=1, settings=settings, source=source_contract, inventory_sha256=digest,
                     cohort=COHORT, seed_base=SEED_BASE, total_steps=total, warmup=warmup)
