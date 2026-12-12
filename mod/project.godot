@@ -46,6 +46,8 @@ pack_files=PackedStringArray(
 "res://src/TutorContract.gd",
 "res://src/TutorLabel.gd",
 "res://src/capture/TutorCapture.gd",
+"res://src/capture/TutorReward.gd",
+"res://src/capture/legend-camp-catalog.json",
 "res://src/backend/MockBackend.gd",
 "res://src/i18n/TutorLocale.gd",
 "res://src/i18n/en.json",

@@ -27,6 +27,7 @@ const TutorStrip := preload("res://src/overlay/TutorStrip.gd")
 const TutorActions := preload("res://src/overlay/TutorActions.gd")
 const TutorLabel := preload("res://src/TutorLabel.gd")
 const TutorCapture := preload("res://src/capture/TutorCapture.gd")
+const TutorReward := preload("res://src/capture/TutorReward.gd")
 
 ## Above the game's HUD. The recovered HUD is a CanvasLayer with no explicit
 ## layer set (default 1), and the game's own overlays/cinematics sit in the
@@ -185,7 +186,7 @@ func set_strip_visible(value: bool) -> void:
 func _sync_bottom() -> void:
 	if _strip == null:
 		return
-	var free := not _last_presented.is_empty()
+	var free := not _last_presented.is_empty() and not _last_presented.has("reward_id")
 	for detail in _hud_details:
 		if is_instance_valid(detail) and detail.is_visible_in_tree():
 			free = false
@@ -296,6 +297,14 @@ func _render_marks(anchors: Dictionary) -> void:
 		var rank: int = actions.find(entry) + 1
 		var action: int = int(entry["action"])
 		var prob: float = float(entry.get("prob", 0.0))
+		if _last_presented.has("reward_id"):
+			var rect: Rect2 = anchors.get("reward_rect", Rect2())
+			if rect.has_area():
+				var mint := Color("71ffb3")
+				rings.append({"rect": rect.grow(2), "color": mint})
+				entries.append({"center": Vector2(rect.get_center().x, rect.position.y - 12),
+					"rank": 1, "text": "%s  %s%%" % [entry.label, TutorStrip.percent(prob)], "color": mint})
+			break
 		var anchor: Dictionary = _anchor_for(action, anchors)
 		var center: Vector2 = anchor.get("center", Vector2.ZERO)
 		var radius: float = float(anchor.get("radius", Style.TILE_RING_RADIUS))
@@ -352,6 +361,8 @@ func _viewport_size() -> Vector2:
 
 ## Where to draw for `action`, in this overlay's local space.
 func _anchor_for(action: int, anchors: Dictionary) -> Dictionary:
+	if action >= 216 and action <= 219 and anchors.get("scrolls", {}).has(action):
+		return anchors.scrolls[action]
 	var kind: String = TutorLabel.anchor_kind(action)
 	var tile: Vector2i = TutorLabel.anchor_tile(action)
 	if tile.x >= 0 and anchors.has("tiles") and (anchors["tiles"] as Dictionary).has(tile):
@@ -393,7 +404,18 @@ func _collect_anchors() -> Dictionary:
 	var battle_scene: Node = _find_battle_scene()
 	if battle_scene == null:
 		return {}
+	if _last_presented.has("reward_id"):
+		var screen := TutorReward.visible_screen(battle_scene)
+		if screen == null or screen.get_instance_id() != _last_presented.reward_id or _last_presented.actions.is_empty():
+			return {}
+		var control := TutorReward.choice_control(screen, _last_presented.actions[0].action)
+		return {"reward_rect": _control_rect(control)} if control != null else {}
 	return collect_from_battle_scene(battle_scene)
+
+
+func _control_rect(control: Control) -> Rect2:
+	var transform := _root.get_screen_transform().affine_inverse() * control.get_screen_transform()
+	return transform * Rect2(Vector2.ZERO, control.size)
 
 
 static func _find_battle_scene() -> Node:
@@ -446,6 +468,16 @@ func collect_from_battle_scene(battle_scene: Node) -> Dictionary:
 	var hud: Object = battle_scene.get("hud")
 	var panel: Object = hud.get("action_panel") if hud != null else null
 	if panel != null:
+		var player_hud: Object = panel.get("player_hud")
+		var buttons: Variant = TutorCapture.read_prop(player_hud, "spell_buttons")
+		if buttons is Array:
+			anchors["scrolls"] = {}
+			for i in mini(4, buttons.size()):
+				var button := buttons[i] as Control
+				if button != null and button.is_visible_in_tree():
+					var rect := _control_rect(button)
+					anchors.scrolls[216 + i] = {"center": rect.get_center(), "kind": "scroll",
+						"radius": minf(rect.size.x, rect.size.y) * 0.48}
 		for key in ["unit_hud", "description_card", "tooltip_background"]:
 			var detail := panel.get(key) as CanvasItem
 			if detail != null:
@@ -484,21 +516,10 @@ static func _shift_path(context: Object, units: Array, action: int, tiles: Dicti
 	var slot := TutorLabel.actor_slot(action)
 	if action > 93 or slot < 0 or slot >= units.size():
 		return points
-	var pathing: Object = context.get("pathing")
-	if pathing == null or not pathing.has_method("shift_path_to_tile"):
-		return points
 	var unit: Object = units[slot]
-	var skill: Object = unit.get("skill")
-	var target: Object = context.get("map_controller").call("get_tile", TutorLabel.anchor_tile(action))
-	if target == null or skill == null or not tiles.has(unit.get("coordinates")):
+	if not tiles.has(unit.get("coordinates")):
 		return points
-	# Create an empty Array[MapTile] without a compile-time game dependency.
-	var blocked := Array([], TYPE_OBJECT, target.get_class(), target.get_script())
-	var steps: Array = pathing.call("shift_path_to_tile", unit, target, blocked,
-		bool(skill.get("can_path_through_obstacles")))
-	if steps.is_empty() or steps.back() != target or steps.size() > int(unit.get("move_range_clamped")):
-		return points
-	for step: Object in steps:
+	for step: Object in TutorCapture.shift_path(context, unit, TutorLabel.anchor_tile(action)):
 		var coords: Vector2i = step.get("coordinates")
 		if not tiles.has(coords):
 			return PackedVector2Array()

@@ -227,6 +227,22 @@ static func tile_index(coords: Vector2i) -> int:
 	return TILE_COORDS.find(coords)
 
 
+static func shift_path(context: Object, unit: Object, coords: Vector2i) -> Array:
+	var pathing: Object = context.get("pathing")
+	var skill: Object = unit.get("skill")
+	if pathing == null or not pathing.has_method("shift_path_to_tile") or skill == null:
+		return []
+	var target: Object = context.get("map_controller").call("get_tile", coords)
+	if target == null:
+		return []
+	var blocked := Array([], TYPE_OBJECT, target.get_class(), target.get_script())
+	var steps: Array = pathing.call("shift_path_to_tile", unit, target, blocked,
+		bool(skill.get("can_path_through_obstacles")))
+	if steps.is_empty() or steps.back() != target or steps.size() > int(unit.get("move_range_clamped")):
+		return []
+	return steps
+
+
 ## --- reading the live game -------------------------------------------------
 
 ## Find the battle the player is looking at, or null.
@@ -602,14 +618,20 @@ static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) ->
 	# block reads it, so it is read rather than assumed: a unit that has been hit and
 	# has a Revenge modifier carries a nonzero counter, and writing 0 would misprice it.
 	var revenge: int = 0
+	var fatigue := 0
+	var haste := 0
 	var modifiers: Variant = read_prop(unit, "modifiers")
 	if modifiers != null and (modifiers as Object).has_method("get_all_instances"):
 		for modifier: Variant in (modifiers as Object).call("get_all_instances", true):
 			var data: Variant = read_prop(modifier, "data")
 			var id: String = str(read_prop_or(data, "id", "")) if data != null else ""
+			var value := int(read_prop_or(modifier, "value", 0))
 			if id.begins_with("REVENGE"):
-				revenge = int(read_prop_or(modifier, "value", 0))
-				break
+				revenge = value
+			elif id == "FATIGUE":
+				fatigue = int(value > 0)
+			elif id == "HASTE":
+				haste = maxi(0, value)
 	return {
 		"job": code,
 		"tile": tile,
@@ -617,6 +639,9 @@ static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) ->
 		"max_health": maxi(0, max_health),
 		"used": used,
 		"revenge": maxi(0, revenge),
+		"fatigue": fatigue, "haste": haste,
+		"move_range": int(read_prop_or(unit, "move_range_clamped", 0)),
+		"ignore_obstacles": int(bool(read_prop_or(read_prop(unit, "skill"), "can_path_through_obstacles", false))),
 	}
 
 ## Serialise `live` plus the run-level fields into the documented buffer.

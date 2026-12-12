@@ -130,6 +130,26 @@ static func live_names(units: Array, spells: Array) -> Dictionary:
 static func action_label(action: int, locale: RefCounted, names: Dictionary = {}) -> String:
 	if locale == null:
 		return str(action)
+	if names.has("offers"):
+		if action == 113:
+			return locale.text("label.reward_skip")
+		if action >= 120 and action < 216:
+			var side := int(action >= 168)
+			var group: Array = names.offers[side]
+			var replace := ((action - 120) / 3) & 15
+			var drop := (action - 120) % 3
+			var keep: Array[String] = []
+			var slots: Array[String] = []
+			for i in group.size():
+				if not (drop & (1 << i)):
+					keep.append(group[i])
+			for i in 4:
+				if replace & (1 << i):
+					slots.append(str(i + 1))
+			if keep.is_empty():
+				return locale.text("label.reward_skip")
+			return locale.text("label.reward_take" if slots.is_empty() else "label.reward_swap",
+				{"scroll": " + ".join(keep), "slot": ",".join(slots)})
 	if action == 0:
 		return locale.text("label.end_turn")
 	if action >= 1 and action <= 93:

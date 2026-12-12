@@ -480,7 +480,12 @@ impl LiveBuffers {
             write_u16(&mut unit_block, at + 2, int_of(&record, "health").max(0) as u16);
             write_u16(&mut unit_block, at + 4, int_of(&record, "max_health").max(0) as u16);
             unit_block[at + 6] = u8::from(int_of(&record, "used") != 0);
+            // Optional movement extension in previously zero-filled bytes.
+            unit_block[at + 7] = int_of(&record, "move_range").clamp(0, 9) as u8;
             write_u16(&mut unit_block, at + 8, int_of(&record, "revenge").max(0) as u16);
+            unit_block[at + 10] = u8::from(int_of(&record, "fatigue") != 0)
+                | (u8::from(int_of(&record, "ignore_obstacles") != 0) << 1);
+            unit_block[at + 11] = int_of(&record, "haste").clamp(0, 255) as u8;
         }
 
         let mut party_block = vec![0u8; 3];

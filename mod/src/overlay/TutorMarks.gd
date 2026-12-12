@@ -71,6 +71,10 @@ func _draw() -> void:
 
 
 func _draw_ring(ring: Dictionary) -> void:
+	if ring.has("rect"):
+		draw_rect(ring.rect, Style.HALO_COLOR, false, 4.0)
+		draw_rect(ring.rect, ring.color, false, 2.0)
+		return
 	if ring.has("cell_axes"):
 		_draw_route(ring)
 		return

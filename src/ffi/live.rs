@@ -24,13 +24,14 @@ use std::{ptr, slice};
 /// Buffer layout (all little-endian, all required)
 /// ----------------------------------------------
 /// ```text
-///   header      24 bytes: magic 8, version u16, obs_width u16, unit_count u16,
+///   header      48 bytes: magic 8, version u16, obs_width u16, unit_count u16,
 ///                reserved u16, scenario_index u16, encounter_index u16,
-///                turn u16, leader u16, minions_per_turn u16, minion_job_present u16,
-///                minion_job_code u16, blocked u32
+///                turn u16, leader u16, seed u64, xp u32, minions_per_turn u16,
+///                minion_job_present u16, minion_job_code u16, padding 2, blocked u32
 ///   units       12 bytes each, `unit_count` of them:
 ///                job_code u8, tile u8, health u16, max_health u16, used u8,
-///                padding 5
+///                effective range u8 (0 unknown), revenge u16, flags u8
+///                (bit 0 fatigue, bit 1 ignore obstacles), haste u8
 ///   party       3 x job_code u8  (one champion per role, in role order)
 /// ```
 ///
@@ -129,6 +130,7 @@ struct LiveUnitOwned {
     max_health: u16,
     used: bool,
     revenge: u16,
+    movement: [u8; 3],
 }
 
 impl Description {
@@ -147,7 +149,7 @@ impl Description {
                 revenge: unit.revenge,
             })
             .collect();
-        LegendCampaign::from_live(LivePosition {
+        let mut campaign = LegendCampaign::from_live(LivePosition {
             scenario_index: self.scenario_index,
             units: &units,
             encounter_index: self.encounter_index,
@@ -162,7 +164,12 @@ impl Description {
             summon_codes: self.summon_codes,
             equipped: &self.equipped,
             scroll_codes: self.scroll_codes,
-        })
+        })?;
+        for (slot, unit) in self.units.iter().take(3).enumerate() {
+            let [range, flags, haste] = unit.movement;
+            campaign.set_live_movement(slot, range, flags & 1 != 0, flags & 2 != 0, haste);
+        }
+        Some(campaign)
     }
 }
 
@@ -223,6 +230,7 @@ unsafe fn parse_description(
             // tile-modifier block reads: a live unit that has been hit can genuinely hold
             // a nonzero revenge.
             revenge: read_u16(record, 8),
+            movement: [record[7], record[10], record[11]],
         });
     }
     let mut party_jobs = [""; 3];

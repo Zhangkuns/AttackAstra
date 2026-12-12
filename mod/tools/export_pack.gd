@@ -14,6 +14,13 @@ extends SceneTree
 ## the game. This script fails loudly instead.
 
 const MIN_PLAUSIBLE_BYTES := 32
+const CAMP_CATALOG := "res://src/capture/legend-camp-catalog.json"
+
+
+func _source(path: String) -> String:
+	if path == CAMP_CATALOG:
+		return ProjectSettings.globalize_path("res://").path_join("../data/legend-camp-catalog.json").simplify_path()
+	return path
 
 
 func _init() -> void:
@@ -43,10 +50,10 @@ func _init() -> void:
 	var missing: Array[String] = []
 	var total_bytes := 0
 	for path: String in files:
-		if not FileAccess.file_exists(path):
+		if not FileAccess.file_exists(_source(path)):
 			missing.append("%s (missing)" % path)
 			continue
-		var size: int = FileAccess.get_file_as_bytes(path).size()
+		var size: int = FileAccess.get_file_as_bytes(_source(path)).size()
 		if size < MIN_PLAUSIBLE_BYTES:
 			missing.append("%s (%d bytes, suspiciously small)" % [path, size])
 			continue
@@ -62,7 +69,7 @@ func _init() -> void:
 		_fail("pck_start(%s) failed: %s" % [out_path, error_string(err)])
 		return
 	for path: String in files:
-		err = packer.add_file(path, path)
+		err = packer.add_file(path, _source(path))
 		if err != OK:
 			_fail("add_file(%s) failed: %s" % [path, error_string(err)])
 			return

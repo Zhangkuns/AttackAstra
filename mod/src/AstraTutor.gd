@@ -40,6 +40,7 @@ const TutorActions := preload("res://src/overlay/TutorActions.gd")
 const TutorLabel := preload("res://src/TutorLabel.gd")
 const TutorOverlay := preload("res://src/overlay/TutorOverlay.gd")
 const TutorCapture := preload("res://src/capture/TutorCapture.gd")
+const TutorReward := preload("res://src/capture/TutorReward.gd")
 
 ## Contract constants, section 2.
 const ACTION_SPACE := 592
@@ -349,6 +350,8 @@ func _request_coach_live(description: Dictionary, obs: PackedInt32Array,
 	if not checked["ok"]:
 		return _fail(checked["errors"])
 	var data: Dictionary = checked["data"]
+	if not Contract.actions_are_legal(data["actions"], bits):
+		return _degraded_coach(obs, bits, preview, labels, "Coach target not reachable in game")
 	for entry: Dictionary in data.get("actions", []):
 		if str(entry.get("label", "")).is_empty():
 			entry["label"] = TutorLabel.action_label(int(entry["action"]), _locale, labels)
@@ -527,6 +530,8 @@ func _validate_and_finish(which: String, raw: Variant, legal_bits: PackedByteArr
 		# player at a move the game will reject.
 		return _fail(["error.illegal_action"])
 	var labels: Dictionary = _last_inputs.get("labels", {})
+	if which == "policy" and labels.has("reward_id"):
+		data["reward_id"] = labels.reward_id
 	for entry: Dictionary in data.get("actions", []):
 		if str(entry.get("label", "")).is_empty():
 			entry["label"] = TutorLabel.action_label(int(entry["action"]), _locale, labels)
@@ -541,7 +546,7 @@ func _validate_and_finish(which: String, raw: Variant, legal_bits: PackedByteArr
 
 func _finish(data: Dictionary) -> void:
 	data["backend"] = backend_kind
-	data["mode"] = mode
+	data["mode"] = "intuition" if data.has("reward_id") else mode
 	last_result = data
 	last_kind = str(data.get("kind", ""))
 	decision_ready.emit(data)
@@ -650,6 +655,10 @@ func _poll_capture() -> void:
 		return
 	var battle_scene: Node = TutorCapture.find_battle_scene(tree.root)
 	if battle_scene == null or not TutorCapture.is_capturable(battle_scene):
+		var reward := TutorReward.visible_screen(battle_scene)
+		if reward != null:
+			_poll_reward(battle_scene, reward)
+			return
 		_clear_live_hint()
 		# A heartbeat that says *why* there is no hint, at most once every few
 		# seconds. Without it "no advice yet" and "the poll is dead" look identical
@@ -707,6 +716,7 @@ func _poll_capture() -> void:
 		# debugging "why does the hint look flat" needs it.
 		_report_refusal("preview", "no previews for this position (the encoder answered without them)")
 	var labels := _labels_for(battle_scene)
+	data["legal_bits"] = _reachable_mask(battle_scene, data["legal_bits"])
 	var result: Dictionary
 	if mode == "coach":
 		result = request_coach(data["obs"], data["legal_bits"], data["preview"],
@@ -754,8 +764,65 @@ func _poll_capture() -> void:
 			int(_overlay.get("marks_drawn")), int(_overlay.get("labels_drawn"))])
 
 
-## A cheap, throttled description of why there is no hint right now: which screen
-## the game is on, whether a BattleScene exists at all, and whether it is running.
+## Verify basic moves with the same read-only path the overlay draws. Never
+## apply shift rules to a teleport, a scroll or a summon.
+static func _reachable_mask(scene: Node, bits: PackedByteArray) -> PackedByteArray:
+	var ctx: Object = scene.get("context")
+	var team := TutorCapture.live_team(ctx.get("units"))
+	var checked := bits.duplicate()
+	for action in range(1, 94):
+		if not Contract.bit_is_set(bits, action):
+			continue
+		var actor: Object = team[TutorLabel.actor_slot(action)]
+		if TutorCapture.shift_path(ctx, actor, TutorLabel.anchor_tile(action)).is_empty():
+			checked[action >> 3] &= ~(1 << (7 - (action & 7)))
+	return checked
+
+
+func _poll_reward(scene: Node, screen: Control) -> void:
+	var run: Variant = read_prop(get_tree().root.get_node_or_null(^"Player"), "run_state")
+	var offer := TutorReward.capture(screen, read_prop(run, "inventory"))
+	if offer.is_empty():
+		_clear_live_hint()
+		_report_refusal("reward", "unknown scroll, party or offer")
+		return
+	var signature := "reward:%d:%s" % [screen.get_instance_id(), str(offer.tail)]
+	if signature == _last_signature:
+		return
+	_clear_live_hint()
+	var captured := TutorCapture.describe(scene)
+	if not captured.ok:
+		_report_refusal("reward", captured.reason)
+		return
+	var description: Dictionary = captured.description
+	description.merge(_run_context(scene), true)
+	# Victory has already advanced the graph's completed count by one.
+	description.encounter = maxi(0, description.encounter - 1)
+	var encoded: Dictionary = _native.call("tutor_observe_live", description)
+	if not encoded.get("ok", false):
+		_report_refusal("reward", encoded.get("detail", "missing board"))
+		return
+	var obs: PackedInt32Array = encoded.obs.slice(0, 225)
+	obs[0] = 1
+	obs[5] = run.level_index + 1
+	obs[7] = scene.get("context").battle.result.action_count
+	obs.append_array(offer.tail)
+	obs.resize(OBS_SIZE)
+	var preview := PackedInt32Array()
+	preview.resize(PREVIEW_ROWS * PREVIEW_DIM)
+	var result := request_intuition(obs, offer.mask, preview, offer.labels)
+	if not result.ok:
+		_last_inputs = {}
+		return
+	_last_signature = signature
+	last_capture_obs = obs
+	_capture_decisions += 1
+	_capture_reason = ""
+	_last_refusal_reason = ""
+	print("[AstraTutor] scroll reward: Intuition legal=%d top=%s" % [offer.mask.count(1), result.data.actions])
+
+
+## A cheap, throttled description of why there is no hint right now.
 func _report_absence(root: Node) -> void:
 	var now: int = Time.get_ticks_msec()
 	if now - _last_absence_ms < ABSENCE_LOG_INTERVAL_MS:
@@ -818,6 +885,8 @@ static func _signature_of_description(description: Dictionary) -> String:
 		int(description.get("scenario", -1)), int(description.get("turn", 0)),
 		int(description.get("blocked", 0)), int(description.get("encounter", 0))]]
 	for record: Dictionary in (description.get("units", []) as Array):
+		parts.append("r%d:%d:%d:%d" % [record.get("move_range", 0), record.get("fatigue", 0),
+			record.get("haste", 0), record.get("ignore_obstacles", 0)])
 		parts.append("%d@%d:%d/%d:%d:%d" % [
 			int(record["job"]), int(record["tile"]), int(record["health"]),
 			int(record["max_health"]), int(record["used"]), int(record["revenge"])])
@@ -903,22 +972,21 @@ func _run_context(battle_scene: Node) -> Dictionary:
 	if spell_cache != null:
 		var spells: Variant = read_prop(spell_cache, "spells")
 		if spells is Array:
-			var codes: Array[int] = []
+			# The Rust bridge expects Array<Variant>, not a typed Array[int].
+			var codes: Array = [0, 0, 0, 0]
 			var ids: Dictionary = {}
 			for slot in mini(4, (spells as Array).size()):
 				var spell: Variant = (spells as Array)[slot]
 				if spell == null:
-					codes.append(0xFFFF)
 					continue
 				var data: Variant = read_prop(spell, "spell_data")
 				if data == null:
 					data = read_prop(spell, "data")
 				var id: String = str(read_prop_or_default(data, "id", "")) if data != null else ""
 				if id.is_empty():
-					codes.append(0xFFFF)
 					continue
 				ids[slot] = id
-				codes.append(1)
+				codes[slot] = maxi(0, TutorReward.scroll_code(id))
 			context["scroll_codes"] = codes
 			context["scroll_ids_by_slot"] = ids
 	return context
@@ -1020,6 +1088,8 @@ func set_mode(new_mode: String) -> void:
 
 
 func _live_input_locked() -> bool:
+	if last_result.has("reward_id"):
+		return true
 	if not _capture_enabled or not is_inside_tree():
 		return false
 	var scene := TutorCapture.find_battle_scene(get_tree().root)
