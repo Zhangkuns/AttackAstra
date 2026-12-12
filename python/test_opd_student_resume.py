@@ -75,10 +75,11 @@ class StudentResumeTests(unittest.TestCase):
                        greedy=True, search_expansions=0)
         return summary, [dict(seed=seed) for seed in seeds]
 
-    def train(self, out, *, interrupt=False, resume=False, prefetch=False, async_save=False):
+    def train(self, out, *, interrupt=False, resume=False, prefetch=False, async_save=False, stop_at=None):
         argv = ["--student-512x16", "--train-from", str(self.shards), "--out", str(out),
-                "--device", "cpu", "--mix-shards", "2", "--epochs", "2", "--minibatch", "3",
+                "--device", "cpu", "--mix-shards", "2", "--minibatch", "3",
                 "--microbatch", "2", "--checkpoint-every", "1", "--eval-every", "1"]
+        argv += ['--student-continuous', '--warmup-updates', '2'] if stop_at else ['--epochs', '2']
         if prefetch:
             argv.append('--student-prefetch')
         if async_save:
@@ -92,7 +93,7 @@ class StudentResumeTests(unittest.TestCase):
             rows = rollout.obs[:, 1].tolist()
             stats = update(*args, **kwargs)
             self.groups.append(rows)
-            if interrupt:
+            if interrupt or len(self.groups) == stop_at:
                 stopping.set()
             return stats
 
@@ -100,6 +101,33 @@ class StudentResumeTests(unittest.TestCase):
                 patch.object(opd, "evaluate_campaigns", self.evaluate), \
                 patch.object(opd, "update", track_update), redirect_stdout(io.StringIO()):
             self.assertEqual(opd.train_from_shards(args, stopping), 0)
+
+    def test_continuous_external_eval_resume_and_epoch_immutability(self):
+        reference = self.out.parent / 'ref' / self.out.name
+        self.train(reference, stop_at=5)
+        expected = load_checkpoint(last_checkpoint_path(reference))
+        order, self.groups = self.groups, []
+        self.train(self.out, async_save=True, prefetch=True, stop_at=2)
+        first = self.out.parent / 'epoch-000001.pt'
+        self.assertTrue(first.samefile(last_checkpoint_path(self.out)))
+        digest = hashlib.sha256(first.read_bytes()).digest()
+        first.unlink()  # simulate crash between the atomic last save and link
+        self.train(self.out, async_save=True, prefetch=True, stop_at=5, resume=True)
+        self.assertEqual(hashlib.sha256(first.read_bytes()).digest(), digest)
+        self.assertFalse(first.samefile(last_checkpoint_path(self.out)))
+        second = load_checkpoint(self.out.parent / 'epoch-000002.pt')
+        self.assertEqual(second['student_state']['steps'], 12)
+        self.assertEqual(second['history'][-1]['epoch'], 2)
+        self.assertFalse(second['history'][-1]['pending_eval'])
+        self.assertEqual(self.evaluations, [])
+        self.assertEqual(self.groups, order)
+        actual = load_checkpoint(last_checkpoint_path(self.out))
+        self.assertEqual(actual['history'][-1]['epoch'], 3)
+        self.assertIsNone(actual['student_state']['contract']['total_steps'])
+        torch.testing.assert_close(actual['model']['state_dict'], expected['model']['state_dict'], rtol=0, atol=0)
+        torch.testing.assert_close(actual['ppo_optimizer'], expected['ppo_optimizer'], rtol=0, atol=0)
+        for step in (2, 11, 1000000):
+            self.assertEqual(opd.student_lr(step, None, 2e-5, 2), 2e-5)
 
     def test_async_save_propagates_last_error_on_exit(self):
         with patch.object(opd, 'save_checkpoint', side_effect=OSError('disk full')), \

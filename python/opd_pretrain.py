@@ -29,8 +29,8 @@ class Group:
     end_epoch: bool
 
 
-def student_plan(paths, args):
-    """Choose a fixed pilot subset once, then shuffle all selected files each epoch."""
+def student_inventory(paths, args):
+    """Choose and hash a fixed subset once, even for an open-ended run."""
     paths = sorted(paths)
     if args.max_shards and args.max_shards < len(paths):
         np.random.default_rng([args.seed, 0]).shuffle(paths)
@@ -45,25 +45,36 @@ def student_plan(paths, args):
         inventory.append((str(path), digest))
     if len({digest for _, digest in inventory}) != len(paths):
         raise SystemExit('duplicate student shard contents')
+    return sizes, hashlib.sha256(json.dumps(inventory).encode()).hexdigest()
+
+
+def append_epoch(plan, sizes, args):
+    epoch = plan[-1].epoch + 1 if plan else 1
+    steps = plan[-1].steps_after if plan else 0
+    order = list(sizes)
+    np.random.default_rng([args.seed, epoch]).shuffle(order)
+    for i in range(0, len(order), args.mix_shards):
+        group = tuple(order[i:i + args.mix_shards])
+        rows = sum(sizes[p] for p in group)
+        end = steps + math.ceil(rows / args.minibatch)
+        plan.append(Group(epoch, group, rows, steps, end, i + len(group) == len(order)))
+        steps = end
+
+
+def student_plan(paths, args):
+    sizes, signature = student_inventory(paths, args)
     plan = []
-    steps = 0
     for epoch in range(1, args.epochs + 1):
-        order = paths.copy()
-        np.random.default_rng([args.seed, epoch]).shuffle(order)
-        for i in range(0, len(order), args.mix_shards):
-            group = tuple(order[i:i + args.mix_shards])
-            rows = sum(sizes[p] for p in group)
-            end = steps + math.ceil(rows / args.minibatch)
-            plan.append(Group(epoch, group, rows, steps, end, i + len(group) == len(order)))
-            steps = end
-    signature = hashlib.sha256(json.dumps(inventory).encode()).hexdigest()
+        append_epoch(plan, sizes, args)
     return plan, signature
 
 
 def student_lr(step, total, peak, warmup):
-    """Zero-based Adam step. Linear warmup and cosine decay to 10% of peak."""
+    """Linear warmup, then constant for open-ended runs or cosine for fixed runs."""
     if step < warmup:
         return peak * (0.1 + 0.9 * step / warmup)
+    if total is None:
+        return peak
     fraction = (step - warmup) / max(1, total - 1 - warmup)
     return peak * (0.55 + 0.45 * math.cos(math.pi * fraction))
 

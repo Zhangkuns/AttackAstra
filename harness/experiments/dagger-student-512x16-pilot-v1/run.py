@@ -136,6 +136,8 @@ def main(exp=Path(__file__).resolve().parent):
         if value is not True:
             argv.append(str(value))
     args = opd.parse_args(argv)
+    if args.student_continuous and ('paired_control' in spec or not spec.get('cpu_eval')):
+        raise SystemExit('continuous training requires an independent CPU evaluation queue')
     registry = digest(args.preregistration)
     manifests = [(str(p), digest(p / 'manifest.json')) for p in dirs]
     ready = opd.ShardQueue(dirs, False, registry_digest=registry).scan()
@@ -176,6 +178,8 @@ def main(exp=Path(__file__).resolve().parent):
     start = dict(commit=commit, code_commit=spec['commit'], dirty=False, preflight='PASS',
                  utc=datetime.now(timezone.utc).isoformat(), pid=os.getpid(), gpu=spec['physical_gpu'],
                  torch=torch.__version__, sha256=hashes, argv=argv, **expected, **lt)
+    if args.student_continuous:
+        start.update(continuous=True, plan_scope='first_epoch', cpu_eval=spec['cpu_eval'])
     write(out / 'start.json', start)
     step = 0
     update_seconds = None
@@ -184,7 +188,7 @@ def main(exp=Path(__file__).resolve().parent):
     def progress(optimizer, _args, _kwargs):
         nonlocal step, update_seconds
         step += 1
-        if step == expected['steps']:
+        if step == expected['steps'] and not args.student_continuous:
             torch.cuda.synchronize()
             update_seconds = time.monotonic() - t0
         if step == 1 or step % 20 == 0 or step == expected['steps']:
@@ -197,6 +201,12 @@ def main(exp=Path(__file__).resolve().parent):
             '--format=csv,noheader,nounits'], stdout=gpu)
         try:
             with register_optimizer_step_post_hook(progress):
+                if args.student_continuous:
+                    # Each epoch is published by the trainer. The CPU worker owns selection.
+                    if opd.main(argv):
+                        raise SystemExit('continuous student stopped with an error')
+                    write(out / 'train.done', dict(commit=commit, steps=step))
+                    return
                 if opd.main(argv) or step != expected['steps'] or not best.is_file():
                     raise SystemExit('incomplete training; no verdict')
             train_seconds = time.monotonic() - t0

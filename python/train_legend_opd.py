@@ -25,7 +25,8 @@ from torch.nn import functional as F
 from astrals import Batch, LEGEND_PREVIEW_DIM, Status
 from offline_data import ACTION_COUNT, CONTRACT
 from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds, valid_eval_count
-from opd_pretrain import check_collector_seeds, restore_student, student_lr, student_plan
+from opd_pretrain import (append_epoch, check_collector_seeds, restore_student, student_inventory,
+                          student_lr, student_plan)
 from eval_legend_model import BATTLE, CAMP, DRAFT, MAX_BATTLE_ACTIONS, MAX_DECISIONS, cleared, evaluate_campaigns
 from legend_tree_search import Advisor, Inference, Reward, Root
 from train_legend_ppo import (CLIP, DEFAULT_SEED_BASE, REGISTRY, DynamicSeedGenerator, PPOPolicy,
@@ -890,6 +891,8 @@ def parse_args(argv=None):
     parser.add_argument("--adam-beta2", type=float, default=0.999)
     parser.add_argument("--adam-eps", type=float, default=1e-8)
     parser.add_argument("--epochs", type=int, help="full student corpus passes (default 1); otherwise per rollout (2)")
+    parser.add_argument('--student-continuous', action='store_true',
+                        help='repeat the fixed corpus until stopped; publish each epoch for external CPU eval')
     parser.add_argument("--mix-shards", type=int, help="student shards mixed per group (default 4)")
     parser.add_argument("--checkpoint-every", type=int, help="save student last checkpoint every N groups (default 1)")
     parser.add_argument("--resume", action="store_true", help="resume student from <out>.last.pt with identical config")
@@ -930,6 +933,9 @@ def parse_args(argv=None):
     parser.add_argument("--eval-episodes", type=int, default=EPISODES, help="10k; small diagnostics for legacy runs only")
     parser.add_argument("--eval-batch-size", type=int, default=1024)
     args = parser.parse_args(argv)
+    if args.student_continuous and (not args.student_512x16 or args.epochs is not None
+                                    or args.eval_baseline or args.eval_every not in (None, 1)):
+        parser.error('--student-continuous requires a student without --epochs or inline evaluations')
     if args.microbatch is None:
         args.microbatch = 64
         if args.student_512x16 and args.device.startswith('cuda') and args.amp_bf16 and args.cuda_memory_gib >= 32:
@@ -1553,14 +1559,35 @@ def student_writer(enabled):
             drain()
 
 
+def publish_epoch(last, epoch):
+    # Each save atomically replaces last. Link the completed inode, never a moving symlink.
+    path = last.parent / f'epoch-{epoch:06d}.pt'
+    try:
+        os.link(last, path)
+    except FileExistsError:
+        if path.is_symlink() or not path.samefile(last):
+            raise
+
+
 def train_student(args, stopping, ready, source_contract, device):
-    plan, digest = student_plan([path for path, _ in ready], args)
-    total = plan[-1].steps_after
-    warmup = total // 20 if args.warmup_updates is None else args.warmup_updates
-    if warmup >= total:
-        raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
+    paths = [path for path, _ in ready]
+    if args.student_continuous:
+        sizes, digest = student_inventory(paths, args)
+        plan = []
+        append_epoch(plan, sizes, args)
+    else:
+        plan, digest = student_plan(paths, args)
+    planned = plan[-1].steps_after
+    total = None if args.student_continuous else planned
+    warmup = planned // 20 if args.warmup_updates is None else args.warmup_updates
+    if warmup >= planned:
+        raise SystemExit(f"warmup must be shorter than the {planned} planned optimizer steps")
     settings = json.loads(json.dumps(vars(args), default=str))
     settings.pop('resume')
+    if args.student_continuous:
+        settings.pop('epochs')
+    else:
+        settings.pop('student_continuous')
     if settings['student_width'] == 512:
         settings.pop('student_width')
     # Preserve existing resume contracts when new fast paths are off.
@@ -1588,7 +1615,15 @@ def train_student(args, stopping, ready, source_contract, device):
             raise SystemExit(f"missing resume checkpoint: {last}")
         saved = load_checkpoint(last)
         _check_checkpoint_compat(saved)
+        if args.student_continuous:
+            # Reconstruct the same shuffled groups and global Adam step at the cursor.
+            if saved['student_state']['completed_groups'] != len(saved['history']):
+                raise SystemExit('invalid continuous student history')
+            while len(plan) < len(saved['history']):
+                append_epoch(plan, sizes, args)
         cursor, best, history = restore_student(saved, model, optimizer, contract, plan, device)
+        if args.student_continuous and plan[cursor - 1].end_epoch:
+            publish_epoch(last, plan[cursor - 1].epoch)  # recover a crash between save and link
         if best[0] >= 0 and not args.out.is_file():
             raise SystemExit(f"missing best checkpoint: {args.out}")
         training['resumed_from_commit'] = saved['training']['commit']
@@ -1640,7 +1675,9 @@ def train_student(args, stopping, ready, source_contract, device):
                 checkpoint(publish_best=improved)
                 continue
             if cursor == len(plan):
-                break
+                if not args.student_continuous:
+                    break
+                append_epoch(plan, sizes, args)
             group = plan[cursor]
             started = time.monotonic()
             data = load_student_group(group.paths) if next_group is None else next_group.result()
@@ -1655,7 +1692,8 @@ def train_student(args, stopping, ready, source_contract, device):
             if stats['optimizer_steps'] != group.steps_after - group.steps_before:
                 raise RuntimeError('student update count differs from the fixed epoch plan')
             cursor += 1
-            pending = group.end_epoch and (group.epoch % args.eval_every == 0 or cursor == len(plan))
+            pending = not args.student_continuous and group.end_epoch and (
+                group.epoch % args.eval_every == 0 or cursor == len(plan))
             emit(dict(event='update', epoch=group.epoch, group=cursor, rows=group.rows,
                       load_wait_s=load_wait,
                       shards=[str(p) for p in group.paths], total_steps=group.steps_after,
@@ -1663,6 +1701,9 @@ def train_student(args, stopping, ready, source_contract, device):
                       pending_eval=pending, **stats))
             if group.end_epoch or cursor % args.checkpoint_every == 0 or stopping.is_set():
                 checkpoint()
+            if args.student_continuous and group.end_epoch:
+                drain()
+                publish_epoch(last, group.epoch)
     print(json.dumps(dict(event='train_done', completed_groups=cursor, best_wins_10k=best[0],
                           interrupted=stopping.is_set())), flush=True)
     return 0
