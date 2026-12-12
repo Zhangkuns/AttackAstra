@@ -23,6 +23,8 @@ from torch.nn import functional as F
 
 from astrals import Batch, LEGEND_PREVIEW_DIM, Status
 from offline_data import ACTION_COUNT, CONTRACT
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds
+from opd_pretrain import check_collector_seeds, restore_student, student_lr, student_plan
 from eval_legend_model import BATTLE, CAMP, DRAFT, MAX_BATTLE_ACTIONS, MAX_DECISIONS, cleared, evaluate_campaigns
 from legend_tree_search import Advisor, Inference, Reward, Root
 from train_legend_ppo import (CLIP, DEFAULT_SEED_BASE, REGISTRY, DynamicSeedGenerator, PPOPolicy,
@@ -39,7 +41,7 @@ STUDENT_512 = dict(d_model=512, layers=16, heads=16, ffn_width=2048, dropout=0.0
 
 def seed_splits(path, eval_episodes):
     splits = json.loads(path.read_text())["splits"]
-    required = {"dev", "dev2", "train", "acceptance", "final"}
+    required = {"train"}
     if missing := required - splits.keys():
         raise ValueError(f"preregistration missing splits: {sorted(missing)}")
     by_split = {name: [entry["campaign_seed"] for entry in split["entries"]]
@@ -49,9 +51,10 @@ def seed_splits(path, eval_episodes):
                 or any(type(seed) is not int or not 0 <= seed < 2**64 for seed in seeds)):
             raise ValueError(f"invalid preregistered seeds in {name}")
     excluded = {seed for name, seeds in by_split.items() if name != "train" for seed in seeds}
-    dev = by_split["dev2"][:eval_episodes]
-    if len(dev) != eval_episodes or set(by_split["train"]) & excluded:
-        raise ValueError("insufficient dev2 seeds or overlapping train/held-out seeds")
+    excluded.update(cohort_seeds())
+    dev = cohort_seeds()[:eval_episodes]
+    if (eval_episodes != EPISODES and not 1 <= eval_episodes < 256) or set(by_split["train"]) & excluded:
+        raise ValueError("invalid evaluation count or overlapping train/held-out seeds")
     return dev, excluded
 
 
@@ -481,7 +484,7 @@ def _pad_microbatch_indices(indices, size):
     return padded, valid
 
 
-def update(model, optimizer, rollout, args, rng):
+def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
     # eval() disables stochastic layers while autograd remains enabled.
     model.eval()
     distill_loss = args.distill_loss
@@ -660,6 +663,9 @@ def update(model, optimizer, rollout, args, rng):
                 break
             if not np.isfinite(norm):
                 raise RuntimeError("nonfinite OPD gradient norm")
+            if lr_schedule is not None:
+                for group in optimizer.param_groups:
+                    group['lr'] = lr_schedule(steps)
             if use_xla:
                 xla_optimizer_step(optimizer)
             else:
@@ -723,7 +729,7 @@ def parse_args(argv=None):
     parser.add_argument("--torch-threads", "--threads", type=int, default=1)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--fast-inference", action="store_true", help="use packed CUDA inference for search and rollout")
-    parser.add_argument("--eval-baseline", action="store_true", help="measure initial checkpoint on dev2")
+    parser.add_argument("--eval-baseline", action="store_true", help="measure initial checkpoint on the 10k cohort")
     parser.add_argument("--cuda-memory-gib", type=float, default=8.0)
     parser.add_argument("--seed-base", type=int, default=DEFAULT_SEED_BASE + 1_000_000)
     parser.add_argument("--seed", type=int, default=0)
@@ -739,8 +745,8 @@ def parse_args(argv=None):
     parser.add_argument("--dagger-beta", type=float, default=0.0,
                         help="fraction of searched decisions where the teacher's action is executed "
                              "instead of the student's (DAgger); 0 reproduces plain on-policy distillation")
-    parser.add_argument("--early-stop-dev2-drop", type=int,
-                        help="stop if the second dev2 evaluation is down by more than this many wins from baseline")
+    parser.add_argument("--early-stop-win-drop", type=int,
+                        help="stop if the second evaluation is down by more than this many wins from baseline")
     parser.add_argument("--rollout-temp", type=float, default=0.7, help="battle sampling temperature, 0 for greedy")
     parser.add_argument("--camp-rollout-temp", type=float, default=0.5, help="camp sampling temperature, 0 for greedy")
     parser.add_argument("--max-decisions", type=int, default=MAX_DECISIONS)
@@ -755,7 +761,11 @@ def parse_args(argv=None):
     parser.add_argument("--adam-beta1", type=float, default=0.9)
     parser.add_argument("--adam-beta2", type=float, default=0.999)
     parser.add_argument("--adam-eps", type=float, default=1e-8)
-    parser.add_argument("--epochs", type=int, default=2, help="passes per rollout or shard, not over the full queue")
+    parser.add_argument("--epochs", type=int, help="full student corpus passes (default 1); otherwise per rollout (2)")
+    parser.add_argument("--mix-shards", type=int, help="student shards mixed per group (default 4)")
+    parser.add_argument("--checkpoint-every", type=int, help="save student last checkpoint every N groups (default 1)")
+    parser.add_argument("--resume", action="store_true", help="resume student from <out>.last.pt with identical config")
+    parser.add_argument("--warmup-updates", type=int, help="student linear warmup before cosine decay (default 5%%)")
     parser.add_argument("--minibatch", type=int, default=512)
     parser.add_argument("--microbatch", type=int, default=64, help="gradient accumulation to bound CUDA memory")
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
@@ -767,16 +777,31 @@ def parse_args(argv=None):
                         help="consecutive minibatches averaged for the behavior KL early-stop check")
     parser.add_argument("--replay-window", type=int, default=0,
                         help="sample the latest shard's row budget from this many recent --train-from shards")
-    parser.add_argument("--eval-every", type=int, default=5)
-    parser.add_argument("--eval-episodes", type=int, default=256)
-    parser.add_argument("--eval-batch-size", type=int, default=256)
+    parser.add_argument("--eval-every", type=int, help="student epochs (default 1); otherwise iterations (5)")
+    parser.add_argument("--eval-episodes", type=int, default=EPISODES, help="10k; small diagnostics for legacy runs only")
+    parser.add_argument("--eval-batch-size", type=int, default=1024)
     args = parser.parse_args(argv)
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
         if args.kl_limit not in (None, 0):
             parser.error("--student-512x16 requires --kl-limit 0: the behavior policy is not the new student")
+        if args.replay_window or args.eval_episodes != EPISODES:
+            parser.error("student requires no replay and the complete 10000-episode cohort")
+        if (args.max_decisions, args.max_battle_actions) != (512, 128):
+            parser.error("student 10k evaluation requires decision/battle limits 512/128")
+        args.mix_shards = 4 if args.mix_shards is None else args.mix_shards
+        args.checkpoint_every = 1 if args.checkpoint_every is None else args.checkpoint_every
+        if min(args.mix_shards, args.checkpoint_every) < 1 or (args.warmup_updates or 0) < 0:
+            parser.error("student mixing and checkpoint intervals must be positive; warmup must be nonnegative")
         args.disable_ppo = True
+    elif args.resume or any(v is not None for v in (args.mix_shards, args.checkpoint_every, args.warmup_updates)):
+        parser.error("--resume, --mix-shards, --checkpoint-every and --warmup-updates require --student-512x16")
+    if args.eval_episodes != EPISODES and not 1 <= args.eval_episodes < 256:
+        parser.error("use the shared 10000-episode cohort or 1-255 for smoke diagnostics")
+    for key, student, legacy in (("epochs", 1, 2), ("eval_every", 1, 5)):
+        if getattr(args, key) is None:
+            setattr(args, key, student if args.student_512x16 else legacy)
     if args.kl_limit is None:
         args.kl_limit = 0.0 if args.student_512x16 else 0.05
     if args.distill_loss is None:
@@ -802,10 +827,10 @@ def parse_args(argv=None):
     if any(seed is not None and not 0 <= seed < 2**64
            for seed in (args.seed_base, args.reseed_base, args.seed, args.search_seed)):
         parser.error("seeds must be uint64")
-    if args.early_stop_dev2_drop is not None and (args.train_from or args.collect_only):
-        parser.error("--early-stop-dev2-drop is only supported during online training")
-    if args.early_stop_dev2_drop is not None and (not args.eval_baseline or args.early_stop_dev2_drop < 0):
-        parser.error("--early-stop-dev2-drop requires --eval-baseline and a nonnegative threshold")
+    if args.early_stop_win_drop is not None and (args.train_from or args.collect_only):
+        parser.error("--early-stop-win-drop is only supported during online training")
+    if args.early_stop_win_drop is not None and (not args.eval_baseline or args.early_stop_win_drop < 0):
+        parser.error("--early-stop-win-drop requires --eval-baseline and a nonnegative threshold")
     if args.init and args.init.resolve() in {args.out.resolve(), last_checkpoint_path(args.out).resolve(),
                                            metrics_path(args.out).resolve()}:
         parser.error("output checkpoints must differ from --init")
@@ -1151,12 +1176,9 @@ class RolloutReplay:
                 raise ValueError(f"invalid V2 field {name} in replay shard {shard}: expected {shape} {expected.dtype}")
         return source
 
-    def add_and_sample(self, shard, latest):
-        latest = self._check_version(shard, latest)
-        self.shards.append((shard, latest))
-        if len(self.shards) == 1:
-            return latest, [(shard, len(latest.obs))]
-        for path, source in self.shards:
+    @staticmethod
+    def check_layout(shards, latest):
+        for path, source in shards:
             if (source.preview_shape != latest.preview_shape
                     or (source.previews is None) != (latest.previews is None)
                     or (source.teacher_reference is None) != (latest.teacher_reference is None)
@@ -1164,6 +1186,13 @@ class RolloutReplay:
                     or source.legal.shape[1:] != latest.legal.shape[1:]
                     or source.root_actions.shape[1:] != latest.root_actions.shape[1:]):
                 raise ValueError(f"incompatible rollout layout in replay shard {path}")
+
+    def add_and_sample(self, shard, latest):
+        latest = self._check_version(shard, latest)
+        self.shards.append((shard, latest))
+        if len(self.shards) == 1:
+            return latest, [(shard, len(latest.obs))]
+        self.check_layout(self.shards, latest)
 
         # Spread the budget evenly, then redistribute any shortfall among shards
         # with rows left. Place any indivisible remainder in the newer shards.
@@ -1182,17 +1211,22 @@ class RolloutReplay:
                      for (path, source), quota in zip(self.shards, quotas) if quota]
         if not selection:
             return latest, []
+        return self.concatenate(selection), [(path, len(idx)) for path, _, idx in selection]
+
+    @staticmethod
+    def concatenate(selection):
+        latest = selection[-1][1]
         # Only contributing shards determine the schema. V2 fields travel as a group.
         version = min(source.rollout_version for _, source, _ in selection)
         arrays = {name: np.concatenate([getattr(source, name)[idx] for _, source, idx in selection])
                   for name, value in vars(latest).items() if isinstance(value, np.ndarray)
                   and (version == 2 or name not in V2_FIELDS)}
         previews = (None if latest.previews is None else
-                    [source.previews[i] for _, source, idx in selection for i in idx])
+                    [source.previews[i] for _, source, idx in selection
+                     for i in (range(len(source.obs)) if isinstance(idx, slice) else idx)])
         arrays.setdefault("teacher_reference", None)
-        sample = Rollout(**arrays, previews=previews, preview_shape=latest.preview_shape,
-                         rollout_version=version)
-        return sample, [(path, len(idx)) for path, _, idx in selection]
+        return Rollout(**arrays, previews=previews, preview_shape=latest.preview_shape,
+                       rollout_version=version)
 
 
 class ShardQueue:
@@ -1225,6 +1259,7 @@ class ShardQueue:
                 for field, temp in self.ppo_temperatures.items():
                     if field in metadata and metadata[field] != temp:
                         raise SystemExit(f"{manifest}: PPO {field}={temp} differs from collector {metadata[field]}")
+                check_collector_seeds(manifest, metadata)
                 if self.registry_digest:
                     if (not metadata.get("complete") or metadata.get("preregistration_sha256") != self.registry_digest
                             or not set(self.REPLAY_CONTRACT_FIELDS).issubset(metadata)):
@@ -1289,8 +1324,131 @@ def validate_student_targets(rollout, shard):
         raise ValueError(f"{shard}: invalid search targets")
 
 
+def load_student_group(paths):
+    shards = []
+    for path in paths:
+        source = RolloutReplay._check_version(path, Rollout.load(path))
+        validate_student_targets(source, path)
+        shards.append((path, source))
+    RolloutReplay.check_layout(shards, source)
+    if len(shards) == 1:
+        return source
+    return RolloutReplay.concatenate([(path, data, slice(None)) for path, data in shards])
+
+
+def evaluate_opd(model, args):
+    seeds = cohort_seeds()[:args.eval_episodes]
+    summary, rows = evaluate_campaigns(
+        model.policy, seeds, mode="model", workers=args.workers, device=args.device,
+        batch_size=args.eval_batch_size, max_decisions=args.max_decisions,
+        max_battle_actions=args.max_battle_actions)
+    if len(seeds) == EPISODES and (summary['episodes'] != EPISODES or [row['seed'] for row in rows] != seeds
+                                   or not summary['greedy'] or summary['search_expansions'] != 0):
+        raise RuntimeError(f"expected the complete ordered zero-search {COHORT} cohort")
+    if not args.student_512x16:
+        return dict(cohort=COHORT if len(seeds) == EPISODES else None, eval_episodes=len(seeds), eval_wins=summary['wins'],
+                    eval_mean_clears=summary['total_cleared'] / len(seeds))
+    return dict(cohort=COHORT, episodes=EPISODES, wins_10k=summary['wins'],
+                mean_clears_10k=summary['total_cleared'] / EPISODES)
+
+
+def train_student(args, stopping, ready, source_contract, device):
+    plan, digest = student_plan([path for path, _ in ready], args)
+    total = plan[-1].steps_after
+    warmup = total // 20 if args.warmup_updates is None else args.warmup_updates
+    if warmup >= total:
+        raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
+    settings = json.loads(json.dumps(vars(args), default=str))
+    settings.pop('resume')
+    settings['clear_reward'] = REWARD.clear
+    contract = dict(version=1, settings=settings, source=source_contract, inventory_sha256=digest,
+                    cohort=COHORT, seed_base=SEED_BASE, total_steps=total, warmup=warmup)
+    training = dict(method="offline_student", commit=git_commit(), settings=settings, gamma=1.0,
+                    single_battle=False, dual_critic=True, xp_reward_scale=REWARD.xp_scale,
+                    xp_reward_cap=REWARD.xp_cap, battle_timeout_as_defeat=REWARD.timeout_as_defeat,
+                    battle_timeout_penalty=REWARD.timeout_penalty, value_loss_weight=args.value_weight,
+                    source_contract=source_contract, distill_loss=args.distill_loss, disable_ppo=True,
+                    eval_cohort=COHORT, eval_seed_base=SEED_BASE, eval_episodes=EPISODES)
+    base, model, _ = build_model_and_teacher(args, device)
+    optimizer = make_optimizer(model, args)
+    last = last_checkpoint_path(args.out)
+    log = metrics_path(args.out)
+    cursor, best, history = 0, (-1, -1), []
+    if args.resume:
+        if not last.is_file():
+            raise SystemExit(f"missing resume checkpoint: {last}")
+        saved = load_checkpoint(last)
+        _check_checkpoint_compat(saved)
+        cursor, best, history = restore_student(saved, model, optimizer, contract, plan, device)
+        if best[0] >= 0 and not args.out.is_file():
+            raise SystemExit(f"missing best checkpoint: {args.out}")
+        training['resumed_from_commit'] = saved['training']['commit']
+        del saved
+        # A crash may leave diagnostics ahead of (or behind) the atomic checkpoint.
+        # Rebuild only this run's log from its durable history under the trainer lock.
+        tmp = log.with_name(log.name + '.tmp')
+        tmp.write_text(''.join(json.dumps(row, allow_nan=False) + '\n' for row in history))
+        os.replace(tmp, log)
+
+    def checkpoint(*, publish_best=False):
+        snapshot = _snapshot_ppo_payload(base, model, optimizer, training, cursor, history[-1], history)
+        snapshot['student_state'] = dict(
+            contract=contract, completed_groups=cursor, steps=plan[cursor - 1].steps_after,
+            best=best, adam_entries=len(optimizer.state), torch_rng=torch.get_rng_state(),
+            cuda_rng=torch.cuda.get_rng_state(device) if device.type == 'cuda' else None)
+        # Do not acknowledge a new best in last until its file is durable.
+        if publish_best:
+            save_checkpoint(args.out, snapshot)
+        save_checkpoint(last, snapshot)
+
+    once = copy.copy(args)
+    once.epochs = 1  # update() shuffles the union of the group's rows exactly once.
+    with log.open('a' if args.resume else 'x') as metrics:
+        def emit(record):
+            history.append(record)
+            line = json.dumps(record, allow_nan=False)
+            print(line, flush=True)
+            metrics.write(line + '\n')
+            metrics.flush()
+
+        if not cursor and args.eval_baseline and not stopping.is_set():
+            emit(dict(event='baseline', epoch=0, **evaluate_opd(model, args)))
+        while not stopping.is_set():
+            # The last checkpoint can represent completed updates awaiting evaluation.
+            if cursor and history[-1].get('pending_eval'):
+                result = evaluate_opd(model, args)
+                score = (result['wins_10k'], result['mean_clears_10k'])
+                emit(dict(event='evaluation', epoch=plan[cursor - 1].epoch, group=cursor, **result))
+                improved = score > best
+                best = max(best, score)
+                checkpoint(publish_best=improved)
+                continue
+            if cursor == len(plan):
+                break
+            group = plan[cursor]
+            started = time.monotonic()
+            data = load_student_group(group.paths)
+            rng = np.random.default_rng([args.seed, group.epoch, cursor, 1])
+            stats = update(model, optimizer, data, once, rng, lr_schedule=lambda step: student_lr(
+                group.steps_before + step, total, args.lr, warmup))
+            del data
+            if stats['optimizer_steps'] != group.steps_after - group.steps_before:
+                raise RuntimeError('student update count differs from the fixed epoch plan')
+            cursor += 1
+            pending = group.end_epoch and (group.epoch % args.eval_every == 0 or cursor == len(plan))
+            emit(dict(event='update', epoch=group.epoch, group=cursor, rows=group.rows,
+                      shards=[str(p) for p in group.paths], total_steps=group.steps_after,
+                      lr=optimizer.param_groups[0]['lr'], seconds=time.monotonic() - started,
+                      pending_eval=pending, **stats))
+            if group.end_epoch or cursor % args.checkpoint_every == 0 or stopping.is_set():
+                checkpoint()
+    print(json.dumps(dict(event='train_done', completed_groups=cursor, best_wins_10k=best[0],
+                          interrupted=stopping.is_set())), flush=True)
+    return 0
+
+
 def _train_from_shards(args, stopping, fresh_outputs):
-    if existing := next((path for path in fresh_outputs if path.exists()), None):
+    if not args.resume and (existing := next((path for path in fresh_outputs if path.exists()), None)):
         raise SystemExit(f"{existing} already exists; use a fresh trainer output directory")
     registry_digest = hashlib.sha256(args.preregistration.read_bytes()).hexdigest()
     ppo_temperatures = {}
@@ -1315,6 +1473,8 @@ def _train_from_shards(args, stopping, fresh_outputs):
         total = torch.cuda.get_device_properties(device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_memory_gib * 2**30 / total), device)
     torch.manual_seed(args.seed)
+    if args.student_512x16:
+        return train_student(args, stopping, ready, queue.replay_contract, device)
     rng = np.random.default_rng(args.seed)
     dev_seeds, _ = seed_splits(args.preregistration, args.eval_episodes)
     payload, model, _ = build_model_and_teacher(args, device)
@@ -1322,17 +1482,10 @@ def _train_from_shards(args, stopping, fresh_outputs):
     best = (-1, -1)
     history: list[dict] = []
 
-    def greedy_dev2():
-        summary, _ = evaluate_campaigns(
-            model.policy, dev_seeds, mode="model", workers=args.workers, device=args.device,
-            batch_size=args.eval_batch_size, max_decisions=args.max_decisions,
-            max_battle_actions=args.max_battle_actions)
-        return dict(dev2_wins=summary["wins"], dev2_mean_clears=summary["total_cleared"] / len(dev_seeds))
-
     replay = RolloutReplay(args.replay_window, args.seed) if args.replay_window else None
     settings = json.loads(json.dumps(vars(args), default=str))
     settings["clear_reward"] = REWARD.clear
-    training = dict(method="offline_student" if args.student_512x16 else "shard_opd", commit=git_commit(),
+    training = dict(method="shard_opd", commit=git_commit(),
                     settings=settings, gamma=1.0, single_battle=False, dual_critic=True,
                     xp_reward_scale=REWARD.xp_scale, xp_reward_cap=REWARD.xp_cap,
                     battle_timeout_as_defeat=REWARD.timeout_as_defeat, battle_timeout_penalty=REWARD.timeout_penalty,
@@ -1349,7 +1502,7 @@ def _train_from_shards(args, stopping, fresh_outputs):
             metrics_file.flush()
 
         if args.eval_baseline and not stopping.is_set():
-            emit(dict(iteration=0, **greedy_dev2()))
+            emit(dict(iteration=0, **evaluate_opd(model, args)))
         idle_since = None
         while not stopping.is_set() and (limit is None or iteration < limit):
             if args.follow_shards:
@@ -1373,8 +1526,6 @@ def _train_from_shards(args, stopping, fresh_outputs):
             shard_age = max(0.0, (time.time_ns() - mtime_ns) / 1e9)
             iteration += 1
             rollout = Rollout.load(shard)
-            if args.student_512x16:
-                validate_student_targets(rollout, shard)
             provenance = rollout.provenance or {}
             loaded = time.monotonic()
             replay_stats = {}
@@ -1389,8 +1540,6 @@ def _train_from_shards(args, stopping, fresh_outputs):
                           shard_weights_version=provenance.get("weights_version"),
                           shard_weights_mtime_ns=provenance.get("weights_mtime_ns"),
                           **replay_stats, **update(model, optimizer, rollout, args, rng))
-            if args.student_512x16 and not record["optimizer_steps"]:
-                raise RuntimeError(f"{shard}: no student optimizer steps")
             del rollout
             queue.seen.add(shard)
             record["update_seconds"] = time.monotonic() - loaded
@@ -1402,14 +1551,14 @@ def _train_from_shards(args, stopping, fresh_outputs):
             record.update(weights_version=version, weights_mtime_ns=published_mtime_ns)
             if iteration % args.eval_every == 0 or iteration == limit:
                 eval_started = time.monotonic()
-                record.update(greedy_dev2())
+                record.update(evaluate_opd(model, args))
                 record["eval_seconds"] = time.monotonic() - eval_started
             record["seconds_per_iter"] = time.monotonic() - started
-            if record.get("dev2_wins") is not None:
+            if record.get("eval_wins") is not None:
                 history.append(record)
                 snapshot = _snapshot_ppo_payload(payload, model, optimizer, training, iteration, record, history)
                 save_checkpoint(last_checkpoint_path(args.out), snapshot)
-                score = (record["dev2_wins"], record["dev2_mean_clears"])
+                score = (record["eval_wins"], record["eval_mean_clears"])
                 if score > best:
                     save_checkpoint(args.out, snapshot)
                     best = score
@@ -1417,7 +1566,7 @@ def _train_from_shards(args, stopping, fresh_outputs):
             elif not args.follow_shards:
                 history.append(record)
             emit(record)
-    print(json.dumps(dict(event="train_done", shards=iteration, best_dev2=best[0],
+    print(json.dumps(dict(event="train_done", shards=iteration, best_eval_wins=best[0],
                           weights_version=version, interrupted=stopping.is_set())), flush=True)
     return 0
 
@@ -1452,14 +1601,6 @@ def main(argv=None):
                     epochs=args.epochs, kl_limit=args.kl_limit, kl_window=args.kl_window, clip=CLIP, grad_clip=1.0,
                     value_loss_weight=args.value_weight, adam_betas=list(optimizer.defaults["betas"]),
                     adam_eps=optimizer.defaults["eps"])
-    def greedy_dev2():
-        summary, _ = evaluate_campaigns(
-            model.policy, dev_seeds, mode="model", workers=args.workers, device=args.device,
-            batch_size=args.eval_batch_size, max_decisions=args.max_decisions,
-            max_battle_actions=args.max_battle_actions,
-        )
-        return dict(dev2_wins=summary["wins"], dev2_mean_clears=summary["total_cleared"] / len(dev_seeds))
-
     def emit(metrics_file, record):
         line = json.dumps(record, allow_nan=False)
         print(line, flush=True)
@@ -1470,7 +1611,7 @@ def main(argv=None):
     history = []
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with metrics_path(args.out).open("w") as metrics_file:
-        baseline = greedy_dev2() if args.eval_baseline else None
+        baseline = evaluate_opd(model, args) if args.eval_baseline else None
         if baseline is not None:
             emit(metrics_file, dict(iteration=0, **baseline))
         infer = Inference(model, device, args.batch_size, use_fast=args.fast_inference,
@@ -1483,23 +1624,23 @@ def main(argv=None):
             seeds = seed_generator.next_batch(args.batch_size)
             rollout, rollout_metrics = collect(model, seeds, args, rng, infer=infer, teacher_infer=teacher_infer)
             record = dict(iteration=iteration, **rollout_metrics, **update(model, optimizer, rollout, args, rng),
-                          seed_first=seeds[0], seed_last=seeds[-1], dev2_wins=None, dev2_mean_clears=None)
+                          seed_first=seeds[0], seed_last=seeds[-1], eval_wins=None, eval_mean_clears=None)
             del rollout
             # Evaluate the final iteration too so short runs produce both checkpoints.
             if iteration % args.eval_every == 0 or iteration == args.iterations:
-                record.update(greedy_dev2())
-            early_stop = (args.early_stop_dev2_drop is not None and iteration == 2 * args.eval_every
-                          and baseline["dev2_wins"] - record["dev2_wins"] > args.early_stop_dev2_drop)
+                record.update(evaluate_opd(model, args))
+            early_stop = (args.early_stop_win_drop is not None and iteration == 2 * args.eval_every
+                          and baseline["eval_wins"] - record["eval_wins"] > args.early_stop_win_drop)
             if early_stop:
-                record["early_stop_reason"] = "second_dev2_eval_below_baseline"
+                record["early_stop_reason"] = "second_eval_below_baseline"
             if device.type == "cuda":
                 record["cuda_peak_reserved_mib"] = torch.cuda.max_memory_reserved(device) / 2**20
             record["seconds_per_iter"] = time.monotonic() - started
             history.append(record)
-            if record["dev2_wins"] is not None:
+            if record["eval_wins"] is not None:
                 snapshot = _snapshot_ppo_payload(payload, model, optimizer, training, iteration, record, history)
                 save_checkpoint(last_checkpoint_path(args.out), snapshot)
-                score = (record["dev2_wins"], record["dev2_mean_clears"])
+                score = (record["eval_wins"], record["eval_mean_clears"])
                 if score > best:
                     save_checkpoint(args.out, snapshot)
                     best = score

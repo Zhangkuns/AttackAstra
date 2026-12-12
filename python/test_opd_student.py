@@ -26,7 +26,8 @@ class StudentTests(unittest.TestCase):
         self.assertEqual((args.distill_loss, args.kl_limit), ("forward_kl", 0))
         for extra in (["--init", "old.pt"], ["--kl-limit", ".05"], ["--follow-shards"],
                       ["--publish-weights", "live.pt"], ["--frozen-teacher"],
-                      ["--eval-baseline", "--early-stop-dev2-drop", "1"]):
+                      ["--eval-baseline", "--early-stop-win-drop", "1"], ["--eval-episodes", "256"],
+                      ["--replay-window", "4"], ["--mix-shards", "0"], ["--checkpoint-every", "0"]):
             with self.subTest(extra=extra), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(self.argv + extra)
 

@@ -299,8 +299,11 @@ class LegendOPDTests(unittest.TestCase):
 
     def test_seeds_exclude_every_non_train_split(self):
         registry = json.loads(REGISTRY.read_text())["splits"]
-        dev2, held_out = seed_splits(REGISTRY, 256)
-        self.assertEqual(dev2, [row["campaign_seed"] for row in registry["dev2"]["entries"]][:256])
+        seeds, held_out = seed_splits(REGISTRY, 10000)
+        self.assertEqual(seeds, list(range(85_000_000_000_000, 85_000_000_010_000)))
+        self.assertTrue(held_out.issuperset(seeds))
+        with self.assertRaises(ValueError):
+            seed_splits(REGISTRY, 256)
         for split in ("dev", "dev2", "acceptance", "final"):
             for row in registry[split]["entries"]:
                 seed = row["campaign_seed"]
@@ -912,7 +915,7 @@ class LegendOPDTests(unittest.TestCase):
             )
             record = json.loads(metrics_path(out).read_text())
             self.assertEqual(record["iteration"], 1)
-            self.assertIsInstance(record["dev2_wins"], int)
+            self.assertIsInstance(record["eval_wins"], int)
             self.assertGreater(record["searched_rows"], 0)
             self.assertGreater(record["optimizer_steps"], 0)
             for name in ("rev_kl", "anchor_kl", "value_mse", "override_rate", "rollout_win_rate",
