@@ -44,7 +44,7 @@ class _ResidualNorm(torch.autograd.Function):
         d = x.size(-1)
         rows = x.numel() // d
         if (not x.is_cuda or x.dtype != torch.float32 or delta.dtype != torch.bfloat16
-                or x.shape != delta.shape or d not in (64, 512) or rows % 8
+                or x.shape != delta.shape or d not in (64, 512, 1024) or rows % 8
                 or w.shape != (d,) or bias.shape != (d,)
                 or not all(t.is_contiguous() and t.device == x.device for t in (x, delta, w, bias))):
             raise ValueError('unsupported student residual layout')
@@ -110,21 +110,33 @@ def linear_gelu(x, linear):
 
 
 def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu, fp8=False):
-    if fp8 in ('mx', 'mx-sr'):
+    if fp8 in ('mx', 'mx-sr', 'mx-ffn', 'mx-w1', 'mx-w2', 'mx-sr-w1'):
         from student_mx import mx_linear
-        sr = fp8 == 'mx-sr'
+        sr = fp8.startswith('mx-sr')
+        warps = {'mx-w1': 1, 'mx-sr-w1': 1, 'mx-w2': 2}.get(fp8, 4)
         for layer in layers:
             def project(y, linear):
-                return mx_linear(y, linear, norm=layer.ln1 if linear is layer.qkv else None, sr=sr)
+                return mx_linear(y, linear, norm=layer.ln1 if linear is layer.qkv else None, sr=sr, warps=warps)
 
-            x = x + layer.attn_delta(x, None, mask, shared_bias=shared_bias, normalized=True, linear_fn=project)
-            hidden = mx_linear(x, layer.ffn[0], norm=layer.ln2, sr=sr)
-            x = x + mx_linear(hidden, layer.ffn[3], gelu=True, sr=sr)
+            ffn_only = fp8 == 'mx-ffn'
+            x = x + layer.attn_delta(x, None, mask, shared_bias=shared_bias, normalized=not ffn_only,
+                                     linear_fn=None if ffn_only else project)
+            hidden = mx_linear(x, layer.ffn[0], norm=layer.ln2, sr=sr, warps=warps)
+            x = x + mx_linear(hidden, layer.ffn[3], gelu=True, sr=sr, warps=warps)
         return x
     linear = None
-    if fp8:
+    if fp8 in ('mx-fwd', 'mx-dx'):
+        from functools import partial
+        from student_mx import mixed_linear
+        linear = partial(mixed_linear, mx_dx=fp8 == 'mx-dx')
+    elif fp8 == 'mx-residual':
+        from student_mx import mx_linear
+        linear = mx_linear
+    elif fp8 is True:
         from student_fp8 import fp8_linear
         linear = fp8_linear
+    elif fp8:
+        raise ValueError('unknown student precision')
     # Carry the previous FFN delta across the layer boundary to fuse the next LN1.
     delta = None
     for layer in layers:

@@ -48,3 +48,31 @@ class MXTests(unittest.TestCase):
                     refs = torch.autograd.grad(ref, params, dy)
                     for a, b in zip((y, *grads), (ref, *refs), strict=True):
                         self.assertLess(((a.float() - b.float()).norm() / b.float().norm()).item(), 0.10)
+
+    def test_pack_launches_and_skipping_transpose(self):
+        from student_mx import _pair
+        x = torch.randn(1024, 2048, device='cuda', dtype=torch.bfloat16)
+        for grad in (False, True):
+            a, t, _, db = _pair(x, gradient=grad)
+            for w in (1, 2):
+                b, u, _, bias = _pair(x, gradient=grad, warps=w)
+                for ref, got in zip(a + t, b + u):
+                    self.assertTrue(torch.equal(ref.view(torch.uint8), got.view(torch.uint8)))
+                if grad:
+                    torch.testing.assert_close(bias, db)
+            b, u, _, _ = _pair(x, gradient=grad, transpose=False)
+            self.assertIsNone(u)
+            self.assertTrue(torch.equal(decode(a), decode(b)))
+
+    def test_partial_backward(self):
+        from student_mx import mixed_linear
+        layer = torch.nn.Linear(512, 2048, device='cuda')
+        x = torch.randn(4, 128, 512, device='cuda', dtype=torch.bfloat16, requires_grad=True)
+        dy = torch.randn(4, 128, 2048, device='cuda', dtype=torch.bfloat16)
+        for use_dx in (False, True):
+            y = mixed_linear(x, layer, mx_dx=use_dx)
+            dx, dw, db = torch.autograd.grad(y, (x, layer.weight, layer.bias), dy)
+            torch.testing.assert_close(dw, (dy.flatten(0, 1).T @ x.flatten(0, 1)).float())
+            torch.testing.assert_close(db, dy.float().sum((0, 1)))
+            ref = dy @ layer.weight.bfloat16()
+            self.assertLess(((dx - ref).float().norm() / ref.float().norm()).item(), 0.06 if use_dx else 1e-6)

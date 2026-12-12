@@ -66,15 +66,16 @@ def _pack(X, Q, S, QT, ST, Sums, Seed, TransSeed, M: tl.constexpr, K: tl.constex
         q, e = _encode(x, idx, Seed)
         tl.store(Q + idx, q)
         tl.store(S + scale_idx, e)
-    # Requantize the values actually used in forward, not the original X.
-    if Sums is None:
-        value = q.to(tl.float32) * (e << 23).to(tl.float32, bitcast=True)[:, None]
-    else:
-        # dY has no forward counterpart. Cast both orientations from the original.
-        value = x
-    qt, et = _encode(tl.trans(value), trans, TransSeed)
-    tl.store(QT + trans, qt)
-    tl.store(ST + _swizzle(cols, i, M), et)
+    if QT is not None:
+        # Requantize the values actually used in forward, not the original X.
+        if Sums is None:
+            value = q.to(tl.float32) * (e << 23).to(tl.float32, bitcast=True)[:, None]
+        else:
+            # dY has no forward counterpart. Cast both orientations from the original.
+            value = x
+        qt, et = _encode(tl.trans(value), trans, TransSeed)
+        tl.store(QT + trans, qt)
+        tl.store(ST + _swizzle(cols, i, M), et)
 
 
 def _seed(x, enabled):
@@ -82,25 +83,27 @@ def _seed(x, enabled):
     return torch.randint(2**31 - 1, (), device=x.device, dtype=torch.int32) if enabled else None
 
 
-def _pair(x, *, norm=None, gelu=False, gradient=False, sr=False):
+def _pair(x, *, norm=None, gelu=False, gradient=False, sr=False, transpose=True, warps=4):
     m, k = x.shape
     if not x.is_cuda or not x.is_contiguous() or not m or not k or m % 128 or k % 128:
         raise ValueError('MXFP8 requires nonempty contiguous CUDA matrices aligned to 128')
     q = torch.empty_like(x, dtype=torch.float8_e4m3fn)
-    qt = q.new_empty(k, m)
+    qt = q.new_empty(k, m) if transpose else None
     s = x.new_empty(m * k // 32, dtype=torch.uint8)
-    st = torch.empty_like(s)
+    st = torch.empty_like(s) if transpose else None
     sums = x.new_empty((m // 32, k), dtype=torch.float32) if gradient else None
     stats = ()
     if norm is not None:
         w, b, eps = norm
-        if k != 512 or x.dtype != torch.float32:
-            raise ValueError('expected FP32 student residual of width 512')
+        if k not in (512, 1024) or x.dtype != torch.float32:
+            raise ValueError('expected FP32 student residual of width 512 or 1024')
         stats = (x.new_empty(m, 1), x.new_empty(m, 1))
         _norm_pack[(m // 4,)](x, w, b, *stats, q, s, eps, k)
-    _pack[(m // 32, k // 32)](x, q, s, qt, st, sums, _seed(x, sr and gradient), _seed(x, sr),
-                               m, k, gelu, norm is not None)
-    return (q, s.view(torch.float8_e8m0fnu)), (qt, st.view(torch.float8_e8m0fnu)), stats, (
+    if norm is None or transpose:
+        _pack[(m // 32, k // 32)](x, q, s, qt, st, sums, _seed(x, sr and gradient), _seed(x, sr),
+                                   m, k, gelu, norm is not None, num_warps=warps)
+    other = (qt, st.view(torch.float8_e8m0fnu)) if transpose else None
+    return (q, s.view(torch.float8_e8m0fnu)), other, stats, (
         sums.sum(0) if gradient else None)
 
 
@@ -111,11 +114,12 @@ def _mm(a, b, dtype, bias=None):
 
 class _MXLinear(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, w, b, nw, nb, eps, gelu, sr):
+    def forward(ctx, x, w, b, nw, nb, eps, gelu, sr, warps):
         flat = x.reshape(-1, w.size(1)).contiguous()
         norm = None if nw is None else (nw, nb, eps)
-        a, at, stats, _ = _pair(flat, norm=norm, gelu=gelu, sr=sr)
-        weight, wt, _, _ = _pair(w, sr=sr)
+        a, at, stats, _ = _pair(flat, norm=norm, gelu=gelu, sr=sr, warps=warps)
+        weight, wt, _, _ = _pair(w, sr=sr, warps=warps)
+        ctx.warps = warps
         ctx.save_for_backward(*at, *wt, flat if gelu or norm else None, nw, nb, *stats)
         ctx.gelu, ctx.sr, ctx.dtype = gelu, sr, x.dtype
         return _mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
@@ -123,7 +127,7 @@ class _MXLinear(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad):
         a, sa, w, sw, x, nw, nb, *stats = ctx.saved_tensors
-        g, gt, _, db = _pair(grad.reshape(-1, grad.size(-1)).contiguous(), gradient=True, sr=ctx.sr)
+        g, gt, _, db = _pair(grad.reshape(-1, grad.size(-1)).contiguous(), gradient=True, sr=ctx.sr, warps=ctx.warps)
         dx = _mm(g, (w, sw), ctx.dtype)
         dw = _mm(gt, (a, sa), torch.float32)
         dnw = dnb = None
@@ -132,12 +136,42 @@ class _MXLinear(torch.autograd.Function):
                 dx, x, [x.size(1)], *stats, nw, nb, [True, True, True])
         elif ctx.gelu:
             dx = torch.ops.aten.gelu_backward(dx, x)
-        return dx.view(*grad.shape[:-1], a.size(0)), dw, db, dnw, dnb, None, None, None
+        return dx.view(*grad.shape[:-1], a.size(0)), dw, db, dnw, dnb, None, None, None, None
 
 
-def mx_linear(x, linear, *, norm=None, gelu=False, sr=False):
+def mx_linear(x, linear, *, norm=None, gelu=False, sr=False, warps=4):
     if (norm is not None and gelu) or x.size(-1) != linear.in_features:
         raise ValueError('incompatible MXFP8 projection')
     params = (None, None, None) if norm is None else (norm.weight, norm.bias, norm.eps)
     with torch.cuda.device(x.device):
-        return _MXLinear.apply(x, linear.weight, linear.bias, *params, gelu, sr)
+        return _MXLinear.apply(x, linear.weight, linear.bias, *params, gelu, sr, warps)
+
+
+class _MixedLinear(torch.autograd.Function):
+    """MX forward; use original BF16 operands for dW and optionally dX."""
+
+    @staticmethod
+    def forward(ctx, x, w, b, mx_dx):
+        flat = x.reshape(-1, w.size(1)).contiguous()
+        a = _pair(flat, transpose=False)[0]
+        weight, wt, _, _ = _pair(w, transpose=mx_dx)
+        ctx.save_for_backward(flat, *(wt if mx_dx else (w.bfloat16(),)))
+        ctx.mx_dx = mx_dx
+        return _mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
+
+    @staticmethod
+    def backward(ctx, grad):
+        flat, *w = ctx.saved_tensors
+        dy = grad.reshape(-1, grad.size(-1)).contiguous().bfloat16()
+        if ctx.mx_dx:
+            g, _, _, db = _pair(dy, gradient=True, transpose=False)
+            dx = _mm(g, w, torch.bfloat16)
+        else:
+            db = dy.sum(0, dtype=torch.float32)
+            dx = dy @ w[0]
+        return dx.view(*grad.shape[:-1], flat.size(1)), dy.T @ flat, db, None
+
+
+def mixed_linear(x, linear, *, mx_dx):
+    with torch.cuda.device(x.device):
+        return _MixedLinear.apply(x.bfloat16(), linear.weight, linear.bias, mx_dx)
