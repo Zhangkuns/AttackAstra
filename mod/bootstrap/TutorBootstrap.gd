@@ -176,6 +176,14 @@ func _start_capture_when_ready(tutor: Node, native_available: bool) -> void:
 
 
 func _ready() -> void:
-	# The bootstrap's only job was mounting and instantiating. Freeing it keeps
-	# `/root` free of a node the game does not know about.
+	var size: Variant = ProjectSettings.get_setting("astra_tutor/startup_window_size", null)
+	if size is Vector2i and size.x > 0 and size.y > 0 and DisplayServer.get_name() != "headless":
+		# RootScene applies the game's preset in _ready. Override it only once.
+		await get_tree().process_frame
+		var window := get_window()
+		var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+		if window.mode == Window.MODE_WINDOWED and usable.size.x >= size.x and usable.size.y >= size.y:
+			window.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+			window.size = size
+			window.position = usable.get_center() - window.size / 2
 	queue_free()

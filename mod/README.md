@@ -307,6 +307,12 @@ slots free. It yields to the game's unit and description panels and returns when
 both close, respecting F9. Board marks remain visible. Scroll and summon labels
 describe returned actions; this UI does not add actions to the live legal mask.
 
+For a custom windowed launch size, set `startup_window_size=Vector2i(1600, 900)`
+under `[astra_tutor]` in the game's `override.cfg`. The bootstrap applies it once
+after the game's presets, centers the window and enables fractional scaling.
+Fullscreen, headless and smaller displays skip it. Remove that key to use only
+the game's own presets. This option needs the updated loose bootstrap script.
+
 Intuition is the default. F8 selects Coach for each subsequent settled decision;
 F7 searches just the current decision. During targeting and resolution the route
 stays fixed and F7/F8 wait for the player to return to idle (press again then).
