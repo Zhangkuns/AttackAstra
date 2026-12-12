@@ -868,6 +868,8 @@ def parse_args(argv=None):
     parser.add_argument("--microbatch", type=int, help="gradient accumulation to bound CUDA memory; default 64 or full student batch with sufficient CUDA budget")
     parser.add_argument('--student-prefetch', action='store_true',
                         help='load one upcoming student group concurrently in host RAM')
+    parser.add_argument('--student-async-save', action='store_true',
+                        help='write one frozen CPU checkpoint concurrently with the next student group')
     parser.add_argument('--student-cuda-graph', action='store_true',
                         help='capture full student forward-KL batches; requires CUDA and microbatch=minibatch')
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
@@ -889,6 +891,8 @@ def parse_args(argv=None):
             args.microbatch = min(args.minibatch, 1024)
     if args.student_prefetch and not args.student_512x16:
         parser.error('--student-prefetch requires --student-512x16')
+    if args.student_async_save and not args.student_512x16:
+        parser.error('--student-async-save requires --student-512x16')
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
@@ -1465,6 +1469,32 @@ def evaluate_opd(model, args):
                 mean_clears_10k=summary['total_cleared'] / EPISODES)
 
 
+@contextmanager
+def student_writer(enabled):
+    # Keep at most one immutable CPU snapshot in flight, inside the trainer lock.
+    pending = None
+
+    def drain():
+        nonlocal pending
+        if pending is not None:
+            previous, pending = pending, None
+            previous.result()
+
+    def publish(path, snapshot):
+        nonlocal pending
+        drain()
+        if pool is None:
+            save_checkpoint(path, snapshot)
+        else:
+            pending = pool.submit(save_checkpoint, path, snapshot)
+
+    with (ThreadPoolExecutor(max_workers=1) if enabled else nullcontext()) as pool:
+        try:
+            yield publish, drain
+        finally:
+            drain()
+
+
 def train_student(args, stopping, ready, source_contract, device):
     plan, digest = student_plan([path for path, _ in ready], args)
     total = plan[-1].steps_after
@@ -1473,6 +1503,8 @@ def train_student(args, stopping, ready, source_contract, device):
         raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
     settings = json.loads(json.dumps(vars(args), default=str))
     settings.pop('resume')
+    if not args.student_async_save:
+        settings.pop('student_async_save')
     if not args.student_prefetch:
         settings.pop('student_prefetch')
     if not args.student_cuda_graph:
@@ -1508,6 +1540,7 @@ def train_student(args, stopping, ready, source_contract, device):
         os.replace(tmp, log)
 
     def checkpoint(*, publish_best=False):
+        drain()
         snapshot = _snapshot_ppo_payload(base, model, optimizer, training, cursor, history[-1], history)
         snapshot['student_state'] = dict(
             contract=contract, completed_groups=cursor, steps=plan[cursor - 1].steps_after,
@@ -1516,14 +1549,15 @@ def train_student(args, stopping, ready, source_contract, device):
         # Do not acknowledge a new best in last until its file is durable.
         if publish_best:
             save_checkpoint(args.out, snapshot)
-        save_checkpoint(last, snapshot)
+        publish(last, snapshot)
 
     once = copy.copy(args)
     once.epochs = 1  # update() shuffles the union of the group's rows exactly once.
     graph = StudentGraph(model, once) if args.student_cuda_graph else None
     loader = ThreadPoolExecutor(max_workers=1) if args.student_prefetch else nullcontext()
     next_group = None
-    with loader as pool, log.open('a' if args.resume else 'x') as metrics:
+    with loader as pool, log.open('a' if args.resume else 'x') as metrics, \
+            student_writer(args.student_async_save) as (publish, drain):
         def emit(record):
             history.append(record)
             line = json.dumps(record, allow_nan=False)
@@ -1536,6 +1570,7 @@ def train_student(args, stopping, ready, source_contract, device):
         while not stopping.is_set():
             # The last checkpoint can represent completed updates awaiting evaluation.
             if cursor and history[-1].get('pending_eval'):
+                drain()
                 result = evaluate_opd(model, args)
                 score = (result['wins_10k'], result['mean_clears_10k'])
                 emit(dict(event='evaluation', epoch=plan[cursor - 1].epoch, group=cursor, **result))

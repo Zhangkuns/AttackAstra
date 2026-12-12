@@ -1,0 +1,9 @@
+{
+  "id":"student-gpu-b2048-v1", "commit":"930d9bbd28bce93fcd02e9e28a6f0a5f6342aaf2",
+  "baseline_spec":"harness/experiments/student-gpu-b1024-v1/spec.json",
+  "single_variable":"batch", "gpu_memory_gib":56,
+  "output":".local/offline-training/student-gpu-b2048-v1",
+  "config":{"batch":2048,"warmup_steps":10,"extra_args":[]},
+  "notes":"bench_student.py real pilot group 1, no accumulation, double physical batch. Infrastructure only.",
+  "acceptance":{"metric":"rows_s", "pass":">5280.08", "fail":"<=5280.08", "notes":"Exceed observed b1024 throughput after warmup; no quality claim."}
+}

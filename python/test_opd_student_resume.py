@@ -75,12 +75,14 @@ class StudentResumeTests(unittest.TestCase):
                        greedy=True, search_expansions=0)
         return summary, [dict(seed=seed) for seed in seeds]
 
-    def train(self, out, *, interrupt=False, resume=False, prefetch=False):
+    def train(self, out, *, interrupt=False, resume=False, prefetch=False, async_save=False):
         argv = ["--student-512x16", "--train-from", str(self.shards), "--out", str(out),
                 "--device", "cpu", "--mix-shards", "2", "--epochs", "2", "--minibatch", "3",
                 "--microbatch", "2", "--checkpoint-every", "1", "--eval-every", "1"]
         if prefetch:
             argv.append('--student-prefetch')
+        if async_save:
+            argv.append('--student-async-save')
         args = opd.parse_args(argv + (["--resume"] if resume else []))
         stopping = Event()
         update = opd.update
@@ -99,12 +101,21 @@ class StudentResumeTests(unittest.TestCase):
                 patch.object(opd, "update", track_update), redirect_stdout(io.StringIO()):
             self.assertEqual(opd.train_from_shards(args, stopping), 0)
 
-    def test_prefetch_keeps_order_and_resume(self):
+    def test_async_save_propagates_last_error_on_exit(self):
+        with patch.object(opd, 'save_checkpoint', side_effect=OSError('disk full')), \
+                self.assertRaisesRegex(OSError, 'disk full'):
+            self.train(self.out, interrupt=True, async_save=True)
+        self.assertFalse(last_checkpoint_path(self.out).exists())
+
+    def test_async_save_keeps_order_and_resume(self):
+        self.test_prefetch_keeps_order_and_resume(async_save=True)
+
+    def test_prefetch_keeps_order_and_resume(self, async_save=False):
         baseline = self.out.with_name('sync.pt')
         self.train(baseline)
         groups, self.groups = self.groups, []
-        self.train(self.out, interrupt=True, prefetch=True)
-        self.train(self.out, resume=True, prefetch=True)
+        self.train(self.out, interrupt=True, prefetch=True, async_save=async_save)
+        self.train(self.out, resume=True, prefetch=True, async_save=async_save)
         self.assertEqual(groups, self.groups)
         expected = load_checkpoint(last_checkpoint_path(baseline))
         actual = load_checkpoint(last_checkpoint_path(self.out))
