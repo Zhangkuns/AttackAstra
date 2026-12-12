@@ -1,0 +1,59 @@
+{
+  "mode": "model",
+  "episodes": 10000,
+  "wins": 5215,
+  "win_rate": 0.5215,
+  "wilson_95": [
+    0.5117026846431458,
+    0.5312808028203101
+  ],
+  "first_battle_wins": 9513,
+  "truncated": 302,
+  "total_cleared": 90644,
+  "cleared_histogram": {
+    "0": 487,
+    "1": 372,
+    "2": 670,
+    "3": 249,
+    "4": 230,
+    "5": 533,
+    "6": 214,
+    "7": 191,
+    "8": 242,
+    "9": 26,
+    "10": 52,
+    "11": 1519,
+    "12": 5215
+  },
+  "decisions": 1899888,
+  "search_expansions": 0,
+  "seconds": 93.14396480598953,
+  "greedy": true,
+  "commit": "e1a824baef54b55e101a5deea4c6a7f5f3ef46bf",
+  "code_commit": "79fc67a667191c0dad233dd21f37e96520ad531f",
+  "cohort": "dagger-ablation-10k-heldout-v1",
+  "plan": {
+    "rows": 12874786,
+    "groups": 134,
+    "steps": 25210
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "manifests": "ba07a6b60baa55810c86b16c2bb11fbe8003b3263e7ee481cf602aa2508490d3",
+    "selected_inventory": "6c030c823417d5245f56126eb3837f0f6ee3a0fa6bd57848a818c9ea8304aca6",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c",
+    "libtriton.so": "593ae88c64a15230fdf84dd7a792b590496b614f0f09e2f9079745a0c4d9289e",
+    "ptxas-blackwell": "983b0e9283855979f42cebfd80d43f9b6e786eb84f03f7570bf941c4d3a3c461",
+    "nvidia-smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "best": "8a712f2a2e138a246c3ab825c187fa9dd4462da879cfe18f55fa74a9e67d700f",
+    "last": "11d7023f37d1a238895f24be815dfd0fb123df97ac7e50b08aa231142795a09a",
+    "rows": "6ddbc4fb1a01348e12b83b2e1b658ffb13a53fb3d30f278eac8fe046f295f6a5"
+  },
+  "train_including_selection_s": 1767.3478516729083,
+  "peak_reserved_mib": 35544.0
+}
