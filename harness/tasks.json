@@ -1409,7 +1409,8 @@
       "id": "student-fp8-pilot-v1",
       "title": "Run matched BF16 and E4M3 training and paired greedy 10k trials only after numerical acceptance",
       "owner": "generator",
-      "status": "running",
+      "status": "done",
+      "outcome": "cc7cd96 FAIL: throughput 6516.27 vs 7620.72 rows/s (-14.49%); 373 vs 355 victories, 7430 vs 7441 first. Both paired intervals include zero.",
       "depends_on": ["student-fp8-numerics-v1"],
       "acceptance": {"metric": "trial_score", "pass": ">=1", "fail": "<0"},
       "artifacts": ["harness/experiments/student-bf16-control-v1", "harness/experiments/student-fp8-pilot-v1"]
@@ -1418,10 +1419,20 @@
       "id": "student-mx-numerics-v1",
       "title": "Measure fused native MXFP8 and the incremental stochastic rounding recipe on frozen graph batches",
       "owner": "generator",
-      "status": "pending",
+      "status": "done",
+      "outcome": "7af1b80 both PASS: max mean KL 0.001301, agreement >=98%, max layer gradient relative L2 0.1591 / 0.1649 with SR.",
       "depends_on": ["student-fp8-numerics-v1"],
       "acceptance": {"metric": "numerics_ok", "pass": ">=1", "fail": "<1"},
       "artifacts": ["harness/experiments/student-mx-numerics-v1", "harness/experiments/student-mx-sr-numerics-v1"]
+    },
+    {
+      "id": "dagger-student-512x16-mx-e1-v1",
+      "title": "Full fused MXFP8 epoch one and 10k quality comparison with BF16 e1a824b",
+      "owner": "generator",
+      "status": "pending",
+      "depends_on": ["student-mx-numerics-v1"],
+      "acceptance": {"metric": "wins", "pass": ">=5315", "fail": "<=5115"},
+      "artifacts": ["harness/experiments/dagger-student-512x16-mx-e1-v1"]
     }
   ]
 }
