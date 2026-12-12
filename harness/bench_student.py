@@ -24,6 +24,48 @@ def write(path, obj):
         print(json.dumps(obj, indent=2, allow_nan=False), file=f)
 
 
+def profile_update(out, args, data, model, opt):
+    """Profile a single warmed step. Do not use instrumented durations for throughput."""
+    import cProfile
+    import pstats
+
+    order = np.random.default_rng([0, 1, 0, 1]).permutation(len(data.obs))
+
+    def step(n):
+        idx = order[n * args.minibatch:(n + 1) * args.minibatch]
+        part = opd.RolloutReplay.concatenate([(None, data, idx)])
+        stats = opd.update(model, opt, part, args, np.random.default_rng(n))
+        torch.cuda.synchronize()
+        return stats
+
+    for i in range(4):
+        step(i)
+    cpu = cProfile.Profile()
+    cpu.runcall(step, 4)
+    stats = pstats.Stats(cpu)
+    top = sorted(stats.stats.items(), key=lambda kv: -kv[1][2])[:15]
+    calls = [dict(name=k[2], calls=v[1], self_ms=v[2] * 1000) for k, v in top]
+    with torch.profiler.profile(activities=[torch.profiler.ProfilerActivity.CUDA]) as prof:
+        metrics = step(5)
+    trace = out / 'trace.json'
+    prof.export_chrome_trace(str(trace))
+    with (out / 'metrics.jsonl').open('x') as f:
+        print(json.dumps(metrics, allow_nan=False), file=f)
+    events = json.loads(trace.read_text())['traceEvents']
+    kernels = [e for e in events if e.get('cat') == 'kernel']
+    copies = [e for e in events if e.get('cat') == 'gpu_memcpy']
+    sync = [e for e in events if e.get('cat') == 'cuda_runtime' and 'Synchronize' in e['name']]
+    span = max(e['ts'] + e['dur'] for e in kernels) - min(e['ts'] for e in kernels)
+    result = dict(json.loads((out / 'start.json').read_text()), trace_sha256=digest(trace),
+                  kernels=len(kernels), kernel_ms=sum(e['dur'] for e in kernels) / 1000,
+                  kernel_span_ms=span / 1000, copies=len(copies),
+                  copy_ms=sum(e['dur'] for e in copies) / 1000, sync_calls=len(sync),
+                  sync_ms=sum(e['dur'] for e in sync) / 1000, cpu_top=calls,
+                  preview_ms=sum(v[2] for k, v in stats.stats.items() if k[2] == 'dense_previews') * 1000)
+    write(out / 'eval.json', result)
+    print({k: v for k, v in result.items() if k.endswith('_ms') or k in ('kernels', 'copies')})
+
+
 def evaluate(out, spec):
     # Independent wall clock + device samples, not the trainer's loss or throughput.
     start = json.loads((out / 'start.json').read_text())
@@ -92,6 +134,8 @@ def main(exp):
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
                                    torch=torch.__version__, gpu=torch.cuda.get_device_name()))
+    if cfg.get('profile'):
+        return profile_update(out, args, opd.load_student_group(plan[0].paths), model, opt)
     steps = []
     opt.register_step_post_hook(lambda *_: steps.append(time.time()))
     torch.cuda.synchronize()

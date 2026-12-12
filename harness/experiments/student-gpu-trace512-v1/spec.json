@@ -1,0 +1,8 @@
+{
+  "id":"student-gpu-trace512-v1", "commit":"4b5f6437585a80a5654eeab6735ffa7d9172ec52",
+  "baseline_spec":"harness/experiments/student-gpu-trace64-v1/spec.json",
+  "single_variable":"microbatch", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-gpu-trace512-v1",
+  "config":{"microbatch":512, "profile":true, "extra_args":[]},
+  "acceptance":{"metric":"kernels", "pass":">0", "fail":"<=0", "notes":"Trace available only; diagnostic, not throughput. Pilot group 1, 4 warm steps, cProfile step 5 and Kineto CUDA step 6."}
+}

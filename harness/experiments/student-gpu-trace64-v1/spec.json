@@ -1,0 +1,7 @@
+{
+  "id":"student-gpu-trace64-v1", "commit":"4b5f6437585a80a5654eeab6735ffa7d9172ec52",
+  "single_variable":"microbatch", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-gpu-trace64-v1",
+  "config":{"microbatch":64, "profile":true, "extra_args":[]},
+  "acceptance":{"metric":"kernels", "pass":">0", "fail":"<=0", "notes":"Trace available only; diagnostic, not throughput. Pilot group 1, 4 warm steps, cProfile step 5 and Kineto CUDA step 6."}
+}

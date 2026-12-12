@@ -1,0 +1,30 @@
+{
+  "commit": "4b5f6437585a80a5654eeab6735ffa7d9172ec52",
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5"
+  },
+  "rows": 117639,
+  "steps": 115,
+  "median_step_ms": 243.43538284301758,
+  "planned_pilot_steps": 987,
+  "load_s": 1.2166812419891357,
+  "group_s": 31.102872848510742,
+  "group_rows_s": 3782.255117492555,
+  "group_gpu_pct": 88.53846153846153,
+  "measured_s": 25.509397268295288,
+  "samples": 128,
+  "gpu_pct": 98.140625,
+  "rows_s": 4210.173955520398,
+  "peak_device_mib": 45071.0,
+  "mean_w": 419.91546875000006,
+  "cpu_s": 29.869535049,
+  "gpu_csv_sha256": "7efa32a66e46785616294c45fdd8de78ef5c0b17ab6bc83dec783eda061f3de3",
+  "times_sha256": "10d83b1daf2934cbfebfcba6ae0d452ecb4f45b69fbfa19bcf6f60e57cb1e631",
+  "target_met": 1
+}
