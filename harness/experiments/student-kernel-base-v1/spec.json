@@ -1,0 +1,8 @@
+{
+  "id":"student-kernel-base-v1", "commit":"5d5d9d236c25053cebdd7610bb0cb6a377af38cd",
+  "single_variable":"blas", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-kernel-base-v1",
+  "config":{"batch":512,"warmup_steps":10,"blas":"cublas","extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead"]},
+  "notes":"Real pilot group 1. Re-establish optimized CUDA 512 baseline with explicit cuBLAS preference.",
+  "acceptance":{"metric":"rows_s","pass":">7000","fail":"<=7000"}
+}

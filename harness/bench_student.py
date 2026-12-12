@@ -31,11 +31,14 @@ def profile_update(out, args, data, model, opt):
     import pstats
 
     order = np.random.default_rng([0, 1, 0, 1]).permutation(len(data.obs))
+    graph = opd.StudentGraph(model, args) if args.student_cuda_graph else None
 
     def step(n):
         idx = order[n * args.minibatch:(n + 1) * args.minibatch]
         part = opd.RolloutReplay.concatenate([(None, data, idx)])
-        stats = opd.update(model, opt, part, args, np.random.default_rng(n))
+        stats = opd.update(model, opt, part, args, np.random.default_rng(n), student_graph=graph)
+        if graph and stats['graph_steps'] != 1:
+            raise RuntimeError('profile did not replay the graph')
         torch.cuda.synchronize()
         return stats
 
@@ -57,7 +60,14 @@ def profile_update(out, args, data, model, opt):
     copies = [e for e in events if e.get('cat') == 'gpu_memcpy']
     sync = [e for e in events if e.get('cat') == 'cuda_runtime' and 'Synchronize' in e['name']]
     span = max(e['ts'] + e['dur'] for e in kernels) - min(e['ts'] for e in kernels)
+    families = {}
+    for kernel in kernels:
+        name = kernel['name'].lower()
+        family = next((key for key in ('gemm', 'layernorm', 'layer_norm', 'gelu', 'copy_kernel',
+                                       'add_kernel', 'flash_attn', 'fused_norm') if key in name), 'other')
+        families[family] = families.get(family, 0) + kernel['dur'] / 1000
     result = dict(json.loads((out / 'start.json').read_text()), trace_sha256=digest(trace),
+                  kernel_family_ms=families,
                   kernels=len(kernels), kernel_ms=sum(e['dur'] for e in kernels) / 1000,
                   kernel_span_ms=span / 1000, copies=len(copies),
                   copy_ms=sum(e['dur'] for e in copies) / 1000, sync_calls=len(sync),
@@ -125,6 +135,8 @@ def main(exp):
     args.out = out / 'unused.pt'
     device = torch.device(args.device)
     torch.set_num_threads(args.torch_threads)
+    if cfg.get('blas'):
+        torch.backends.cuda.preferred_blas_library(cfg['blas'])
     torch.cuda.set_per_process_memory_fraction(budget / torch.cuda.get_device_properties(device).total_memory)
     registry = digest(args.preregistration)
     ready = opd.ShardQueue(args.train_from, False, registry_digest=registry).scan()
@@ -136,6 +148,8 @@ def main(exp):
     hashes['smi'] = digest(shutil.which('nvidia-smi'))
     for lib in ('libtorch_cuda.so', 'libtorch_cpu.so'):
         hashes[lib] = digest(Path(torch.__file__).parent / 'lib' / lib)
+    for lib in ('libcublas.so.12', 'libcublasLt.so.12'):
+        hashes[lib] = digest(Path(torch.__file__).parents[1] / 'nvidia/cublas/lib' / lib)
     out.mkdir(parents=True, exist_ok=False)
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',

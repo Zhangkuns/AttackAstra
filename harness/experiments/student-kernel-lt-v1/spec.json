@@ -1,0 +1,9 @@
+{
+  "id":"student-kernel-lt-v1", "commit":"5d5d9d236c25053cebdd7610bb0cb6a377af38cd",
+  "baseline_spec":"harness/experiments/student-kernel-base-v1/spec.json",
+  "single_variable":"blas", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-kernel-lt-v1",
+  "config":{"batch":512,"warmup_steps":10,"blas":"cublaslt","extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead"]},
+  "notes":"Prefer cuBLASLt only; not a guarantee that every kernel changes. Target >2% over 7159 rows/s.",
+  "acceptance":{"metric":"rows_s","pass":">7303","fail":"<7016"}
+}
