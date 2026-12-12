@@ -650,7 +650,7 @@ func _poll_capture() -> void:
 		return
 	var battle_scene: Node = TutorCapture.find_battle_scene(tree.root)
 	if battle_scene == null or not TutorCapture.is_capturable(battle_scene):
-		_last_signature = ""
+		_clear_live_hint()
 		# A heartbeat that says *why* there is no hint, at most once every few
 		# seconds. Without it "no advice yet" and "the poll is dead" look identical
 		# in a log, which is exactly the ambiguity this mod exists to remove.
@@ -668,6 +668,7 @@ func _poll_capture() -> void:
 	# obs[3] rather than substituting the seed's.
 	var captured: RefCounted = TutorCapture.describe(battle_scene)
 	if not captured.ok:
+		_clear_live_hint()
 		_capture_refusals += 1
 		_capture_reason = captured.reason
 		# Reported once per distinct reason rather than per poll: a battle spends most
@@ -685,6 +686,7 @@ func _poll_capture() -> void:
 	var signature: String = _signature_of_description(description)
 	if signature == _last_signature:
 		return
+	_clear_live_hint()
 	if not _native.has_method("tutor_observe_live"):
 		_capture_refusals += 1
 		_capture_reason = "the native backend has no tutor_observe_live"
@@ -703,7 +705,7 @@ func _poll_capture() -> void:
 		# debugging "why does the hint look flat" needs it.
 		_report_refusal("preview", "no previews for this position (the encoder answered without them)")
 	var result: Dictionary = request_intuition(
-		data["obs"], data["legal_bits"], data["preview"], {}, description)
+		data["obs"], data["legal_bits"], data["preview"], _labels_for(battle_scene), description)
 	if not bool(result.get("ok", false)):
 		_capture_refusals += 1
 		_capture_reason = "request_intuition rejected the response: %s" % str(result.get("errors", []))
@@ -884,8 +886,11 @@ func _run_context(battle_scene: Node) -> Dictionary:
 	context["party_jobs"] = _jobs_from_inventory(read_prop(run_state, "inventory"))
 	if (context["party_jobs"] as Array).is_empty():
 		context["party_jobs"] = _jobs_from_battle(battle_scene)
-	var leader: Variant = read_prop(run_state, "leader")
-	context["leader"] = int(leader) if leader != null else 0
+	var leader := int(read_prop_or_default(read_prop(run_state, "inventory"), "leader_index", -1))
+	if leader >= 0 and leader < context["party_jobs"].size():
+		var index := TutorCapture.champion_index(context["party_jobs"][leader])
+		if index >= 0:
+			context["leader"] = TutorCapture.CHAMPION_ROLE[index]
 	context["camp_level"] = int(read_prop_or_default(run_state, "level_index", 0))
 	var spell_cache: Variant = read_prop(run_state, "inventory")
 	if spell_cache != null:
@@ -955,11 +960,22 @@ func _rng_state(generator: Variant) -> int:
 	return int(state) if state != null else 0
 
 
-## Action labels from live game data, so the overlay can draw `① 41%` beside a
-## named unit instead of an action number. Only the three reported actions are
-## labelled; anything unresolved keeps its encoding-derived label.
-func _labels_for(_live: RefCounted) -> Dictionary:
-	return {}
+func _clear_live_hint() -> void:
+	if _last_signature.is_empty():
+		return
+	_last_signature = ""
+	_last_inputs = {}
+	last_result = {}
+	if is_instance_valid(_overlay):
+		_overlay.clear_hint()
+
+
+func _labels_for(battle_scene: Node) -> Dictionary:
+	var units: Object = read_prop(battle_scene.get("context"), "units")
+	var player := get_tree().root.get_node_or_null(^"Player")
+	var inventory: Variant = read_prop(read_prop(player, "run_state"), "inventory")
+	var spells: Array = read_prop_or_default(inventory, "spells", [])
+	return TutorLabel.live_names(TutorCapture.live_team(units), spells)
 
 
 static func read_prop(object: Variant, property: String) -> Variant:

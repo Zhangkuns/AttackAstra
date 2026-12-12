@@ -39,7 +39,7 @@ static func arrow(from: Vector2, to: Vector2, rank: int, prob: float,
 		offset: float = 0.0) -> Dictionary:
 	var direction: Vector2 = to - from
 	var length: float = direction.length()
-	if length <= 0.001:
+	if length <= offset + 1.0:
 		return {}
 	var unit: Vector2 = direction / length
 	var tip: Vector2 = to - unit * offset

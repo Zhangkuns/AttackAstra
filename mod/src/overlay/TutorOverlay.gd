@@ -7,11 +7,9 @@ extends CanvasLayer
 ##
 ## What "read-only" means concretely here. This class may:
 ##   * find the live battle objects through documented scene structure
-##     (`BattleScene.engine`, `BattleEngine.map_controller` / `.map` /
-##     `.unit_set` / `.hud`),
+##     (`BattleScene.context`, `.map`, `.hud`),
 ##   * call read-only getters on them (`map_controller.get_world_position`,
-##     `map_controller.get_tile`, `unit.coordinates`, `unit.world_position_center`),
-##   * read `Battle.turn_number`.
+##     `map.get_screen_transform`, `pathing.shift_path_to_tile`, `unit.job`).
 ## It may not write any property, call any mutator, add/remove a child of theirs,
 ## or reorder anything. There is no `set_*` call in this file that targets a game
 ## node. Anchoring is therefore purely additive: with the overlay freed, the game
@@ -28,6 +26,7 @@ const TutorLabels := preload("res://src/overlay/TutorLabels.gd")
 const TutorStrip := preload("res://src/overlay/TutorStrip.gd")
 const TutorActions := preload("res://src/overlay/TutorActions.gd")
 const TutorLabel := preload("res://src/TutorLabel.gd")
+const TutorCapture := preload("res://src/capture/TutorCapture.gd")
 
 ## Above the game's HUD. The recovered HUD is a CanvasLayer with no explicit
 ## layer set (default 1), and the game's own overlays/cinematics sit in the
@@ -42,6 +41,8 @@ var _root: Control = null
 var _marks: Control = null
 var _labels: Control = null
 var _strip: PanelContainer = null
+var _notice: Label = null
+var _hud_details: Array[CanvasItem] = []
 
 var _tutor: Node = null
 var _locale: RefCounted = null
@@ -52,6 +53,7 @@ var _strip_visible: bool = true
 var _anchor_provider: Callable = Callable()
 var _last_poll_ms: int = 0
 var _current_anchors: Dictionary = {}
+var _last_size := Vector2.ZERO
 
 ## The response this overlay last rendered. Kept so a locale change can repaint
 ## the existing picture instead of waiting for the next decision -- otherwise
@@ -92,7 +94,14 @@ func _build() -> void:
 	_strip.name = "Strip"
 	_root.add_child(_strip)
 
-	_strip.visible = _strip_visible
+	_strip.hide()
+	_notice = Label.new()
+	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_notice.add_theme_font_size_override("font_size", 11)
+	_notice.add_theme_constant_override("outline_size", 4)
+	_notice.add_theme_color_override("font_outline_color", Style.TEXT_SHADOW)
+	_notice.hide()
+	_root.add_child(_notice)
 	_root.visible = _overlay_visible
 
 
@@ -121,11 +130,15 @@ func set_anchor_provider(provider: Callable) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _last_presented.is_empty():
+		return
 	var now: int = Time.get_ticks_msec()
 	if now - _last_poll_ms < int(POLL_INTERVAL * 1000.0):
 		return
 	_last_poll_ms = now
-	_current_anchors = _collect_anchors()
+	var anchors := _collect_anchors()
+	if anchors != _current_anchors or _last_size != _viewport_size():
+		_render_marks(anchors)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -159,14 +172,38 @@ func set_overlay_visible(value: bool) -> void:
 
 
 func toggle_strip() -> void:
-	_strip_visible = not _strip_visible
-	_strip.visible = _strip_visible
+	set_strip_visible(not _strip_visible)
 
 
 func set_strip_visible(value: bool) -> void:
 	_strip_visible = value
-	if _strip != null:
-		_strip.visible = value
+	_sync_bottom()
+
+
+## The game can open its detail HUD without changing the decision (mouse,
+## controller, or keyboard). Yield immediately without changing the F9 setting.
+func _sync_bottom() -> void:
+	if _strip == null:
+		return
+	var free := not _last_presented.is_empty()
+	for detail in _hud_details:
+		if is_instance_valid(detail) and detail.is_visible_in_tree():
+			free = false
+			break
+	_strip.visible = free and _strip_visible
+	_notice.visible = free and not _strip_visible and not _notice.text.is_empty()
+
+
+func _watch_details(details: Array) -> void:
+	if details == _hud_details:
+		return
+	for detail in _hud_details:
+		if is_instance_valid(detail):
+			detail.visibility_changed.disconnect(_sync_bottom)
+	_hud_details.assign(details)
+	for detail in _hud_details:
+		detail.visibility_changed.connect(_sync_bottom)
+	_sync_bottom()
 
 
 func is_overlay_visible() -> bool:
@@ -215,15 +252,46 @@ func present(result: Dictionary) -> void:
 	if result.is_empty() or _marks == null:
 		return
 	_last_presented = result
-	var anchors: Dictionary = _current_anchors
-	if anchors.is_empty():
-		anchors = _collect_anchors()
+	var anchors := _collect_anchors()
+	var rows: Array = result.get("actions", [])
+	var first: int = int(rows[0]["action"]) if not rows.is_empty() else -1
+	_notice.text = str(rows[0].get("label", "")) if first >= 0 and TutorLabel.actor_slot(first) < 0 else ""
+	_sync_bottom()
+	_strip.present(result, {"mode": result.get("mode", "intuition"),
+		"coach_unavailable": result.get("coach_unavailable", false),
+		"accent": _accent_for(first, anchors)})
+	_render_marks(anchors)
+
+
+func clear_hint() -> void:
+	_last_presented = {}
+	_watch_details([])
+	_current_anchors = {}
+	_marks.clear_marks()
+	_labels.clear_labels()
+	marks_drawn = 0
+	labels_drawn = 0
+	_strip.hide()
+	_notice.text = ""
+	_notice.hide()
+
+
+static func _accent_for(action: int, anchors: Dictionary) -> Color:
+	var slot := TutorLabel.actor_slot(action)
+	var units: Array = anchors.get("units", [])
+	if slot >= 0 and slot < units.size():
+		return Style.HERO_COLORS.get(units[slot].get("job", ""), Style.rank_color(1))
+	return Style.rank_color(1)
+
+
+func _render_marks(anchors: Dictionary) -> void:
+	_watch_details(anchors.get("details", []))
+	_current_anchors = anchors
+	_last_size = _viewport_size()
 	var rings: Array[Dictionary] = []
 	var arrows: Array[Dictionary] = []
 	var entries: Array[Dictionary] = []
-	var actions: Array = result.get("actions", [])
-	var best_center := Vector2.ZERO
-	var best_rank := 0
+	var actions: Array = _last_presented.get("actions", [])
 	for entry: Dictionary in actions:
 		var rank: int = actions.find(entry) + 1
 		var action: int = int(entry["action"])
@@ -236,43 +304,39 @@ func present(result: Dictionary) -> void:
 			# the response still belongs in the strip, but drawing it over the
 			# origin would point at nothing.
 			continue
-		rings.append(Geometry.ring(center, radius, rank, prob))
+		var ring := Geometry.ring(center, radius, rank, prob)
+		var color: Color = ring["color"]
+		color.a = maxf(color.a, 0.66)
 		if rank == 1:
-			best_center = center
-			best_rank = 1
+			color = _accent_for(action, anchors)
 			var source: Vector2 = anchor.get("from", Vector2.ZERO)
-			if source != Vector2.ZERO:
-				var arrow: Dictionary = Geometry.arrow(source, center, rank, prob,
-					radius + Style.ARROW_HEAD * 0.5)
+			if anchors.has("cell_axes") and anchor["kind"] == "unit":
+				ring["cell_axes"] = anchors["cell_axes"]
+				ring["path"] = anchors.get("path", PackedVector2Array())
+				ring["source"] = source
+			elif source != Vector2.ZERO:
+				ring["source"] = source
+				var arrow := Geometry.arrow(source, center, rank, prob, radius + 1.0)
 				if not arrow.is_empty():
+					arrow["color"] = color
 					arrows.append(arrow)
+		ring["color"] = color
+		rings.append(ring)
 		var font: Font = _labels.get_theme_default_font() if _labels != null else null
 		var badge: String = Style.badge_text(font, rank)
 		entries.append({
-			"center": center,
+			"center": center + Vector2(0, -radius - 6),
+			"color": color,
 			"rank": rank,
 			"prob": prob,
-			"text": "%s %s" % [badge, _percent_text(prob)],
+			"text": "%s %s%%" % [badge, TutorStrip.percent(prob)],
 		})
 	_marks.set_marks(rings, arrows)
 	marks_drawn = rings.size()
-	var viewport_size: Vector2 = _viewport_size()
-	_labels.render(entries, viewport_size)
+	_labels.render(entries, _last_size)
 	labels_drawn = entries.size()
-	if _strip != null:
-		var context: Dictionary = {
-			"mode": str(result.get("mode", "intuition")),
-			"backend": str(result.get("backend", "mock")),
-			"coach_unavailable": bool(result.get("coach_unavailable", false)),
-		}
-		_strip.present(result, context)
-		_strip.place(viewport_size)
-
-
-static func _percent_text(fraction: float) -> String:
-	# The epsilon absorbs IEEE 754 representation error: `0.41 * 100.0` can land at
-	# 40.999999999999996 and a bare floor would print 40% for 41%.
-	return "%d%%" % int(floor(clampf(fraction, 0.0, 1.0) * 100.0 + 1e-6))
+	_strip.place(_last_size)
+	_notice.position = Vector2(8, _last_size.y - 24)
 
 
 ## The overlay's own drawable area. A `CanvasLayer` has no rect of its own, so
@@ -298,16 +362,6 @@ func _anchor_for(action: int, anchors: Dictionary) -> Dictionary:
 		if slot >= 0 and slot < units.size():
 			source = (units[slot] as Dictionary).get("center", Vector2.ZERO)
 		return {"center": point, "radius": Style.TILE_RING_RADIUS, "from": source, "kind": kind}
-	if kind == "unit" and not anchors.get("units", []).is_empty():
-		var slot: int = maxi(0, TutorLabel.actor_slot(action))
-		var units: Array = anchors["units"]
-		var unit_anchor: Dictionary = units[clampi(slot, 0, units.size() - 1)]
-		return {
-			"center": unit_anchor.get("center", Vector2.ZERO),
-			"radius": Style.UNIT_RING_RADIUS,
-			"from": Vector2.ZERO,
-			"kind": kind,
-		}
 	if kind == "card" and not anchors.get("cards", []).is_empty():
 		var cards: Array = anchors["cards"]
 		var index: int = clampi(action % cards.size(), 0, cards.size() - 1)
@@ -368,16 +422,15 @@ static func _find_by_script_class(node: Node, wanted: String) -> Node:
 	return null
 
 
-## All reads below are getters on the game's own objects. `engine.map_controller`
-## exposes `get_world_position(Vector2i) -> Vector2` (a straight `Map.map_to_local`)
-## and `get_tile(coords) -> MapTile`; `Unit.world_position_center` is the sprite's
-## visual centre. Those four getters are the entire coupling surface.
+## Despite its name, get_world_position returns Map.map_to_local. Convert once
+## from map space to the overlay canvas; neither coordinate is a window pixel.
 func collect_from_battle_scene(battle_scene: Node) -> Dictionary:
-	var engine: Node = battle_scene.get("engine")
-	if engine == null:
+	var context: Object = battle_scene.get("context")
+	var board: CanvasItem = battle_scene.get("map")
+	if context == null or board == null or not board.is_inside_tree():
 		return {}
-	var map_controller: Object = engine.get("map_controller")
-	var unit_set: Object = engine.get("unit_set")
+	var map_controller: Object = context.get("map_controller")
+	var unit_set: Object = context.get("units")
 	if map_controller == null:
 		return {}
 	var anchors: Dictionary = {
@@ -385,36 +438,69 @@ func collect_from_battle_scene(battle_scene: Node) -> Dictionary:
 		"tiles": {},
 		"cards": [],
 		"turn": Vector2.ZERO,
+		"details": [],
 	}
+	var hud: Object = battle_scene.get("hud")
+	var panel: Object = hud.get("action_panel") if hud != null else null
+	if panel != null:
+		for key in ["unit_hud", "description_card", "tooltip_background"]:
+			var detail := panel.get(key) as CanvasItem
+			if detail != null:
+				anchors["details"].append(detail)
 	# Tiles: the 31 board cells the action encoding uses.
 	var tiles: Dictionary = {}
+	var projection := _root.get_screen_transform().affine_inverse() * board.get_screen_transform()
 	for coords: Vector2i in TutorLabel.TILE_COORDS:
-		tiles[coords] = to_local_from_world(map_controller.call("get_world_position", coords))
+		var point: Vector2 = map_controller.call("get_world_position", coords)
+		tiles[coords] = projection * point
 	anchors["tiles"] = tiles
-	# Player units in champion order: the action encoding's actor slot indexes the
-	# player's team, and `UnitSet.get_team_units(Game.Team.PLAYER)` returns them in
-	# insertion order, which is deployment order.
+	# Half-diagonals in overlay pixels, including the map's own scaling.
+	if board is TileMapLayer and board.tile_set != null:
+		var half := Vector2(board.tile_set.tile_size) * 0.5
+		anchors["cell_axes"] = Transform2D(projection.x * half.x, projection.y * half.y, Vector2.ZERO)
 	if unit_set != null and unit_set.has_method("get_team_units"):
-		var units: Array = unit_set.call("get_team_units", 0, false)
+		# Same order as TutorCapture.describe, even if a previous actor died.
+		var units := TutorCapture.live_team(unit_set)
 		var unit_anchors: Array[Dictionary] = []
 		for unit: Object in units:
-			var center: Vector2 = unit.get("world_position_center")
-			unit_anchors.append({"center": to_local_from_world(center)})
+			var job: Object = unit.get("job")
+			unit_anchors.append({"center": tiles.get(unit.get("coordinates"), Vector2.ZERO),
+				"job": str(job.get("id")) if job != null else ""})
 		anchors["units"] = unit_anchors
+		var actions: Array = _last_presented.get("actions", [])
+		if not actions.is_empty():
+			anchors["path"] = _shift_path(context, units, int(actions[0]["action"]), tiles)
 	return anchors
 
 
-## World (map-space) point to this Control's local space.
-## The overlay's CanvasLayer ignores `Viewport.canvas_transform`, so a world point
-## maps to the same number here that `Control.position` uses for a full-rect child.
-## Verified experimentally: with a 3x canvas scale and a Node2D at (100, 50), the
-## node's `global_transform_with_canvas.origin` is (300, 150), and a Control at
-## (300, 150) inside a CanvasLayer reports the same screen origin.
-func to_local_from_world(world_point: Vector2) -> Vector2:
-	var viewport: Viewport = get_viewport()
-	if viewport == null:
-		return world_point
-	return viewport.get_canvas_transform() * world_point
+## Basic moves use the game's default shift path. Don't reuse a cursor-drawn
+## detour or call shift_event_to_tile, which changes preview state. Summons can
+## teleport, so without a known shift only the destination is highlighted.
+static func _shift_path(context: Object, units: Array, action: int, tiles: Dictionary) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var slot := TutorLabel.actor_slot(action)
+	if action > 93 or slot < 0 or slot >= units.size():
+		return points
+	var pathing: Object = context.get("pathing")
+	if pathing == null or not pathing.has_method("shift_path_to_tile"):
+		return points
+	var unit: Object = units[slot]
+	var skill: Object = unit.get("skill")
+	var target: Object = context.get("map_controller").call("get_tile", TutorLabel.anchor_tile(action))
+	if target == null or skill == null or not tiles.has(unit.get("coordinates")):
+		return points
+	# Create an empty Array[MapTile] without a compile-time game dependency.
+	var blocked := Array([], TYPE_OBJECT, target.get_class(), target.get_script())
+	var steps: Array = pathing.call("shift_path_to_tile", unit, target, blocked,
+		bool(skill.get("can_path_through_obstacles")))
+	if steps.is_empty() or steps.back() != target or steps.size() > int(unit.get("move_range_clamped")):
+		return points
+	for step: Object in steps:
+		var coords: Vector2i = step.get("coordinates")
+		if not tiles.has(coords):
+			return PackedVector2Array()
+		points.append(tiles[coords])
+	return points
 
 
 ## Rebuild the picture from the last response, e.g. after a resize or a language

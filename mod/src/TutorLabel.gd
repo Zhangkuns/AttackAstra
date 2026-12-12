@@ -93,9 +93,40 @@ static func actor_slot(action: int) -> int:
 	return -1
 
 
-## Build the label for `action` through `locale`'s whole-template table.
-## `names` may carry game-supplied nouns keyed by role ("job:3", "summon:12");
-## missing names degrade to the numeric slot, never to an empty string.
+## Prefer the active game's translation (including renamed abilities).
+static func display_name(data: Object) -> String:
+	if data == null:
+		return ""
+	var value: Variant = data.call("tr_name") if data.has_method("tr_name") else data.get("name")
+	if value != null and not str(value).strip_edges().is_empty():
+		return str(value).strip_edges()
+	var id: Variant = data.get("id")
+	return str(id).trim_suffix("_JOB").capitalize() if id != null else ""
+
+
+static func live_names(units: Array, spells: Array) -> Dictionary:
+	var names := {}
+	for slot in mini(ACTOR_SLOTS, units.size()):
+		var unit: Object = units[slot]
+		var job: Object = unit.get("job")
+		if job == null:
+			continue
+		names["actor:%d" % slot] = display_name(job)
+		var skill: Object = unit.get("skill")
+		var data: Object = skill.get("data") if skill != null else null
+		names["skill:%d" % slot] = display_name(data if data != null else job.get("skill_data"))
+		var summons: Variant = unit.get("summon_skills")
+		if summons is Array:
+			for i in mini(4, summons.size()):
+				if summons[i] != null:
+					names["summon:%d:%d" % [slot, i]] = display_name(summons[i].get("data"))
+	for i in mini(4, spells.size()):
+		if spells[i] != null:
+			names["scroll:%d" % i] = display_name(spells[i].get("spell_data"))
+	return names
+
+
+## Build the label through whole templates. Slots are zero-based internally.
 static func action_label(action: int, locale: RefCounted, names: Dictionary = {}) -> String:
 	if locale == null:
 		return str(action)
@@ -105,9 +136,11 @@ static func action_label(action: int, locale: RefCounted, names: Dictionary = {}
 		var tile: int = (action - 1) % TILE_COUNT
 		var coords: Vector2i = tile_index_to_coords(tile)
 		var slot: int = actor_slot(action)
-		var actor: String = str(names.get("actor:%d" % slot, str(slot + 1)))
+		var actor: String = _actor(slot, locale, names)
+		var skill: String = names.get("skill:%d" % slot, "")
 		return locale.text("label.use_skill", {
-			"actor": actor, "x": coords.x, "y": coords.y,
+			"actor": actor, "skill": skill if not skill.is_empty() else locale.text("label.skill"),
+			"x": coords.x, "y": coords.y,
 		})
 	if action == 94:
 		return locale.text("label.camp_continue")
@@ -124,14 +157,24 @@ static func action_label(action: int, locale: RefCounted, names: Dictionary = {}
 	if action >= 120 and action <= 215:
 		return locale.text("label.scroll_replace", {"slot": action - 119})
 	if action >= 216 and action <= 219:
+		var scroll: String = names.get("scroll:%d" % (action - 216), "")
+		if not scroll.is_empty():
+			return locale.text("label.named_scroll", {"slot": action - 215, "scroll": scroll})
 		return locale.text("label.scroll_cast", {"slot": action - 215})
 	if action >= 220 and action <= 591:
 		var offset: int = action - 220
 		var tile: int = offset % TILE_COUNT
 		var coords: Vector2i = tile_index_to_coords(tile)
 		var slot: int = actor_slot(action)
-		var summon: String = str(names.get("summon:%d" % slot, str(slot + 1)))
+		var index: int = (offset / TILE_COUNT) % 4
+		var summon: String = names.get("summon:%d:%d" % [slot, index], "")
 		return locale.text("label.summon_cast", {
+			"actor": _actor(slot, locale, names), "slot": index + 1,
 			"summon": summon, "x": coords.x, "y": coords.y,
 		})
 	return locale.text("label.unknown", {"action": action})
+
+
+static func _actor(slot: int, locale: RefCounted, names: Dictionary) -> String:
+	var actor: String = names.get("actor:%d" % slot, "")
+	return actor if not actor.is_empty() else locale.text("label.hero", {"slot": slot + 1})

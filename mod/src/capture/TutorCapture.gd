@@ -207,6 +207,22 @@ static func champion_index(id: String) -> int:
 	return int(CHAMPION_INDEX.get(id, -1))
 
 
+## The live encoder requires knight/mage/rogue order even when the player
+## recruited them in a different order. Never rearrange the game's array.
+static func live_team(units: Object) -> Array:
+	var team: Variant = invoke(units, "get_team_units", [0, true])
+	if not team is Array or team.size() < 3:
+		return []
+	var ordered := [null, null, null]
+	for i in 3:
+		var index := champion_index(str(read_prop(read_prop(team[i], "job"), "id")))
+		if index < 0 or ordered[CHAMPION_ROLE[index]] != null:
+			return []
+		ordered[CHAMPION_ROLE[index]] = team[i]
+	ordered.append_array(team.slice(3))
+	return ordered
+
+
 static func tile_index(coords: Vector2i) -> int:
 	return TILE_COORDS.find(coords)
 
@@ -483,16 +499,13 @@ static func describe(battle_scene: Node) -> Result:
 		out.script_errors.append("map_controller.get_all_tiles() did not return an Array")
 
 	# Champions first, then enemies: the simulator's own unit order.
-	var ordered: Array = []
-	var champions: Variant = invoke(units, "get_team_units", [0, true])
+	var ordered := live_team(units)
+	if ordered.is_empty():
+		out.reason = "waiting for a complete knight/mage/rogue roster"
+		return out
 	var enemies: Variant = invoke(units, "get_team_units", [1, true])
-	if champions is Array:
-		ordered.append_array(champions)
 	if enemies is Array:
 		ordered.append_array(enemies)
-	if ordered.size() < 3:
-		out.reason = "fewer than three champions; the party is not deployed yet"
-		return out
 	if ordered.size() > 128:
 		out.reason = "more than 128 units on the board, which the format cannot hold"
 		return out

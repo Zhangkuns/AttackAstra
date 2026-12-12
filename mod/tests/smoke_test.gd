@@ -76,6 +76,7 @@ func _run() -> void:
 	_test_style_and_geometry()
 	_test_mock_backend()
 	await _test_overlay()
+	await _test_route_and_bottom()
 	_test_hotkeys()
 	_test_no_foreign_writes()
 	_report()
@@ -481,6 +482,15 @@ func _test_labels() -> void:
 	_check_eq("zh label differs from en",
 		zh_end_turn == _locale.text("label.end_turn"), true)
 	_check("zh label is not the English string", zh_end_turn != "End turn", zh_end_turn)
+	var names := {"actor:2": "Tyrant", "skill:2": "Dark Grip", "scroll:1": "Fire",
+		"summon:2:1": "Leap"}
+	_check_eq("names instead of party slots", TutorLabel.action_label(63, _locale, names),
+		"Tyrant：Dark Grip 至 (1,-3)")
+	_check_eq("named scroll keeps slot", TutorLabel.action_label(217, _locale, names),
+		"使用卷轴 2：Fire")
+	_check_eq("summon uses the right hero and skill", TutorLabel.action_label(499, _locale, names),
+		"Tyrant：召唤 2 Leap 至 (1,-3)")
+	_check_eq("tiny nonzero probability", TutorStrip.percent(0.002), "<1")
 
 	# Anchors: every action class maps to a sensible target.
 	_check_eq("action 1 anchors on the board", TutorLabel.anchor_kind(1), "unit")
@@ -589,7 +599,8 @@ func _test_mock_backend() -> void:
 	_check_eq("mock policy validates", checked["ok"], true)
 	_check_eq("mock reports three actions", (policy["actions"] as Array).size(), 3)
 	_check_eq("mock picks the lowest legal action", policy["actions"][0]["action"], 5)
-	_check_eq("mock is labelled", policy["backend"], "mock")
+	# Backend identity is attached by AstraTutor._finish, not the raw policy.
+	_check_eq("mock leaves backend tagging to the autoload", policy.has("backend"), false)
 	_check("mock ranks are descending",
 		float(policy["actions"][0]["prob"]) > float(policy["actions"][1]["prob"]))
 	_check("mock probabilities are a distribution",
@@ -769,11 +780,11 @@ func _test_overlay() -> void:
 	_check("coach strip reports sims", strip.get_footer_text().contains("128"),
 		strip.get_footer_text())
 	_check("coach strip reports the visited share",
-		_joined(coach_rows).contains("58%"), _joined(coach_rows))
+		strip.get_footer_text().contains("58%"), strip.get_footer_text())
 	# Guard the IEEE 754 artefact that once made a 58% visit share read "57%":
 	# 0.58 * 100.0 is 57.99999999999999 in a double, so a bare floor is off by one.
 	_check("visit share of 0.58 reads 58%, not 57%",
-		not _joined(coach_rows).contains("57%"), _joined(coach_rows))
+		not strip.get_footer_text().contains("57%"), strip.get_footer_text())
 	_check("coach strip lists the PV", coach_rows.size() > 3, "%d rows" % coach_rows.size())
 
 	# Degraded coach: says so instead of showing empty search columns.
@@ -795,6 +806,58 @@ func _test_overlay() -> void:
 		strip.get_title_text(), _tutor.get_locale().text("strip.title"))
 	_tutor.set_locale("en")
 	await process_frame
+
+
+func _test_route_and_bottom() -> void:
+	_section("route and bottom HUD")
+	var unit := Control.new()
+	var card := Control.new()
+	for item in [unit, card]:
+		item.hide()
+		root.add_child(item)
+	var path := PackedVector2Array([Vector2(224, 224), Vector2(272, 200)])
+	var anchors := {
+		"details": [unit, card], "path": path,
+		"cell_axes": Transform2D(Vector2(48, 0), Vector2(0, 24), Vector2.ZERO),
+		"units": [{}, {}, {"job": "TYRANT_JOB", "center": Vector2(272, 248)}],
+		"tiles": {Vector2i(2, 1): path[1]},
+	}
+	_overlay.set_anchor_provider(func() -> Dictionary: return anchors)
+	_overlay.present({"kind": "policy", "actions": [{"action": 63 + TutorLabel.coords_to_tile_index(
+		Vector2i(2, 1)), "prob": 0.9, "label": "Tyrant: Dark Grip (2,1)"}]})
+	await process_frame
+	await process_frame
+	var strip: PanelContainer = _overlay.get_strip()
+	var marks: Control = _overlay.get_marks_node()
+	var primary: Dictionary = marks.get_marks()["rings"][0]
+	_check_eq("Tyrant is purple", primary["color"], Color("b28aff"))
+	_check_eq("path starts at actor", primary["source"], Vector2(272, 248))
+	_check_eq("path keeps bend and stop", primary["path"], path)
+	_check_eq("no shortcut across bend", marks.get_arrow_count(), 0)
+	_check("ribbon pinned to bottom", is_equal_approx(strip.get_rect().end.y, strip.get_parent().size.y - 5))
+	_check("ribbon leaves scroll area clear", strip.get_rect().end.x < strip.get_parent().size.x * 0.85)
+	unit.show()
+	_check("hover yields to unit", not strip.visible and _overlay.is_strip_visible())
+	_check_eq("hover keeps route", marks.get_ring_count(), 1)
+	card.show()
+	unit.hide()
+	_check("card alone keeps ribbon hidden", not strip.visible)
+	card.hide()
+	_check("leaving HUD restores ribbon", strip.visible)
+	unit.show()
+	_overlay.toggle_strip()
+	unit.hide()
+	_check("F9 while hovering survives leaving HUD", not strip.visible)
+	_overlay.toggle_strip()
+	_overlay.present({"kind": "policy", "actions": [{"action": 217, "prob": 1.0, "label": "Cast scroll 2: Fire"}]})
+	_check("scroll clears path and shows instruction", marks.get_ring_count() == 0 and _strip_mentions(strip, "Fire"))
+	_overlay.clear_hint()
+	card.show()
+	card.hide()
+	_check("no stale result after capture loss", not strip.visible)
+	_overlay.set_anchor_provider(Callable())
+	unit.queue_free()
+	card.queue_free()
 
 
 func _strip_mentions(strip: PanelContainer, needle: String) -> bool:

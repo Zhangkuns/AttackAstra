@@ -1,8 +1,8 @@
 # AstraTutor — AI Decision Tutor overlay for *Attack of the Astrals* 1.0.11
 
 A Godot 4.7 resource-pack mod that draws the tutor's top-3 suggestions directly on
-the board: rank rings, an arrow for the best move, inline `① 41%` labels, and a
-collapsible side strip with the full detail. Intuition is **real ONNX inference on
+the board: a hero-coloured route, alternate destinations, inline `① 41%` labels,
+and a collapsible bottom ribbon. Intuition is **real ONNX inference on
 the CPU**, inside a Rust GDExtension, with no Python at runtime.
 
 > [!IMPORTANT]
@@ -35,9 +35,9 @@ mod/
   src/i18n/TutorLocale.gd    dictionary loader, locale resolution, template filling
   src/i18n/{en,zh}.json      the two string tables
   src/overlay/TutorOverlay.gd   the CanvasLayer; reads the game, never writes it
-  src/overlay/TutorMarks.gd     rings + arrow (`_draw`)
+  src/overlay/TutorMarks.gd     route diamonds + alternate rings (`_draw`)
   src/overlay/TutorLabels.gd    the inline ① 41% labels
-  src/overlay/TutorStrip.gd     the compact side strip
+  src/overlay/TutorStrip.gd     the compact bottom ribbon
   src/overlay/TutorStyle.gd     visual grammar: rank colours, dashes, alpha, contrast
   src/overlay/TutorGeometry.gd  pure maths for rings/arrows/dash runs/label placement
   src/overlay/TutorActions.gd   F6–F9 as rebindable InputMap actions
@@ -248,18 +248,16 @@ plausible-looking wrong answer was possible:
 Contract section 3 in practice.
 
 **Anchoring.** A `CanvasLayer` at layer 100, above the game's HUD. It reads
-`BattleScene.engine` → `map_controller.get_world_position(coords)`,
-`unit_set.get_team_units(Team.PLAYER)` and `unit.world_position_center`, converts
-those world points through `Viewport.get_canvas_transform()`, and draws in its own
+`BattleScene.context.map_controller.get_world_position(coords)` (map-local),
+projects through the board's screen transform and the inverse overlay screen
+transform, and draws in its own
 canvas. It never parents into the board, never reads a board control's rect, and
 never writes a game property — with the overlay freed, the game is unchanged. The
 "no foreign writes" test walks the overlay's own subtree and greps the source, so
 this is asserted rather than promised in a comment.
 
-World→screen was verified empirically before being relied on: with a 3× canvas
-scale and a `Node2D` at `(100,50)`, the node's `global_transform_with_canvas`
-origin is `(300,150)`, and a `Control` at `(300,150)` inside a `CanvasLayer`
-reports the same screen origin.
+The live encoder, names and anchors use the same role-ordered copy of the team,
+including dead slots. The game supplies translated job and skill names.
 
 **End-to-end, on a deployed-style build.** The whole install was exercised against
 a stand-in game binary: a host with its own `[autoload]` and a `PlayerPreferences`
@@ -282,14 +280,15 @@ path, with no editor and no display.
 
 **Visual grammar** (`TutorStyle`, `TutorGeometry`):
 
-* rank 1 = solid ring + filled arrow, rank 2 = dashed ring, rank 3 = thin ring;
-* opacity scales with `prob`, clamped to `0.35–1.0`;
+* rank 1 frames the actor and every basic-move step in the hero's accent. Follow
+  the chevrons to the double-framed stop. The model chooses the destination;
+  `Pathing.shift_path_to_tile` supplies the default path, not a manual detour.
+  No intermediate cells are inferred for summons or missing paths;
+* ranks 2 and 3 mark only their destinations (dashed amber and thin violet);
 * each stroke is drawn twice — a near-black halo, then the rank colour — so it
   reads on light *and* dark tiles. The halo is what carries light-tile contrast;
   the bright stroke carries dark-tile contrast;
-* the three rank hues are cyan / amber / pale violet, all above WCAG relative
-  luminance 0.4, and **rank is also encoded as shape and as a numeral**, so
-  nothing depends on telling red from green — no red or green is used at all.
+* rank is also encoded as shape and as a numeral, independently of hue.
 
 The first version of this used `#b98bff` for rank 3 and the test measured L=0.360,
 below the bar it was supposed to clear. It is now `#c9a0ff` (L≈0.45). That is the
@@ -303,11 +302,10 @@ asks the font rather than guessing, so the label never collapses to nothing.
 Percentages get a `1e-6` epsilon before `floor` — without it `0.58 * 100.0`
 prints `57%`, which the strip test now covers.
 
-**The side strip** carries everything the inline text is not allowed to: visit
-share, `q`, the PV, sims, latency, and the "search value in [-1,1], not a win
-rate" note. It says `Mock backend (no native extension)` in its own first row
-whenever the mock is in use, and `Coach needs a simulator snapshot` instead of an
-empty q column when Coach degraded.
+**The bottom ribbon** shows named actions and compact metrics, leaving the scroll
+slots free. It yields to the game's unit and description panels and returns when
+both close, respecting F9. Board marks remain visible. Scroll and summon labels
+describe returned actions; this UI does not add actions to the live legal mask.
 
 **Hotkeys.** F6 toggle overlay, F7 coach, F8 cycle mode, F9 toggle strip — as
 `InputMap` actions named `astra_tutor_*`, installed only when absent, rebound

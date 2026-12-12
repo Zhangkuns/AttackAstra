@@ -18,7 +18,7 @@ extends RefCounted
 ##    FloatingHud labels use (dark outline under light text).
 ## 3. Rank is additionally encoded as SHAPE (solid / dashed / thin) and as a
 ##    numeral badge, so a player who cannot separate the hues still reads the
-##    order. Red and green are used for nothing at all.
+##    order. The active path uses the champion's accent instead of the rank hue.
 ##
 ## Luminance is computed with the sRGB coefficients from WCAG 2.x so the claim in
 ## the comment above is checkable by the smoke test rather than asserted.
@@ -41,7 +41,7 @@ const RANK_COLORS: Array[Color] = [
 const HALO_COLOR := Color(0.0, 0.0, 0.0, 0.62)
 const TEXT_COLOR := Color("f2f6ff")
 const TEXT_SHADOW := Color(0.0, 0.0, 0.0, 0.85)
-const STRIP_BACKGROUND := Color(0.043, 0.055, 0.078, 0.86)
+const STRIP_BACKGROUND := Color(0.043, 0.055, 0.078, 0.73)
 const STRIP_BORDER := Color(0.42, 0.47, 0.56, 0.55)
 
 const RING_WIDTH := 2.4
@@ -54,6 +54,16 @@ const ARROW_HEAD := 7.0
 const ARROW_SHAFT := 2.6
 const DASH_LENGTH := 4.0
 const DASH_GAP := 3.0
+
+## Bright versions of the default outfit colours, keyed by job, not party order.
+const HERO_COLORS := {
+	"ACOLYTE_JOB": Color("ff6677"), "TEMPLAR_JOB": Color("ff97bb"),
+	"BASTION_JOB": Color("ffba45"), "BOMBARD_JOB": Color("ff8844"),
+	"TYRANT_JOB": Color("b28aff"), "BUTCHER_JOB": Color("ca83ff"),
+	"DRUID_JOB": Color("9ee566"), "GLADIATOR_JOB": Color("ffad49"),
+	"HUNTER_JOB": Color("5bc4ff"), "ORACLE_JOB": Color("92dcff"),
+	"SORCERER_JOB": Color("55e2dc"), "ARCHITECT_JOB": Color("51d9ef"),
+}
 
 ## Circled digits used by the inline label, and the plain digits to use when the
 ## resolved font cannot draw them. ①②③ are U+2460..U+2462.

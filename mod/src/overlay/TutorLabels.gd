@@ -17,8 +17,8 @@ extends Control
 const Style := preload("res://src/overlay/TutorStyle.gd")
 const Geometry := preload("res://src/overlay/TutorGeometry.gd")
 
-const FONT_SIZE := 12
-const OUTLINE_SIZE := 4
+const FONT_SIZE := 10
+const OUTLINE_SIZE := 3
 
 var _labels: Array[Label] = []
 var _pool: Array[Label] = []
@@ -70,7 +70,9 @@ func render(entries: Array[Dictionary], viewport_size: Vector2) -> void:
 		var rank: int = int(entry["rank"])
 		# Rank colour on the numeral, white body: the rank is readable without
 		# relying on hue alone, and the percentage stays legible on any tile.
-		label.modulate = Style.color_for(rank, float(entry.get("prob", 1.0)))
+		label.modulate = entry.get("color", Style.rank_color(rank))
+		label.modulate.a = 1.0
+		label.reset_size()
 		var measured: Vector2 = label.get_minimum_size()
 		var origin: Vector2 = Geometry.centered_origin(center, measured)
 		var rect := Rect2(origin, measured)

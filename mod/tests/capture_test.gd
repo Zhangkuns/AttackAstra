@@ -182,6 +182,13 @@ func _test_serialises_the_live_position() -> void:
 	]
 	var battle := _make_battle(true, SCENARIO)
 	battle.turn_number = 4
+	var mixed := [units[1], units[2], units[0], units[3]]
+	var mixed_scene := FakeBattleScene.new(_make_context(battle, mixed))
+	var described: RefCounted = Capture.describe(mixed_scene)
+	_check("mixed roster puts Tyrant in the same role slot for party and actions",
+		described.ok and described.description.party == [5, 1, 9] and described.description.units[0].job == 5)
+	_check("capture leaves recruitment order intact", mixed[2] == units[0])
+	mixed_scene.free()
 	var context := _make_context(battle, units)
 	context.map_controller.blocked = [Vector2i(1, -3), Vector2i(3, -3)]
 	var scene := FakeBattleScene.new(context)

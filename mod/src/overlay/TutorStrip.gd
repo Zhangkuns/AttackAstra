@@ -1,5 +1,5 @@
 extends PanelContainer
-## TutorStrip: the compact side strip with the full detail.
+## TutorStrip: a bottom ribbon leaving the game's scroll slots on the right clear.
 ##
 ## Contract section 3: "Full detail lives in a compact side strip that can be
 ## hidden." Hiding is `visible = false` on this node alone, so nothing about the
@@ -13,23 +13,26 @@ extends PanelContainer
 
 const Style := preload("res://src/overlay/TutorStyle.gd")
 
-const WIDTH := 208
-const PADDING := 7
-const FONT_SIZE := 11
-const TITLE_SIZE := 12
-const ROW_GAP := 2
+const PADDING := 4
+const FONT_SIZE := 9
+const TITLE_SIZE := 10
+const ROW_GAP := 1
 
 var _locale: RefCounted = null
 var _body: VBoxContainer = null
 var _title_row: HBoxContainer = null
 var _title_label: Label = null
 var _mode_label: Label = null
-var _rows: VBoxContainer = null
+var _rows: HBoxContainer = null
 var _footer: Label = null
+var _detail: Label = null
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(WIDTH, 0)
+	set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	grow_vertical = Control.GROW_DIRECTION_BEGIN
+	resized.connect(_pin_bottom)
+	minimum_size_changed.connect(reset_size, CONNECT_DEFERRED)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var background := StyleBoxFlat.new()
 	background.bg_color = Style.STRIP_BACKGROUND
@@ -55,25 +58,32 @@ func _build() -> void:
 	add_child(_body)
 
 	_title_row = HBoxContainer.new()
+	_title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_row.add_theme_constant_override("separation", 4)
 	_body.add_child(_title_row)
 
 	_title_label = _make_label(TITLE_SIZE, Style.TEXT_COLOR)
-	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_row.add_child(_title_label)
 
 	_mode_label = _make_label(FONT_SIZE, Style.RANK_COLORS[0])
 	_mode_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_title_row.add_child(_mode_label)
 
-	_rows = VBoxContainer.new()
-	_rows.add_theme_constant_override("separation", ROW_GAP)
+	_footer = _make_label(FONT_SIZE, Style.TEXT_COLOR)
+	_footer.modulate.a = 0.85
+	_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title_row.add_child(_footer)
+
+	_rows = HBoxContainer.new()
+	_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rows.add_theme_constant_override("separation", 6)
 	_body.add_child(_rows)
 
-	_footer = _make_label(FONT_SIZE, Style.TEXT_COLOR)
-	_footer.modulate.a = 0.75
-	_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body.add_child(_footer)
+	_detail = _make_label(FONT_SIZE, Style.TEXT_COLOR)
+	_detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_body.add_child(_detail)
 
 
 func _make_label(size: int, color: Color) -> Label:
@@ -82,7 +92,7 @@ func _make_label(size: int, color: Color) -> Label:
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_color_override("font_outline_color", Style.TEXT_SHADOW)
-	label.add_theme_constant_override("outline_size", 3)
+	label.add_theme_constant_override("outline_size", 2)
 	return label
 
 
@@ -116,46 +126,44 @@ func present(result: Dictionary, context: Dictionary) -> void:
 	_mode_label.modulate = Style.RANK_COLORS[0] if str(context.get("mode", "")) == "coach" \
 		else Style.RANK_COLORS[1]
 	for child: Node in _rows.get_children():
+		_rows.remove_child(child)
 		child.queue_free()
 	var kind: String = str(result.get("kind", ""))
+	var details: PackedStringArray = []
 	if str(result.get("backend", "mock")) == "mock":
-		_add_line(_locale.text("overlay.backend.mock"), Style.RANK_COLORS[2], 0.85)
+		details.append(_locale.text("overlay.backend.mock"))
 	if kind == "coach_unavailable":
-		_add_line(_locale.text("strip.coach_unavailable"), Style.TEXT_COLOR, 0.8)
+		details.append(_locale.text("strip.coach_unavailable"))
 	if result.get("actions", []).is_empty():
 		_add_line(_locale.text("strip.empty"), Style.TEXT_COLOR, 0.7)
-		_footer.text = ""
-		return
 	var is_coach: bool = kind == "coach"
-	for entry: Dictionary in result["actions"]:
+	var visits: PackedStringArray = []
+	for entry: Dictionary in result.get("actions", []):
 		var rank: int = result["actions"].find(entry) + 1
-		var badge: String = str(rank)
-		var template: String = "strip.rank_row_coach" if is_coach and entry.get("q") != null \
-			else "strip.rank_row"
 		var args: Dictionary = {
-			"badge": badge,
-			"percent": _percent(float(entry.get("prob", 0.0))),
+			"badge": str(rank),
+			"percent": percent(float(entry.get("prob", 0.0))),
 			"label": str(entry.get("label", "")),
 		}
-		if is_coach and entry.get("q") != null:
-			args["visits"] = _percent(float(entry.get("visits", 0.0)))
-		_add_line(_locale.text(template, args), Style.rank_color(rank), 1.0)
-	# Unexpanded Coach actions: say so rather than printing a fake q.
-	if is_coach:
-		var unsearched: Array[String] = []
-		for entry: Dictionary in result["actions"]:
-			if bool(entry.get("unsearched", false)):
-				unsearched.append(str(result["actions"].find(entry) + 1))
-		if not unsearched.is_empty() and unsearched.size() < result["actions"].size():
-			_add_line(_locale.text("strip.truncated"), Style.TEXT_COLOR, 0.7)
-	var pv: Array = result.get("pv", [])
-	if not pv.is_empty():
-		_add_line(_locale.text("strip.pv_title"), Style.TEXT_COLOR, 0.8)
-		for i: int in pv.size():
-			_add_line(_locale.text("strip.pv_step", {
-				"index": i + 1, "label": str(pv[i].get("label", "")),
-			}), Style.TEXT_COLOR, 0.85)
+		if is_coach:
+			visits.append(percent(float(entry.get("visits", 0.0))) + "%" if entry.get("q") != null else "-")
+		var color: Color = context.get("accent", Style.rank_color(1)) if rank == 1 else Style.rank_color(rank)
+		_add_line(_locale.text("strip.rank_row", args), color, 1.0)
 	_footer.text = _footer_text(result, context)
+	if not visits.is_empty():
+		var equal := visits.count(visits[0]) == visits.size() and visits[0] != "-"
+		var key := "strip.visits_each" if equal else "strip.visits"
+		_footer.text = _locale.text(key, {"values": visits[0] if equal else " / ".join(visits)}) + "    " + _footer.text
+	var pv: Array = result.get("pv", [])
+	# The first step is already the first row.
+	if pv.size() > 1:
+		details.append(_locale.text("strip.pv_title"))
+		for i: int in range(1, pv.size()):
+			details.append(_locale.text("strip.pv_step", {
+				"index": i + 1, "label": str(pv[i].get("label", "")),
+			}))
+	_detail.text = "    ".join(details)
+	_detail.visible = not details.is_empty()
 
 
 func _footer_text(result: Dictionary, context: Dictionary) -> String:
@@ -182,7 +190,9 @@ func _footer_text(result: Dictionary, context: Dictionary) -> String:
 ## so a bare `floor` prints "57%" for a 58% visit share. Movies fix the artefact,
 ## then floor, so the displayed value never overstates the model's confidence --
 ## 0.999 still reads 99%, not 100%.
-static func _percent(fraction: float) -> String:
+static func percent(fraction: float) -> String:
+	if fraction > 0.0 and fraction < 0.01:
+		return "<1"
 	return str(int(floor(clampf(fraction, 0.0, 1.0) * 100.0 + 1e-6)))
 
 
@@ -190,6 +200,8 @@ func _add_line(text: String, color: Color, alpha: float) -> void:
 	var label: Label = _make_label(FONT_SIZE, color)
 	label.text = text
 	label.modulate.a = alpha
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.max_lines_visible = 2
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rows.add_child(label)
 
@@ -199,6 +211,8 @@ func get_row_texts() -> Array[String]:
 	for child: Node in _rows.get_children():
 		if child is Label:
 			out.append((child as Label).text)
+	if _detail.visible:
+		out.append(_detail.text)
 	return out
 
 
@@ -210,14 +224,12 @@ func get_footer_text() -> String:
 	return _footer.text if _footer != null else ""
 
 
-## Position pinned to the right edge, vertically centred, and kept clear of the
-## top-right corner where the game puts its own HUD chrome.
-func place(viewport_size: Vector2, top_margin: float = 56.0) -> void:
-	# `PanelContainer` sizes to content; measuring first keeps the placement
-	# stable for a given string table.
-	var measured: Vector2 = get_combined_minimum_size()
+## Use the empty band below the last rank, reserving the right-hand scroll HUD.
+func _pin_bottom() -> void:
+	position = Vector2(6, get_parent().size.y - size.y - 5)
+
+
+func place(viewport_size: Vector2) -> void:
+	custom_minimum_size.x = minf(580, floorf(viewport_size.x * 0.82))
 	reset_size()
-	var size_now: Vector2 = size if size.y > 0.0 else measured
-	var y: float = clampf((viewport_size.y - size_now.y) * 0.5, top_margin, maxf(top_margin,
-		viewport_size.y - size_now.y - 8.0))
-	position = Vector2(viewport_size.x - measured.x - 8.0, y)
+	_pin_bottom()

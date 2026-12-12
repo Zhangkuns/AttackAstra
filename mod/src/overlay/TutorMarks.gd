@@ -1,5 +1,5 @@
 extends Control
-## TutorMarks: draws the rank rings and the rank-1 arrow.
+## TutorMarks: draws the primary path and alternate destinations.
 ##
 ## This node is a plain `Control` inside the overlay's `CanvasLayer`. It never
 ## parents itself to a board control, never reads a board node's rect, and never
@@ -63,18 +63,30 @@ func get_marks() -> Dictionary:
 func _draw() -> void:
 	if not _visible_marks:
 		return
-	for ring: Dictionary in _rings:
-		_draw_ring(ring)
+	# Several actors can share a target. Paint the recommendation last.
+	for i in range(_rings.size() - 1, -1, -1):
+		_draw_ring(_rings[i])
 	for arrow: Dictionary in _arrows:
 		_draw_arrow(arrow)
 
 
 func _draw_ring(ring: Dictionary) -> void:
+	if ring.has("cell_axes"):
+		_draw_route(ring)
+		return
 	var center: Vector2 = ring["center"]
 	var radius: float = ring["radius"]
 	var color: Color = ring["color"]
 	var width: float = ring["width"]
 	var halo := Style.HALO_COLOR
+	if ring.has("source"):
+		var source: Vector2 = ring["source"]
+		var glow := Color(color, 0.22)
+		draw_circle(center, radius, glow)
+		draw_set_transform(source, 0, Vector2(1, 0.56))
+		draw_circle(Vector2.ZERO, 21, halo, false, 4, true)
+		draw_circle(Vector2.ZERO, 21, color, false, 2, true)
+		draw_set_transform(Vector2.ZERO)
 	halo.a = Style.HALO_COLOR.a * clampf(color.a / Style.MAX_ALPHA, 0.0, 1.0)
 	if bool(ring.get("dashed", false)):
 		var segments: Array[PackedVector2Array] = Geometry.dashed_circle(center, radius)
@@ -86,6 +98,42 @@ func _draw_ring(ring: Dictionary) -> void:
 	var points: PackedVector2Array = Geometry.circle_points(center, radius, int(ring.get("sides", 40)))
 	draw_polyline(points, halo, width + Style.HALO_EXTRA, true)
 	draw_polyline(points, color, width, true)
+
+
+func _draw_route(mark: Dictionary) -> void:
+	var axes: Transform2D = mark["cell_axes"]
+	var color: Color = mark["color"]
+	var source: Vector2 = mark["source"]
+	var path: PackedVector2Array = mark["path"]
+	if source != Vector2.ZERO:
+		_draw_cell(source, axes, color, false)
+	for point in path:
+		if point != mark["center"]:
+			_draw_cell(point, axes, color, false)
+	_draw_cell(mark["center"], axes, color, true)
+	# One small direction marker per shared edge, leaving unit sprites clear.
+	for point in path:
+		var mid := source.lerp(point, 0.5)
+		var dir := source.direction_to(point)
+		var side := dir.orthogonal() * 4.0
+		var chevron := PackedVector2Array([mid - dir * 3 + side, mid + dir * 3, mid - dir * 3 - side])
+		draw_polyline(chevron, Style.HALO_COLOR, 5.0, true)
+		draw_polyline(chevron, Color.WHITE, 2.0, true)
+		source = point
+
+
+func _draw_cell(center: Vector2, axes: Transform2D, color: Color, stop: bool) -> void:
+	var x := axes.x * 0.91
+	var y := axes.y * 0.91
+	var outline := PackedVector2Array([center - y, center + x, center + y, center - x, center - y])
+	var width := 2.6 if stop else 1.5
+	draw_colored_polygon(outline.slice(0, 4), Color(color, 0.24 if stop else 0.08))
+	draw_polyline(outline, Style.HALO_COLOR, width + Style.HALO_EXTRA, true)
+	draw_polyline(outline, color, width, true)
+	if stop:
+		for i in outline.size():
+			outline[i] = center.lerp(outline[i], 0.79)
+		draw_polyline(outline, color.lightened(0.35), 1.0, true)
 
 
 func _draw_arrow(arrow: Dictionary) -> void:
