@@ -1,0 +1,61 @@
+{
+  "commit": "fd8af13a2950933732c5bf2d6cdf9cabe78fd108",
+  "training_commit": "f64ce801ff028055b8eefc2522617f7bb6e98fec",
+  "checkpoint_sha256": "6307f6518249ef32bbea0e8f2e10a8c2e7b32ee3cc5977b34d049bd85f1c64ad",
+  "architecture": {
+    "d_model": 512,
+    "layers": 16,
+    "heads": 16,
+    "ffn_width": 2048,
+    "preview_dim": 10
+  },
+  "parameters": 59390826,
+  "source_contract": {
+    "method": "on_policy_reverse_kl",
+    "frozen_teacher": false,
+    "dagger_beta": 1.0,
+    "init_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+    "preregistration_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "k": 4,
+    "sims": 128,
+    "tau": 0.9,
+    "strength": 0.06,
+    "min_visits": 4,
+    "teacher_delta_clamp": 3.0,
+    "rollout_temp": 0.7,
+    "camp_rollout_temp": 0.5,
+    "max_decisions": 512,
+    "max_battle_actions": 128
+  },
+  "prob_max_abs_change": 0.24620752036571503,
+  "weight_max_abs_change": {
+    "battle_critic": 0.001422381610609591,
+    "outside_critic": 0.0014045441057533026
+  },
+  "rows": [
+    65,
+    66,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "checks": {
+    "architecture": true,
+    "contract": true,
+    "finite": true,
+    "policy_changed": true,
+    "critics_changed": true
+  },
+  "reload_checks_passed": 5
+}

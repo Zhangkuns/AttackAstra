@@ -1,0 +1,14 @@
+{
+  "commit": "f64ce801ff028055b8eefc2522617f7bb6e98fec",
+  "code_commit": "fd8af13a2950933732c5bf2d6cdf9cabe78fd108",
+  "dirty": false,
+  "preflight": "PASS in detached worktree after removing untracked top-level symlinks; no --allow-dirty",
+  "trainer_lock_created_utc": "2026-12-12T11:33:08Z",
+  "CUDA_VISIBLE_DEVICES": "1",
+  "ASTRALS_SIM_LIBRARY": ".local/cargo-target-rollout-v2/release/libastrals_sim.so",
+  "simulator_sha256": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+  "python_sha256": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+  "command": ".venv/bin/python -u python/train_legend_opd.py --student-512x16 --train-from .local/offline-training/p7-p2-ablation/dagger-p3tower-3090-sims128-rust-bf16-5h-v1/shards --out .local/offline-training/dagger-student-512x16-smoke-v1/student.pt --max-shards 1 --epochs 1 --minibatch 256 --microbatch 64 --eval-episodes 2 --eval-batch-size 2 --eval-every 1 --cuda-memory-gib 16 --amp-bf16 --fused-adam --device cuda:0 --value-weight 0.5",
+  "paths": "Interpreter and simulator resolved from main checkout; .local/offline-training linked into the clean checkout.",
+  "last_checkpoint_sha256": "7bb2a853f270c186a047215bacd1807680e3fb8a493b6e759b9461d8a383c009"
+}
