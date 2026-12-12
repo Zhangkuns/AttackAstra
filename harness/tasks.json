@@ -1205,6 +1205,42 @@
         "harness/experiments/dagger-colab-5t4-hf-sims128-rust-5h-v1"
       ],
       "outcome": "Two of five T4 collectors started on the pinned merge with verified native Rust search and compiled FP16, 18,000s each. Third allocation returned quota_exhausted, and the last two slots were not attempted. Awaiting HF shard verification and timed exits."
+    },
+    {
+      "id": "dagger-local-dual6000-sims128-rust-bf16-5h-v1",
+      "title": "Timed 5-hour sims=128 Rust BF16 collection on local dual RTX PRO 6000",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "pass": ">=4500000",
+        "fail": "<4500000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-local-dual6000-sims128-rust-bf16-5h-v1"
+      ],
+      "outcome": "Preregistered 18000s per collector on 9d13856 with pinned inputs."
+    },
+    {
+      "id": "dagger-p3tower-3090-sims128-rust-bf16-5h-v1",
+      "title": "Timed 5-hour sims=128 Rust BF16 collection on p3tower RTX 3090",
+      "status": "in_progress",
+      "owner": "generator",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_total_rows",
+        "pass": ">=900000",
+        "fail": "<900000"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-p3tower-3090-sims128-rust-bf16-5h-v1"
+      ],
+      "outcome": "Preregistered 18000s per collector on 9d13856 with pinned inputs."
     }
   ]
 }

@@ -1,0 +1,70 @@
+{
+  "id": "dagger-local-dual6000-sims128-rust-bf16-5h-v1",
+  "title": "Timed 5-hour sims=128 Rust BF16 collection on local dual RTX PRO 6000",
+  "commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "single_variable": "rust_bf16_timed_production",
+  "dirty": true,
+  "diff_stat": "harness/eval_late_battle_transport.py | 22 ++++++++++-----\n harness/probe_late_battle.py          | 51 +++++++++++++++++++++++++++++++----\n 2 files changed, 62 insertions(+), 11 deletions(-)",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-local-dual6000-sims128-rust-bf16-5h-v1",
+  "runner_sha256": "23f5736bcff67b93da6996c8207588c123dd11a13fe437d1aff7bc4ffd503497",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "acceptance": {
+    "metric": "verified_total_rows",
+    "pass": ">=4500000",
+    "fail": "<4500000"
+  },
+  "config": {
+    "gpus": [
+      {
+        "index": 0,
+        "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+        "power_limit_w": 300
+      },
+      {
+        "index": 1,
+        "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+        "power_limit_w": 600
+      }
+    ],
+    "pools": [
+      {
+        "collectors": 3,
+        "batch_size": 128,
+        "workers": 16,
+        "seed_base": 96000000000000,
+        "rng_base": 6000,
+        "tuning_round": "r2",
+        "cuda_memory_gib": 16.0
+      },
+      {
+        "collectors": 4,
+        "batch_size": 128,
+        "workers": 12,
+        "seed_base": 96010000000000,
+        "rng_base": 7000,
+        "tuning_round": "r1",
+        "cuda_memory_gib": 16.0
+      }
+    ],
+    "seed_stride": 100000000,
+    "telemetry_interval_s": 30,
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "frozen_teacher": false,
+    "fast_inference": true,
+    "fast_precision": "bf16",
+    "torch_threads": 1,
+    "max_seconds": 18000,
+    "timeout_s": 19800,
+    "minimum_verified_rows": 4500000,
+    "search_seed_policy": "per_collector_seed_base"
+  },
+  "teacher_model": "EntityV2(d_model=256, layers=6, heads=8, ffn_width=1024)",
+  "notes": "Production collection with fixed previously tuned layout. Full acceptance requires all timed exits, verified shards and disjoint seed intervals. No speed comparison is preregistered.",
+  "sim_library": ".local/cargo-target-rust-tree-search/release/libastrals_sim.so",
+  "init_checkpoint": ".local/offline-training/p7-p2-ablation/dagger-exiter-revkl-ctrl-v1/best.pt"
+}
