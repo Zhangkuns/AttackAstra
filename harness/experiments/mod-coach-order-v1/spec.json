@@ -1,0 +1,13 @@
+{
+  "id": "mod-coach-order-v1",
+  "commit": "f08b7b0",
+  "single_variable": "Native Coach report ordering; same LIGHT search and deployed policy. No training or strength comparison.",
+  "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
+  "checks": [
+    "Four native report tests including rounded scenario 8 cases #72 and #76",
+    "Linux mod verification and live_path_test with real ONNX policy and simulator",
+    "Linux isolated Harbor first decision has native Coach, descending Q, first row matching multi-ply PV and overlay marks",
+    "Mac isolated Harbor F8 has native Coach, descending Q, first row matching multi-ply PV and overlay marks",
+    "Neither Harbor host run reports script errors"
+  ]
+}
