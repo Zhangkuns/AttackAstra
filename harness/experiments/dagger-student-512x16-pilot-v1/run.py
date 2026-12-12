@@ -26,8 +26,7 @@ def write(path, data):
         print(json.dumps(data, indent=2, allow_nan=False), file=f)
 
 
-def main():
-    exp = Path(__file__).resolve().parent
+def main(exp=Path(__file__).resolve().parent):
     spec = json.loads((exp / 'spec.json').read_text())
     out = Path(spec['output'])
     best = out / 'student.pt'
@@ -50,12 +49,23 @@ def main():
     expected = dict(rows=sum(g.rows for g in plan), groups=len(plan), steps=plan[-1].steps_after)
     if hashes != spec['sha256'] or expected != spec['expected'] or COHORT != spec['cohort']:
         raise SystemExit(f'input mismatch: {hashes} {expected}')
+    if 'expected_shards' in spec and len({p for g in plan for p in g.paths}) != spec['expected_shards']:
+        raise SystemExit('unexpected shard count')
+    libs = Path(torch.__file__).parent / 'lib'
+    packages = libs.parents[1]
+    for binary in (libs / 'libtorch_cuda.so', libs / 'libtorch_cpu.so',
+                   packages / 'nvidia/cublas/lib/libcublas.so.12', packages / 'nvidia/cublas/lib/libcublasLt.so.12',
+                   packages / 'triton/_C/libtriton.so', packages / 'triton/backends/nvidia/bin/ptxas-blackwell',
+                   Path(shutil.which('nvidia-smi'))):
+        hashes[binary.name] = digest(binary)
     print('inputs verified', expected, flush=True)
     if sys.argv[1:] == ['--check']:
         return
     if sys.argv[1:] or os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']):
         raise SystemExit('unexpected arguments or GPU')
     subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
+    if torch.cuda.mem_get_info()[0] < spec['gpu_memory_gib'] * 2**30:
+        raise SystemExit('insufficient free memory on selected GPU')
     commit = opd.git_commit()
     out.mkdir(parents=True, exist_ok=False)
     start = dict(commit=commit, code_commit=spec['commit'], dirty=False, preflight='PASS',
@@ -79,7 +89,7 @@ def main():
         try:
             with register_optimizer_step_post_hook(progress):
                 if opd.main(argv) or step != expected['steps'] or not best.is_file():
-                    raise SystemExit('incomplete pilot; no verdict')
+                    raise SystemExit('incomplete training; no verdict')
             train_seconds = time.monotonic() - t0
             torch.cuda.empty_cache()
             torch.set_num_threads(1)
