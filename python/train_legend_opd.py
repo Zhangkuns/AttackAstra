@@ -484,7 +484,98 @@ def _pad_microbatch_indices(indices, size):
     return padded, valid
 
 
-def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
+def _root_adjustments(rollout, idx):
+    adjustments = np.zeros((len(idx), rollout.legal.shape[1]), dtype=np.float32)
+    roots = rollout.root_actions[idx]
+    rows, cols = np.nonzero(roots >= 0)
+    adjustments[rows, roots[rows, cols]] = rollout.root_adjustments[idx][rows, cols]
+    return adjustments
+
+
+class StudentGraph:
+    """Reuse one fixed-shape forward/backward. Adam, finite checks and LR stay eager."""
+
+    def __init__(self, model, args):
+        from fast_entity_v2 import _pack_capacities
+
+        self.model = model
+        self.args = args
+        self.cap_b, self.cap_c = _pack_capacities(args.minibatch)
+        self.graph = None
+        self.replays = 0
+
+    def eligible(self, legal):
+        from entity_v2 import LEGEND_CAST_SCROLL, LEGEND_CONTINUE
+
+        # Never drop a legal action. With a missing head, eager leaves its grad
+        # None (Adam must not decay the corresponding moments on this step).
+        if len(legal) != self.args.minibatch:
+            return False
+        camp = np.count_nonzero(legal[:, LEGEND_CONTINUE:LEGEND_CAST_SCROLL])
+        battle = np.count_nonzero(legal) - camp
+        return 0 < battle <= self.cap_b and 0 < camp <= self.cap_c
+
+    def _backward(self):
+        args, model = self.args, self.model
+        obs, legal, preview, ref, prior, delta, searched, anchor, override, returns = self.inputs
+        model.zero_grad(set_to_none=True)
+        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=args.amp_bf16):
+            logits, _, _, _, hidden, _, _ = model.policy.backbone.forward_packed(
+                obs, legal, cap_b=self.cap_b, cap_c=self.cap_c, canonical_board=False,
+                preview_dense=preview)
+            value = model.critic_value(obs, hidden)
+        log_p = masked_log_policy(logits, legal)
+        teacher = teacher_log_policy(prior, legal, delta)
+        weights = torch.where(override, args.override_weight, 1.0)
+        behavior_kl = reverse_kl(log_p.detach(), ref, legal)
+        terms = dict(
+            rev_kl=(reverse_kl(log_p.detach(), teacher, legal) * weights).masked_fill(~searched, 0).sum(),
+            anchor_kl=behavior_kl.masked_fill(~anchor, 0).sum(),
+            value_mse=F.mse_loss(value.float(), returns, reduction='sum'),
+            policy_kl=behavior_kl.sum(),
+            distill_kl=(forward_kl(log_p, teacher, legal) * weights).masked_fill(~searched, 0).sum(),
+            distill_anchor_kl=forward_kl(log_p, ref, legal).masked_fill(~anchor, 0).sum())
+        loss = (terms['distill_kl'] / searched.sum().clamp_min(1)
+                + args.anchor_weight * terms['distill_anchor_kl'] / anchor.sum().clamp_min(1))
+        if args.value_weight:
+            loss = loss + args.value_weight * terms['value_mse'] / len(obs)
+        loss.backward()
+        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        return {k: v.detach() for k, v in terms.items()}, norm
+
+    def run(self, data, idx, anchor, legal):
+        reference = data.behavior_logp[idx]
+        prior = reference if data.teacher_reference is None else data.teacher_reference[idx]
+        arrays = (data.obs[idx], legal, data.dense_previews(idx), reference, prior,
+                  _root_adjustments(data, idx), data.searched[idx], anchor[idx], data.override[idx],
+                  data.returns[idx])
+        with torch.cuda.device(self.args.device):
+            if self.graph is None:
+                self.inputs = [torch.as_tensor(a, device=self.args.device) for a in arrays]
+                stream = torch.cuda.Stream()
+                stream.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(stream):
+                    for _ in range(3):
+                        self._backward()
+                    self.graph = torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(self.graph, stream=stream):
+                        self.outputs = self._backward()
+                    self.grads = [(p, p.grad) for p in self.model.parameters()]
+                torch.cuda.current_stream().wait_stream(stream)
+            else:
+                for buf, array in zip(self.inputs, arrays, strict=True):
+                    if buf.shape != array.shape or buf.dtype != torch.from_numpy(array).dtype:
+                        raise ValueError('student graph input layout changed')
+                    buf.copy_(torch.from_numpy(array), non_blocking=True)
+                # A partial or single-head eager batch may have replaced .grad.
+                for param, grad in self.grads:
+                    param.grad = grad
+            self.graph.replay()
+            self.replays += 1
+            return self.outputs
+
+
+def update(model, optimizer, rollout, args, rng, *, lr_schedule=None, student_graph=None):
     # eval() disables stochastic layers while autograd remains enabled.
     model.eval()
     distill_loss = args.distill_loss
@@ -513,6 +604,9 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
     device = resolve_device(args.device)
     use_xla = is_xla_device(device)
     amp_bf16 = getattr(args, "amp_bf16", False)
+    if getattr(args, 'student_cuda_graph', False) and student_graph is None:
+        student_graph = StudentGraph(model, args)
+    initial_replays = student_graph.replays if student_graph else 0
 
     def autocast():
         if use_xla:
@@ -541,7 +635,10 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
                 denominators["battle_ppo"] = max(1, int(battle_train[minibatch].sum()))
             optimizer.zero_grad(set_to_none=True)
             detached = {}
-            for offset in range(0, len(minibatch), args.microbatch):
+            graph_batch = student_graph is not None and student_graph.eligible(rollout.legal[minibatch])
+            if graph_batch:
+                detached, grad_norm = student_graph.run(rollout, minibatch, anchor_train, rollout.legal[minibatch])
+            for offset in range(0, 0 if graph_batch else len(minibatch), args.microbatch):
                 idx = minibatch[offset:offset + args.microbatch]
                 valid_cpu = valid = None
                 if use_xla:
@@ -558,10 +655,7 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
                 reverse_log_p = log_p.detach() if use_forward else log_p
                 anchor = reverse_kl(reverse_log_p, reference, legal)
                 searched = transfer(rollout.searched[idx])
-                adjustments = np.zeros(rollout.legal[idx].shape, dtype=np.float32)
-                root_rows, root_cols = np.nonzero(rollout.root_actions[idx] >= 0)
-                action_ids = rollout.root_actions[idx][root_rows, root_cols]
-                adjustments[root_rows, action_ids] = rollout.root_adjustments[idx][root_rows, root_cols]
+                adjustments = _root_adjustments(rollout, idx)
                 teacher_reference = reference
                 if rollout.teacher_reference is not None:
                     teacher_reference = transfer(rollout.teacher_reference[idx])
@@ -645,7 +739,8 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
                 loss.backward()
                 if use_xla and len(minibatch) > args.microbatch:
                     xla_sync()
-            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if not graph_batch:
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             *values, norm = torch.stack([*detached.values(), grad_norm]).cpu().tolist()
             if not np.isfinite(values).all():
                 raise RuntimeError("nonfinite OPD loss or KL")
@@ -683,6 +778,8 @@ def update(model, optimizer, rollout, args, rng, *, lr_schedule=None):
     counts["distill_kl"] = counts["rev_kl"]
     counts["distill_anchor_kl"] = counts["anchor_kl"]
     metrics = {name: total / max(1, counts[name]) for name, total in totals.items()}
+    if student_graph is not None:
+        metrics['graph_steps'] = student_graph.replays - initial_replays
     if not use_forward:
         metrics.update(distill_kl=metrics["rev_kl"], distill_anchor_kl=metrics["anchor_kl"])
     return dict(metrics, distill_loss=distill_loss, optimizer_steps=steps, kl_stopped=stopped,
@@ -768,6 +865,8 @@ def parse_args(argv=None):
     parser.add_argument("--warmup-updates", type=int, help="student linear warmup before cosine decay (default 5%%)")
     parser.add_argument("--minibatch", type=int, default=512)
     parser.add_argument("--microbatch", type=int, default=64, help="gradient accumulation to bound CUDA memory")
+    parser.add_argument('--student-cuda-graph', action='store_true',
+                        help='capture full student forward-KL batches; requires CUDA and microbatch=minibatch')
     parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
                         help="KL direction for both searched rows and behavior anchors")
     parser.add_argument("--disable-ppo", action="store_true", help="omit both camp and battle PPO losses")
@@ -806,6 +905,10 @@ def parse_args(argv=None):
         args.kl_limit = 0.0 if args.student_512x16 else 0.05
     if args.distill_loss is None:
         args.distill_loss = "forward_kl" if args.student_512x16 else "reverse_kl"
+    if args.student_cuda_graph and (not args.student_512x16 or args.distill_loss != 'forward_kl'
+                                    or args.minibatch != args.microbatch
+                                    or not re.fullmatch(r'cuda(?::[0-9]+)?', args.device)):
+        parser.error('--student-cuda-graph requires CUDA student forward KL with microbatch=minibatch')
     if args.cuda_fp16 and (not re.fullmatch(r"cuda(?::[0-9]+)?", args.device)
                            or args.fast_inference or args.cpu_bf16):
         parser.error("--cuda-fp16 requires a CUDA device and is incompatible with --fast-inference and --cpu-bf16")
@@ -1361,6 +1464,8 @@ def train_student(args, stopping, ready, source_contract, device):
         raise SystemExit(f"warmup must be shorter than the {total} planned optimizer steps")
     settings = json.loads(json.dumps(vars(args), default=str))
     settings.pop('resume')
+    if not args.student_cuda_graph:
+        settings.pop('student_cuda_graph')  # Preserve pre-graph resume contracts.
     settings['clear_reward'] = REWARD.clear
     contract = dict(version=1, settings=settings, source=source_contract, inventory_sha256=digest,
                     cohort=COHORT, seed_base=SEED_BASE, total_steps=total, warmup=warmup)
@@ -1404,6 +1509,7 @@ def train_student(args, stopping, ready, source_contract, device):
 
     once = copy.copy(args)
     once.epochs = 1  # update() shuffles the union of the group's rows exactly once.
+    graph = StudentGraph(model, once) if args.student_cuda_graph else None
     with log.open('a' if args.resume else 'x') as metrics:
         def emit(record):
             history.append(record)
@@ -1430,7 +1536,7 @@ def train_student(args, stopping, ready, source_contract, device):
             started = time.monotonic()
             data = load_student_group(group.paths)
             rng = np.random.default_rng([args.seed, group.epoch, cursor, 1])
-            stats = update(model, optimizer, data, once, rng, lr_schedule=lambda step: student_lr(
+            stats = update(model, optimizer, data, once, rng, student_graph=graph, lr_schedule=lambda step: student_lr(
                 group.steps_before + step, total, args.lr, warmup))
             del data
             if stats['optimizer_steps'] != group.steps_after - group.steps_before:
