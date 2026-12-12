@@ -1,0 +1,27 @@
+{
+  "id": "dagger-student-512x16-smoke-v1",
+  "commit": "fd8af13a2950933732c5bf2d6cdf9cabe78fd108",
+  "single_variable": "student_512x16",
+  "notes": "First-in-series integration check only. One archived V1 shard. No strength or convergence claim. Reload on CPU and compare with the seed-0 initialization on 8 searched and 8 non-battle rows.",
+  "output": ".local/offline-training/dagger-student-512x16-smoke-v1",
+  "gpu_memory_gib": 16,
+  "source": ".local/offline-training/p7-p2-ablation/dagger-p3tower-3090-sims128-rust-bf16-5h-v1/shards/gpu0c0-00001.npz",
+  "sha256": {
+    "source": "84fd878bdcff1aa96ee996e744a650905c39e641a596c0d7c7705896d30745f4",
+    "manifest": "a352a9b33c02ec330a816b6a9deaf08379fbd0f715e499fac6400067a21f6928",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369"
+  },
+  "config": {
+    "student_512x16": true, "seed": 0, "max_shards": 1, "epochs": 1,
+    "minibatch": 256, "microbatch": 64, "distill_loss": "forward_kl",
+    "value_weight": 0.5, "disable_ppo": true, "kl_limit": 0,
+    "eval_every": 1, "eval_episodes": 2, "eval_batch_size": 2,
+    "device": "cuda:0", "cuda_memory_gib": 16, "amp_bf16": true, "fused_adam": true
+  },
+  "acceptance": {
+    "metric": "reload_checks_passed", "pass": ">=5", "fail": "<5",
+    "checks": ["exact architecture", "reward and source contract", "finite weights, legal logits and values", "policy probabilities changed", "both critics changed"]
+  }
+}
