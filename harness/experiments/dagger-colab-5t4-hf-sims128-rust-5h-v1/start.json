@@ -1,0 +1,68 @@
+{
+  "id": "dagger-colab-5t4-hf-sims128-rust-5h-v1",
+  "run_id": "rust-5t4-20261212T001425Z",
+  "commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "hf_repo": "Barbin/attackastra-t4-probe",
+  "hf_revision": "a72acfa1aed11d5b7e152a5dbf06b17b3ea85977",
+  "sim_library_sha256": "6f19fe5c438c8dc5169c58700a9fb48088eb48d3bf9750f4d76078d2e8b572ea",
+  "runner_sha256": "fbf38e9c88183e0dc27597fa3a019be344d699c887544643aea90b667953cc14",
+  "max_seconds": 18000,
+  "startup_utc": "2026-12-12T00:16:49.684625+00:00",
+  "publication_prefix": "runs/rust-5t4-20261212T001425Z/",
+  "status": "collecting",
+  "allocated": 2,
+  "running": 2,
+  "allocation_errors": {
+    "astra-t4-rust-5h-2": "colab new blocked (quota_exhausted)"
+  },
+  "setup_errors": {},
+  "usage_before": "Current balance: 995.94 compute units\nUsage rate: 0.00/hr\nActive assignments: 0",
+  "init_checkpoint_sha256": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53",
+  "seed_registry_sha256": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+  "fast_precision": "fp16",
+  "requested": 5,
+  "workers": [
+    {
+      "tag": "colab0",
+      "session": "astra-t4-rust-5h-0",
+      "seed": 5000,
+      "seed_base": 95000000000000,
+      "search_seed": 95000000000000,
+      "runtime": {
+        "gpu": "Tesla T4",
+        "compute_capability": [
+          7,
+          5
+        ],
+        "vcpus": 2,
+        "mode": "compiled",
+        "native_search_verified": true,
+        "workers": 2,
+        "started_utc": "2026-12-12T00:16:47.625915+00:00",
+        "cuda": "13.0",
+        "torch": "2.14.1+cu130"
+      }
+    },
+    {
+      "tag": "colab1",
+      "session": "astra-t4-rust-5h-1",
+      "seed": 5001,
+      "seed_base": 95000100000000,
+      "search_seed": 95000100000000,
+      "runtime": {
+        "gpu": "Tesla T4",
+        "compute_capability": [
+          7,
+          5
+        ],
+        "vcpus": 2,
+        "mode": "compiled",
+        "native_search_verified": true,
+        "workers": 2,
+        "started_utc": "2026-12-12T00:16:49.684070+00:00",
+        "cuda": "13.0",
+        "torch": "2.14.1+cu130"
+      }
+    }
+  ]
+}

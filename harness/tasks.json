@@ -1186,7 +1186,7 @@
       "artifacts": [
         "harness/experiments/dagger-kaggle-t4x2-sims128-rust-4h-v1"
       ],
-      "outcome": "Kaggle kernel v1 submitted and observed RUNNING. Awaiting live shard evidence."
+      "outcome": "Kaggle kernel v1 observed RUNNING. First completed shard from each T4: 29,882 total rows and 102,323 rows/hour on the combined wall clock (live diagnostics, pending output verification)."
     },
     {
       "id": "dagger-colab-5t4-hf-sims128-rust-5h-v1",
@@ -1204,7 +1204,7 @@
       "artifacts": [
         "harness/experiments/dagger-colab-5t4-hf-sims128-rust-5h-v1"
       ],
-      "outcome": "Preregistered with five T4 slots requested. GitHub and private HF input pins verified."
+      "outcome": "Two of five T4 collectors started on the pinned merge with verified native Rust search and compiled FP16, 18,000s each. Third allocation returned quota_exhausted, and the last two slots were not attempted. Awaiting HF shard verification and timed exits."
     }
   ]
 }
