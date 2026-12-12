@@ -8,7 +8,7 @@ Product decisions (user-confirmed, do not re-open):
 
 1. Ship Windows x64, Linux x64, macOS arm64.
 2. Overlay live highlights, arrows and inline text directly on the board; never a detached-only panel.
-3. Default = pure policy ("Intuition"). Deep search runs only on hotkey/button.
+3. Battles start in native Coach (DEEP4X); F8 toggles Intuition. Non-battle choices use policy.
 4. No difficulty/rule-mismatch handling in v1. Assume Legend 12, all unlocked.
 5. CPU only (ONNX Runtime). No CUDA/DirectML path.
 
@@ -18,8 +18,8 @@ Product decisions (user-confirmed, do not re-open):
 
 | Mode | Trigger | Contents | Budget |
 | --- | --- | --- | --- |
-| Intuition | automatic at every live decision | Top-3 legal actions, policy probability %, board highlight + arrow | ≤ 30 ms p95, one decision |
-| Coach | hotkey or on-screen button | Top-3 + visit share + search value + PV (2–3 moves) + blunder delta for a committed action | target 0.2–1.0 s; **must be measured**, never promised before `bench-tutor` reports |
+| Intuition | F8 in battle; automatic outside battle | Top-3 legal actions, policy probability %, board highlight + arrow | ≤ 30 ms p95, one decision |
+| Coach | automatic at settled battle decisions; F8 toggles | Top-3 + visit share + search value + PV (up to 3 moves) | DEEP4X: up to 96,000 steps per ply, 24 samples per action; measure actual latency |
 
 Coach covers battle decisions only. Draft and camp stay Intuition-only in v1.
 
@@ -89,7 +89,7 @@ entries may not sum to 1 because only the top 3 are reported. Never call it a wi
   simulations (12/32, 12/32, 4/32) with `k=4`; a UI that draws a visit bar must not normalise those to 100%, or it
   will show a three-way split that does not exist.
 * `prob` = policy mass over legal actions (renormalised after masking). Intuition ranks by `prob`.
-* **Native Coach (live and snapshot)** preserves the simulator's LIGHT order: descending raw tactical
+* **Native Coach (live and snapshot)** preserves the simulator's beam search order: descending raw tactical
   score, then ascending action ID, with unsearched rows last. `visits` measures sampling coverage,
   usually equal across actions. Neither it nor `prob` ranks moves. A legal action with zero policy
   mass can be first. The first row must match the simulator's chosen action and `pv[0]`; refuse

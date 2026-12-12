@@ -1,0 +1,5 @@
+{"check": "Shared FFI preset 4/40/24/96000/12 and native ordering tests pass", "passed": true}
+{"check": "Linux verify and live_path_test pass with default Coach and masked single-action DEEP4X search", "passed": true}
+{"check": "Linux Harbor automatic native DEEP4X, 110 < root samples <= 1320, ordered Q, PV matches first, marks drawn", "passed": true}
+{"check": "Mac Harbor automatic native DEEP4X, same checks, F8 to Intuition then back to Coach", "passed": true}
+{"check": "Neither Harbor host reports script errors", "passed": true}

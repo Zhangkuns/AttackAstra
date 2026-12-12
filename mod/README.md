@@ -18,9 +18,8 @@ the CPU**, inside a Rust GDExtension, with no Python at runtime.
 
 This directory is **Mod Track D** of `docs/mod-tutor/CONTRACT.md`. It implements
 section 3 (overlay + i18n) and the Godot half of section 2 (the native bridge
-call sites). Coach is deliberately **not** implemented: a half-built search that
-emitted `q` values from a policy distribution would be worse than none, because the
-overlay would render it as search evidence. Every Coach call refuses, with a reason.
+call sites). The Rust backend runs Coach through the simulator; the original C
+stub is a binding test only. See `../docs/mod-tutor/MACOS-BUILD.md` for the T7 test app.
 
 ```
 mod/
@@ -323,9 +322,17 @@ after the game's presets, centers the window and enables fractional scaling.
 Fullscreen, headless and smaller displays skip it. Remove that key to use only
 the game's own presets. This option needs the updated loose bootstrap script.
 
-Intuition is the default. F8 selects Coach for each subsequent settled decision;
-F7 searches just the current decision. During targeting and resolution the route
+Battles start in Coach. F8 switches between Coach and Intuition; F7 selects
+Coach or repeats the current search. During targeting and resolution the route
 stays fixed and F7/F8 wait for the player to return to idle (press again then).
+
+Native Coach uses DEEP4X (`1dbdca9`): DEEP4's four boundaries, beam 40 and
+12 actions per round, with up to 24 samples and 96,000 simulated steps per
+searched decision. The three-ply line can require three searches. `profile`
+comes from the loaded simulator; `root_samples` is actual coverage of the
+first decision. A step cap can stop the search before all samples complete.
+The first row and the line must agree (`f08b7b0`). Percentages remain policy
+mass, not search ranking or win probability. Follow rank 1 even at `<1%`.
 
 **Hotkeys.** F6 toggle overlay, F7 coach, F8 cycle mode, F9 toggle strip — as
 `InputMap` actions named `astra_tutor_*`, installed only when absent, rebound
@@ -420,14 +427,9 @@ traditional table would be worse than saying so here.
 
 Out of scope, and not stubbed to look present:
 
-* No inference. No ONNX session, no search, no model file is read.
-* No `tutor_snapshot_ok() == true` path. Coach therefore always degrades to
-  Intuition in this build; the degradation is the contract's documented behaviour,
-  not a failure.
-* No latency numbers of this directory's own. Track B measured Intuition at p95
-  6.20 ms (8 threads) / 8.35 ms (1 thread) on CPU; the overlay's own per-frame cost
-  is not benchmarked here, and `bench-tutor` (CONTRACT §4) remains the authority.
-* No Windows or macOS build, no Steam packaging, no auto-updater, no options UI for
+* No inference in the legacy C stub. Native search requires both the Rust
+  GDExtension and the simulator. The policy weights are not tracked here.
+* No Windows build, no automatic Steam packaging, no auto-updater, no options UI for
   rebinding hotkeys (the actions are rebindable programmatically and through
   `InputMap`, which is what the contract requires).
 

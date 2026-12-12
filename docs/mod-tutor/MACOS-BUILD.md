@@ -9,7 +9,40 @@ because the session is resolved at run time.
 `macmini` — `zkss-Mac-Mini.local`, macOS 27.0.1, `arm64` (Apple silicon), Xcode at
 `/Volumes/T7/Applications/Xcode.app/Contents/Developer`.
 
-## Why the toolchain install needed a workaround
+## T7 offline game instance (2026-12-12)
+
+The actual Steam app is `/Volumes/T7/SteamLibrary/steamapps/common/Attack of the Astrals/astrals_game.app`.
+Leave it unmodified. The test entry `/Volumes/T7/AttackAstra/AstraTutor Test.app`
+points to `instances/AstraTutor-Test-eGmH1tTK/astrals_game.app` under that root.
+This is a private offline copy. No Steam Cloud or production save is used. A unique
+`~/Library/Application Support/AstraTutor-Test-…` symlink points into `saves/` on T7.
+
+The root contains `source/`, `env/` (Godot 4.7, Rust and Cargo cache), `artifacts/`
+(policy, descriptor, ONNX Runtime 1.24.4 and notices), `fixtures/`, `build/`,
+`instances/`, `tmp/` and `logs/`. Build/download shells use `env.sh` and the
+Mac's HTTP proxy on `127.0.0.1:7897`; gameplay needs neither the shell nor the proxy.
+The installed bootstrap (`19ccb39`) finds both bundled native dependencies.
+
+```bash
+cd /Volumes/T7/AttackAstra
+source ./env.sh
+bash source/mod/tools/mac_test.sh  # offline, fresh build and app, prints instance path
+# Substitute that fresh path. Only run the fixture against an unused test profile.
+instance="$ASTRA_ROOT/instances/AstraTutor-Test-XXXXXXXX"
+shasum -a 256 -c "$instance/SHA256SUMS"
+TUTOR_FIXTURE="$ASTRA_ROOT/fixtures/harbor.save" \
+  "$instance/astrals_game.app/Contents/MacOS/Attack of the Astrals" \
+  --audio-driver Dummy --log-file "$ASTRA_ROOT/logs/harbor.log" \
+  --max-fps 50 --quit-after 3000 -- tutor-harbor-smoke
+```
+
+Run windowed, not headless. `ca1ba04` added the isolated launcher and test;
+`f08b7b0` fixed recommendation order; `1dbdca9` starts directly in DEEP4X
+and verifies F8 to Intuition and back. The smoke driver is dormant in normal
+play. See `harness/experiments/mod-coach-deep4x-v1/eval.json` for SHA256s,
+host logs excerpts and limits. Do not install test autoloads in the Steam app.
+
+## Historical toolchain workaround (superseded by T7)
 
 That host has no Homebrew and no Rust. Three approaches failed for reasons worth
 recording, because each looked like a configuration error and was not:
@@ -74,10 +107,5 @@ manifest and write into a shared target directory.
 
 A copy is kept at `mod/build/macos-arm64/libastra_tutor_native.dylib`.
 
-## Not yet verified
-
-Loading that dylib inside Godot on macOS. The only "game" on that host is
-`~/Applications/Attack of the Astrals.app`, whose `Contents/MacOS/run.sh` is a two-line
-wrapper around `open steam://run/3991790` — a Steam shortcut, not the game itself. A
-real macOS run needs the exported game, so the dylib is built and symbol-checked but not
-exercised in-engine there.
+The early symbol-only check used a Steam shortcut. The T7 test above instead
+exercises the native libraries inside a copy of the exported game.

@@ -1,0 +1,168 @@
+{
+  "commit": "1dbdca9",
+  "spec_commit": "5179d8c",
+  "failed_checks": 0,
+  "checks": [
+    {
+      "check": "Shared FFI preset 4/40/24/96000/12 and native ordering tests pass",
+      "passed": true
+    },
+    {
+      "check": "Linux verify and live_path_test pass with default Coach and masked single-action DEEP4X search",
+      "passed": true
+    },
+    {
+      "check": "Linux Harbor automatic native DEEP4X, 110 < root samples <= 1320, ordered Q, PV matches first, marks drawn",
+      "passed": true
+    },
+    {
+      "check": "Mac Harbor automatic native DEEP4X, same checks, F8 to Intuition then back to Coach",
+      "passed": true
+    },
+    {
+      "check": "Neither Harbor host reports script errors",
+      "passed": true
+    }
+  ],
+  "unit": [
+    "decision_72_keeps_both_scrolls_above_end_turn",
+    "decision_76_zero_prior_beats_terminal_loss",
+    "refuse_conflicting_or_missing_search_evidence",
+    "preserve_search_ties_and_trim_only_after_ranking"
+  ],
+  "limitations": [
+    "Scenario 8 uses representative scores from rounded logs; no pre-battle save or win/loss replay.",
+    "Legacy C stub check skipped. Rust GDExtension exercised by live_path_test and both Harbor probes.",
+    "New offline profiles log resets; quick exit logs resource leaks."
+  ],
+  "harbor": {
+    "seed": 1770850182,
+    "linux": {
+      "pv": [
+        79,
+        10,
+        60
+      ],
+      "actions": [
+        79,
+        218,
+        231
+      ],
+      "q": [
+        0.538,
+        0.381,
+        -0.016
+      ],
+      "samples": 1100,
+      "profile": "deep4x",
+      "latency_ms": 189.6,
+      "scenario_10": true,
+      "overlay": true
+    },
+    "mac": {
+      "pv": [
+        79,
+        10,
+        60
+      ],
+      "actions": [
+        79,
+        218,
+        231
+      ],
+      "q": [
+        0.538,
+        0.381,
+        -0.016
+      ],
+      "samples": 1100,
+      "profile": "deep4x",
+      "latency_ms": 97.0,
+      "scenario_10": true,
+      "overlay": true
+    },
+    "script_errors": {
+      "linux": 0,
+      "mac": 0
+    }
+  },
+  "observations": {
+    "unit": [
+      "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ],
+    "verify": [
+      "RESULT: PASS  (260 checks)",
+      "RESULT: PASS"
+    ],
+    "live": [
+      "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  165.4 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+      "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  165.0 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+      "  PASS  DEEP4X samples beyond LIGHT within its 24-sample limit",
+      "RESULT: PASS  (54 checks)"
+    ],
+    "mac": [
+      "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=1100  pv=[79, 10, 60]  97.0 ms  top3=[79:visits=0.018,q=0.538,prob=0.858; 218:visits=0.018,q=0.381,prob=0.000; 231:visits=0.018,q=-0.016,prob=0.000]",
+      "[AstraTutor] decision #1  native  scenario=10 turn=1 units=8 legal=55  top3=[79:0.858, 218:0.000, 231:0.000]  97.0 ms",
+      "[AstraTutor] decision #2  native  scenario=10 turn=1 units=8 legal=55  top3=[79:0.858, 60:0.108, 81:0.020]  6.1 ms",
+      "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=1100  pv=[79, 10, 60]  104.2 ms  top3=[79:visits=0.018,q=0.538,prob=0.858; 218:visits=0.018,q=0.381,prob=0.000; 231:visits=0.018,q=-0.016,prob=0.000]",
+      "[TutorTest] Harbor OK: [\"1 85%  Architect: Apportion (4,0)\", \"2 <1%  Cast scroll 3: Aggregate\", \"3 <1%  Templar: Summon 1 Judgement (3,-1)\", \"Line    2. Templar: Blade Dance (1,-1)    3. Acolyte: Pain Split (2,3)\"]"
+    ],
+    "linux": [
+      "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=1100  pv=[79, 10, 60]  189.6 ms  top3=[79:visits=0.018,q=0.538,prob=0.858; 218:visits=0.018,q=0.381,prob=0.000; 231:visits=0.018,q=-0.016,prob=0.000]",
+      "[AstraTutor] decision #1  native  scenario=10 turn=1 units=8 legal=55  top3=[79:0.858, 218:0.000, 231:0.000]  189.6 ms",
+      "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=1134  pv=[218, 60, 19]  210.8 ms  top3=[218:visits=0.019,q=0.762,prob=0.000; 12:visits=0.019,q=-0.016,prob=0.000; 231:visits=0.019,q=-0.016,prob=0.000]",
+      "[AstraTutor] decision #2  native  scenario=10 turn=1 units=8 legal=54  top3=[218:0.000, 12:0.000, 231:0.000]  210.8 ms"
+    ],
+    "sim": [
+      "test ffi::coach_uses_deep4x ... ok",
+      "test result: ok. 79 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s"
+    ]
+  },
+  "sha256": {
+    "fixture": "5703c585e353f3ef4eb46a8a292e3bf14dfd3545c84debebbc55a8b84263fdc2",
+    "logs": {
+      "unit": "2a74e19bced1ee3c1d80fed2e8cc29556226e232ce5dae9ad9aae293e564ea49",
+      "verify": "8153e092a61b236f13b94a87046f143f19249b12cc0090f77215f873e3e9dc71",
+      "live": "2e486743979a293e30bbf7a5e92a9a641e9c123b7f55e260f58af8d066776855",
+      "mac": "61bf8a2b5008ec8b53456706416ffd6794f4cdb34bd6ae095279b9da285709fa",
+      "linux": "8776fd4a09fa7db87f392225108bc7894b598f4eaa8071566ce9cfb425f501cf",
+      "sim": "ca07dd3567c748ff9ec6c1bb0b5e6f1e582520c81ecb0b81cc625672e8a2725a"
+    },
+    "linux": {
+      "godot": "f85bbc6b15e22416c7d797cd60b63286dd67b9cb13498847056c18520ae55a75",
+      "__tutor_run_driver.gd": "6aea14b66284c8e1f85478854b8d9222f6b7a69c931e5648ea5ba981fa4de596",
+      "TutorBootstrap.gd": "640934b63d6832bd2531c1893ca8e764e4f1e00481c258505671a3134f30f6f6",
+      "astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "astra_tutor.pck": "bd32ff03d0d0b1eee2c76fb4003fa039b35bd3702f1ad33a7fffbaaa01712680",
+      "libastra_tutor_native.so": "868500d5532241a815b0a79bcb1bb101b57f4125935fbea6c7206dd76eee9f56",
+      "libastrals_sim.so": "36a3cf41f4ea9a33a1c304c6d161317d853c8eab72f6051940e38e2a098b7a12",
+      "tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "astrals_sim-9e5c7187ceff1cbc": "dece228eb7c5e8093b09f56504f6e6eeb3cf3d9e924758dc3fa732a8dfde28c5",
+      "astra_tutor_native-a12b276deb23e972": "d32f0f05cb4426d51bc89662c477e5ebe865995ebabb950de0a7903e82d97f49",
+      "libonnxruntime.so.1.24.4": "1aacefdf0b4afa145d410b2381bbc3db3d978c485fb182c42a2b0b09f91f5310",
+      "p2-struct-anneal-100m-critic-fp32.onnx": "4cd2e5662c72b485b86ba11e1e5bae5c993c14cb09aef4551e8fc140ac8fd7da"
+    },
+    "mac": {
+      "env/Godot.app/Contents/MacOS/Godot": "445c6f95030e2ca767dd921be1e91bd99e50c3703f91d22a22cd31216c93a80f",
+      "env/rust/bin/rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
+      "env/rust/bin/cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/Attack of the Astrals": "9a5f1aa073176c0d609887af859c17889cca631c3c59373587c0297a0eacd940",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libgodotsteam.macos.template_release": "2a0a2327e96028174b96763d8ea88b35be63c74be1f75f47eac0b9ff2d28b3bb",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/Attack of the Astrals.pck": "699387d866ef148621bbbd3e79e321ca8e87d67ef4d62166a49001461ce6307e",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck": "bd32ff03d0d0b1eee2c76fb4003fa039b35bd3702f1ad33a7fffbaaa01712680",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libastra_tutor_native.dylib": "88da35179e1feede593bf7a0ca09de291ec9965a94c68c524dbc4cad50f7e8dd",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libastrals_sim.dylib": "846c8d52ed40f80ea17399ed545a556824c49e5116ff86595afe5bd5dada7441",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libonnxruntime.dylib": "f958c8c8f50a787f64cd13aa5f07710b97075d9869c6983dc0001d2452100eaa",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/override.cfg": "35ec3c321aefd1e24a1ec71d4b1f88f9ee5ff5b384319aeb5119c53b42584c13",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/astra_tutor/bootstrap/TutorBootstrap.gd": "54c3618b126aff31edea5c4f7b4999fd5c92ccee340f258684314a6ba154df1c",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/OfflineSteam.gd": "7c45d9b4a9e0bfd8b2938d80eb3cbf3f0a5bf8caffd5caadc6a505d2f07c5020",
+      "instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/HarborSmoke.gd": "0ac927d4347d4d3e80017bb993b04c6aefe6104b462239df3696e82d449f02aa"
+    }
+  }
+}
