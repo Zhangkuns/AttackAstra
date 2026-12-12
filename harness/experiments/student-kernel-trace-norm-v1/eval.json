@@ -1,0 +1,126 @@
+{
+  "commit": "c9018131c2fb8055f920db8b7a72c39856c4c3be",
+  "config": {
+    "batch": 512,
+    "warmup_steps": 10,
+    "blas": "cublas",
+    "profile": true,
+    "extra_args": [
+      "--student-cuda-graph",
+      "--student-canonical-attention",
+      "--student-tight-pack",
+      "--student-lookahead",
+      "--student-fused-norm"
+    ]
+  },
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c"
+  },
+  "planned_pilot_steps": 1968,
+  "preflight": "PASS",
+  "torch": "2.11.0+cu128",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "trace_sha256": "709ee9381aec6381acc6fb96a3d8f9a54ff3425d1e6f9090d9f450ad35fd33d9",
+  "kernel_family_ms": {
+    "copy_kernel": 1.770066000000003,
+    "other": 11.874639000000013,
+    "gemm": 29.14833699999999,
+    "gelu": 6.000208999999999,
+    "layer_norm": 0.37068200000000007,
+    "flash_attn": 4.151419000000001,
+    "fused_norm": 7.275235000000001
+  },
+  "kernels": 2549,
+  "kernel_ms": 60.590587,
+  "kernel_span_ms": 63.8389453125,
+  "copies": 11,
+  "copy_ms": 0.41638,
+  "sync_calls": 3,
+  "sync_ms": 0.96746,
+  "cpu_top": [
+    {
+      "name": "<method 'cpu' of 'torch._C.TensorBase' objects>",
+      "calls": 1,
+      "self_ms": 61.40716400000001
+    },
+    {
+      "name": "dense_previews",
+      "calls": 1,
+      "self_ms": 1.1925320000000001
+    },
+    {
+      "name": "<built-in method torch._C._cuda_synchronize>",
+      "calls": 1,
+      "self_ms": 0.9308200000000001
+    },
+    {
+      "name": "concatenate",
+      "calls": 1,
+      "self_ms": 0.781998
+    },
+    {
+      "name": "replay",
+      "calls": 1,
+      "self_ms": 0.706107
+    },
+    {
+      "name": "_init_group",
+      "calls": 1,
+      "self_ms": 0.562683
+    },
+    {
+      "name": "<method 'copy_' of 'torch._C.TensorBase' objects>",
+      "calls": 10,
+      "self_ms": 0.520135
+    },
+    {
+      "name": "__setattr__",
+      "calls": 277,
+      "self_ms": 0.42169500000000004
+    },
+    {
+      "name": "train",
+      "calls": 277,
+      "self_ms": 0.32097400000000004
+    },
+    {
+      "name": "<built-in method torch._C._group_tensors_by_device_and_dtype>",
+      "calls": 1,
+      "self_ms": 0.302264
+    },
+    {
+      "name": "<built-in method builtins.isinstance>",
+      "calls": 2013,
+      "self_ms": 0.283633
+    },
+    {
+      "name": "named_children",
+      "calls": 553,
+      "self_ms": 0.22223
+    },
+    {
+      "name": "<built-in method numpy.zeros>",
+      "calls": 3,
+      "self_ms": 0.17970300000000003
+    },
+    {
+      "name": "<built-in method torch._fused_adam_>",
+      "calls": 1,
+      "self_ms": 0.179452
+    },
+    {
+      "name": "<method 'append' of 'list' objects>",
+      "calls": 1450,
+      "self_ms": 0.177213
+    }
+  ],
+  "preview_ms": 1.1925320000000001
+}

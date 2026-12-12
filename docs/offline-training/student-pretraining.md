@@ -21,6 +21,7 @@ args=(--student-512x16 --out "$output/best.pt" --device cuda:0
       --epochs 1 --mix-shards 4 --minibatch 512 --microbatch 512
       --cuda-memory-gib 40 --amp-bf16 --fused-adam --torch-threads 1
       --student-cuda-graph --student-canonical-attention --student-tight-pack
+      --student-fused-norm
       --student-lookahead --student-prefetch --student-async-save
       --checkpoint-every 1 --eval-every 1 --seed 0)
 for dir in "${inputs[@]}"; do args+=(--train-from "$dir"); done
@@ -68,6 +69,45 @@ GPU duty is sampled every 200 ms; it is not tensor-core occupancy.
 Matched fast1024 missed the 6985.18 rows/s threshold despite higher duty.
 It used a 56 GiB budget, not the example's 40 GiB. Doubling minibatch also
 changes the number of Adam updates. These are infrastructure results only.
+
+### Single-GPU BF16 kernels
+
+For a fresh run use `--student-fused-norm` (`7cae688`) with canonical
+attention, CUDA graphs and BF16. The flat 16-layer student fuses 31 residual
+adds with the next LayerNorm and output cast. Residuals and normalization
+statistics stay FP32; the normalized output goes directly to BF16. The first
+LayerNorm and final residual plus output norm use ordinary Torch operations.
+Do not change the flags on resume.
+
+Group 1, batch 512, same warmup exclusion as above. Evidence in
+`harness/experiments/student-kernel-<case>-v1/eval.json`:
+
+| Case | Actual commit | Rows/s | GPU duty | Verdict |
+|---|---|---:|---:|---|
+| base (cuBLAS preference) | `107ec6e` | 7185.66 | 97.37% | PASS |
+| lt (cuBLASLt preference) | `107ec6e` | 6969.74 | 97.69% | FAIL |
+| norm | `7cae688` | 7999.41 | 97.29% | PASS |
+| gelu | `7cae688` | 7242.10 | 97.55% | TIE |
+| both | `7cae688` | 8005.35 | 95.24% | PASS vs base, TIE vs norm |
+
+Leave `--student-fused-gelu` off. It fuses GELU backward with the bias
+gradient reduction, not the forward GEMM. Its incremental +0.07% over norm
+is inside the 2% tie band. The BLAS comparison tested a preference on the
+actual student, not an exhaustive algorithm search or a guarantee that all
+linear layers switched implementations.
+
+The `trace` (`107ec6e`) and `trace-norm` (`c901813`) cases profile the sixth
+update on a reused graph. Kernel launches fell from 2704 to 2549, summed
+kernel time from 67.736 to 60.591 ms, and `copy_kernel` from 3.888 to 1.770 ms.
+GEMM was 28.542 then 29.148 ms. These are name-based groups from one step,
+not isolated cast costs or throughput measurements.
+
+FP8 is a **future independent experiment**. Preregister the GEMM precision
+recipe as the sole variable against this BF16 configuration. Fix the data
+order, seed, batch, optimizer and save schedule. Check finite activations and
+gradients, per-layer relative gradient errors and legal-action policy KL on
+matched batches before a pilot. Require separate throughput and paired greedy
+10k verdicts with predefined tolerances before adopting it.
 
 ## Recovery and selection
 
