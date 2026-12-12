@@ -1515,6 +1515,16 @@
       "acceptance": {"metric": "trial_score", "pass": ">=1", "fail": "<0"},
       "outcome": "1267612: BF16 4784/10000 greedy wins; 9408 first battles PASS operational floor only. Direct, packed and hybrid frozen checks FAIL KL and layer L2 limits. No FP8 full epoch, paired score or promotion.",
       "artifacts": ["harness/experiments/dagger-student-1024x16-bf16-e1-v1", "harness/experiments/student-236m-check-mx-lt-direct-v1", "harness/experiments/student-236m-check-mx-lt-packed-v1", "harness/experiments/student-236m-check-mx-lt-dx-gelu-v1", "harness/experiments/dagger-student-1024x16-mx-lt-direct-e1-v1"]
+    },
+    {
+      "id": "student-mxlt-512-v2",
+      "title": "Benchmark hybrid Lt and packed FFN on the 59M 512x16 student with matched controls",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["student-236m-lt-probes-v1"],
+      "acceptance": {"metric": "speed_ratio", "pass": ">=1.02", "fail": "<=0.98"},
+      "outcome": "06280ba b512: BF16 8006.62 rows/s; mx-dx-gelu 8270.53 PASS vs BF16; mx-lt-dx-gelu 8321.91 TIE vs mx-dx-gelu (+0.62%); mx-lt 8027.66 TIE vs BF16; mx-lt-packed 8064.06 TIE vs mx-lt (+0.45%). Independent review 01a26c78-b047-7310-b527-1df0338aa907. Throughput only.",
+      "artifacts": ["harness/experiments/student-mxlt-512-bf16-v2", "harness/experiments/student-mxlt-512-mx-dx-gelu-v2", "harness/experiments/student-mxlt-512-mx-lt-dx-gelu-v2", "harness/experiments/student-mxlt-512-mx-lt-v2", "harness/experiments/student-mxlt-512-mx-lt-packed-v2"]
     }
   ]
 }
