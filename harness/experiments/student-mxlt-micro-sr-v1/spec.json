@@ -1,0 +1,18 @@
+{
+  "id": "student-mxlt-micro-sr-v1",
+  "commit": "c0e5658b00287a255fa714214d6a5e37c35ae91c",
+  "physical_gpu": 1,
+  "gpu_memory_gib": 40,
+  "output": ".local/offline-training/student-mxlt-micro-sr-v1",
+  "config": {
+    "lt_suite": true,
+    "extra_args": [],
+    "micro": "sr"
+  },
+  "acceptance": {
+    "metric": "checked",
+    "pass": ">=1",
+    "fail": "<1"
+  },
+  "notes": "Capability and correctness gate only. Timings descriptive, CUDA events median of 51 launches after 20 warmups. GEMM uses graph replay, layout prep excluded. No training or strength claim."
+}
