@@ -1,5 +1,6 @@
 {
   "id": "mod-coach-settlement-v1",
+  "commit": "9083573",
   "single_variable": "Native Coach objective: sampled outcomes then Rust VictoryXp total before tactical fallback. Keep DEEP4X, policy and offline teacher fixed.",
   "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
   "checks": [

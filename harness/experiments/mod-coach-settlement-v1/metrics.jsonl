@@ -1,0 +1,5 @@
+{"check": "Reduced scenario 12: two Bloom wins followed by Regenerate+, prefer 6 more survivor XP and matching PV", "passed": true}
+{"check": "Outcome priority, unequal samples and unsearched ordering tests pass", "passed": true}
+{"check": "Linux release library and coach_live tests pass", "passed": true}
+{"check": "Isolated Linux Mod verification and live path pass with real native backend", "passed": true}
+{"check": "Mac arm64 release runs the settlement regression and matches tested simulator hash at install", "passed": true}

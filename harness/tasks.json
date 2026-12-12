@@ -400,6 +400,16 @@
       "outcome": "5f82968: isolated Godot game with Steam libraries and policy, mixed roster native Intuition/Coach, hover and F9 verified. Forced Tyrant target (2,1) drew purple (2,3) via (2,2). Steam PCK replaced and verified. Scroll labels tested with fixtures only."
     },
     {
+      "id": "mod-coach-settlement-v1",
+      "title": "Rank Coach victories by Rust settlement XP on live and snapshot paths",
+      "status": "completed",
+      "owner": "mod_bridge",
+      "depends_on": ["coach-live"],
+      "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
+      "artifacts": ["harness/experiments/mod-coach-settlement-v1/eval.json", "src/legend/deep_search.rs"],
+      "outcome": "9083573 PASS 5/5. Reduced scenario 12: prefer 54 to 48 XP, PV [47,217]. Mac Test installed and checked; restart required. No win-rate claim."
+    },
+    {
       "id": "coach-live",
       "title": "Coach on a live board: search a client-described position, with a PV",
       "status": "completed",

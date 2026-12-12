@@ -1,0 +1,98 @@
+{
+  "commit": "9083573",
+  "failed_checks": 0,
+  "checks": [
+    {
+      "check": "Reduced scenario 12: two Bloom wins followed by Regenerate+, prefer 6 more survivor XP and matching PV",
+      "passed": true
+    },
+    {
+      "check": "Outcome priority, unequal samples and unsearched ordering tests pass",
+      "passed": true
+    },
+    {
+      "check": "Linux release library and coach_live tests pass",
+      "passed": true
+    },
+    {
+      "check": "Isolated Linux Mod verification and live path pass with real native backend",
+      "passed": true
+    },
+    {
+      "check": "Mac arm64 release runs the settlement regression and matches tested simulator hash at install",
+      "passed": true
+    }
+  ],
+  "fixture": "Reduced scenario 12, two legal root actions after filtering. Both followed by 217 (Regenerate+). 42: two survivors, 47: three. Not a replay of the full screenshot.",
+  "linux": [
+    "test legend::deep_search::tests::coach_compares_outcomes_then_exact_settlement_rates ... ok",
+    "scenario=12 XP for 42/47: [48, 54]; PV=[47, 217]",
+    "test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s",
+    "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s",
+    "RESULT: PASS  (260 checks)",
+    "SKIP: res://build/gdextension/libastra_tutor.so not built -- run tools/build_gdextension.sh first",
+    "RESULT: PASS",
+    "ALL CHECKS PASSED",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  166.4 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  164.7 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+    "RESULT: PASS  (54 checks)"
+  ],
+  "mac": [
+    "test legend::deep_search::tests::coach_compares_outcomes_then_exact_settlement_rates ... ok",
+    "test legend::deep_search::tests::live_beam_and_pv_wait_for_all_living_basics ... ok",
+    "test legend::deep_search::tests::deeper_search_never_exceeds_its_budget ... ok",
+    "test legend::deep_search::tests::light_search_returns_a_legal_root_action ... ok",
+    "scenario=12 XP for 42/47: [48, 54]; PV=[47, 217]",
+    "test legend::deep_search::tests::coach_bloom_preserves_six_survivor_xp_before_regenerate ... ok",
+    "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 0.03s",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  85.1 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  85.2 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+    "RESULT: PASS  (54 checks)"
+  ],
+  "mac_verified_files": 20,
+  "mac_backup": "/Volumes/T7/AttackAstra/backups/coach-before-9083573-amgModWM",
+  "limitations": [
+    "Legacy C stub skipped. Rust native backend verified with headless Godot live_path_test on synthetic nodes, not by restarting gameplay.",
+    "No win rate comparison. Linux Steam not updated."
+  ],
+  "sha256": {
+    "linux": {
+      "astrals_sim-a7a6c016d5932c4d": "8ba9786df196ad8a2c46f0995a276713716696c0f437a443249be17f013adb17",
+      "coach_live-5eed932ec7bc1459": "380ccfbb15841ebc61bb4db08b6e976f6bdbf56684c951ccefbf160c1e24bc28",
+      "libastrals_sim.so": "73aeabc3efe4b6e88a745eca25087f68d3cf0bc58da390603c199d5fdac89356",
+      "libastra_tutor_native.so": "02193023175f4e37b96bfc7f53a0ec87152bdb6204110763407c8ad707d70f89",
+      "astra_tutor.pck": "bd32ff03d0d0b1eee2c76fb4003fa039b35bd3702f1ad33a7fffbaaa01712680",
+      "Godot_v4.7-stable_linux.x86_64": "f85bbc6b15e22416c7d797cd60b63286dd67b9cb13498847056c18520ae55a75",
+      "dagger148-policy-fp32.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "p2-struct-anneal-100m-critic-fp32.onnx": "4cd2e5662c72b485b86ba11e1e5bae5c993c14cb09aef4551e8fc140ac8fd7da",
+      "libonnxruntime.so.1.24.4": "1aacefdf0b4afa145d410b2381bbc3db3d978c485fb182c42a2b0b09f91f5310"
+    },
+    "mac_build": {
+      "target/release/build/astrals-sim/04f2ec06379680c3/out/astrals_sim-04f2ec06379680c3": "46224e07353c14f84de951727b19396a77d4d363c820cf7b6fd39a4617ac657f",
+      "target/release/libastrals_sim.dylib": "97d9e06590d9b0e84ef4037f9d3b919a1e0b829f7ae702fb06ec41d3c212df9d",
+      "mod/native/target/release/libastra_tutor_native.dylib": "88da35179e1feede593bf7a0ca09de291ec9965a94c68c524dbc4cad50f7e8dd"
+    },
+    "mac_installed": {
+      "/Volumes/T7/AttackAstra/env/Godot.app/Contents/MacOS/Godot": "445c6f95030e2ca767dd921be1e91bd99e50c3703f91d22a22cd31216c93a80f",
+      "/Volumes/T7/AttackAstra/env/rust/bin/rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
+      "/Volumes/T7/AttackAstra/env/rust/bin/cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/Attack of the Astrals": "9a5f1aa073176c0d609887af859c17889cca631c3c59373587c0297a0eacd940",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libgodotsteam.macos.template_release": "2a0a2327e96028174b96763d8ea88b35be63c74be1f75f47eac0b9ff2d28b3bb",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/Attack of the Astrals.pck": "699387d866ef148621bbbd3e79e321ca8e87d67ef4d62166a49001461ce6307e",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck": "bd32ff03d0d0b1eee2c76fb4003fa039b35bd3702f1ad33a7fffbaaa01712680",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libastra_tutor_native.dylib": "88da35179e1feede593bf7a0ca09de291ec9965a94c68c524dbc4cad50f7e8dd",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libastrals_sim.dylib": "97d9e06590d9b0e84ef4037f9d3b919a1e0b829f7ae702fb06ec41d3c212df9d",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libonnxruntime.dylib": "f958c8c8f50a787f64cd13aa5f07710b97075d9869c6983dc0001d2452100eaa",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/override.cfg": "35ec3c321aefd1e24a1ec71d4b1f88f9ee5ff5b384319aeb5119c53b42584c13",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/astra_tutor/bootstrap/TutorBootstrap.gd": "54c3618b126aff31edea5c4f7b4999fd5c92ccee340f258684314a6ba154df1c",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/OfflineSteam.gd": "7c45d9b4a9e0bfd8b2938d80eb3cbf3f0a5bf8caffd5caadc6a505d2f07c5020",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/HarborSmoke.gd": "0ac927d4347d4d3e80017bb993b04c6aefe6104b462239df3696e82d449f02aa"
+    }
+  }
+}
