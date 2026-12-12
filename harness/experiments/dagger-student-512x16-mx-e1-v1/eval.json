@@ -1,0 +1,87 @@
+{
+  "mode": "model",
+  "episodes": 10000,
+  "wins": 5270,
+  "win_rate": 0.527,
+  "wilson_95": [
+    0.5172058040967664,
+    0.5367734592294342
+  ],
+  "first_battle_wins": 9531,
+  "truncated": 306,
+  "total_cleared": 91078,
+  "cleared_histogram": {
+    "0": 469,
+    "1": 366,
+    "2": 676,
+    "3": 241,
+    "4": 218,
+    "5": 534,
+    "6": 210,
+    "7": 187,
+    "8": 236,
+    "9": 33,
+    "10": 59,
+    "11": 1501,
+    "12": 5270
+  },
+  "decisions": 1906910,
+  "search_expansions": 0,
+  "seconds": 93.0325911489781,
+  "greedy": true,
+  "commit": "27987adb99d663155d2be00218107c5f13dd8c66",
+  "code_commit": "81b34f68d2cc6daf78c3837c724f25cef25577b7",
+  "cohort": "dagger-ablation-10k-heldout-v1",
+  "plan": {
+    "rows": 12874786,
+    "groups": 134,
+    "steps": 25210
+  },
+  "gpu": 1,
+  "graph_steps": 25076,
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "manifests": "ba07a6b60baa55810c86b16c2bb11fbe8003b3263e7ee481cf602aa2508490d3",
+    "selected_inventory": "6c030c823417d5245f56126eb3837f0f6ee3a0fa6bd57848a818c9ea8304aca6",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c",
+    "libtriton.so": "593ae88c64a15230fdf84dd7a792b590496b614f0f09e2f9079745a0c4d9289e",
+    "ptxas-blackwell": "983b0e9283855979f42cebfd80d43f9b6e786eb84f03f7570bf941c4d3a3c461",
+    "nvidia-smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "best": "74c992f0c6140d5411006daf50a1bfe7a3199b97855b5b71c173be8c0ee326cd",
+    "last": "525bfa9d6529882e957ac5ef87e85d92880bca4924bdc18345c2731c8029ffd8",
+    "rows": "31d3893be870bbda2c32caac2b5730cd99d42fedf7e19105320705b9a20e1034"
+  },
+  "train_including_selection_s": 1979.6600412030239,
+  "through_last_update_s": 1873.802876684931,
+  "rows_s": 6870.939392929974,
+  "peak_reserved_mib": 34266.0,
+  "paired": {
+    "raw_eval_sha256": "df0657df72c37d85004d22d92965cdb54a8e5ec61d932a9ef1b9bafc47abbc8a",
+    "baseline_commit": "e1a824baef54b55e101a5deea4c6a7f5f3ef46bf",
+    "baseline_rows_sha256": "6ddbc4fb1a01348e12b83b2e1b658ffb13a53fb3d30f278eac8fe046f295f6a5",
+    "wins": {
+      "mx_only": 1264,
+      "bf16_only": 1209,
+      "delta": 55,
+      "delta_95": [
+        -42.46827546680123,
+        152.46827546680123
+      ]
+    },
+    "first_battle": {
+      "mx_only": 87,
+      "bf16_only": 69,
+      "delta": 18,
+      "delta_95": [
+        -6.479073811430581,
+        42.47907381143058
+      ]
+    },
+    "train_including_selection_ratio": 1.1201303916086176
+  }
+}
