@@ -21,17 +21,20 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from astrals import Batch, Status
+from astrals import Batch, LEGEND_PREVIEW_DIM, Status
+from offline_data import ACTION_COUNT, CONTRACT
 from eval_legend_model import BATTLE, CAMP, DRAFT, MAX_BATTLE_ACTIONS, MAX_DECISIONS, cleared, evaluate_campaigns
 from legend_tree_search import Advisor, Inference, Reward, Root
 from train_legend_ppo import (CLIP, DEFAULT_SEED_BASE, REGISTRY, DynamicSeedGenerator, PPOPolicy,
                               _snapshot_ppo_payload, last_checkpoint_path)
 from train_offline import (ABI, CHECKPOINT_FORMAT, _check_checkpoint_compat, checkpoint_model,
-                           load_checkpoint, metrics_path, save_checkpoint)
+                           feature_schema, load_checkpoint, make_policy, metrics_path, save_checkpoint)
 from xla_runtime import is_xla_device, resolve_device, xla_autocast, xla_optimizer_step, xla_sync
 
 
 REWARD = Reward(clear=0.1, xp_scale=0.0005, xp_cap=100.0, timeout_as_defeat=True, timeout_penalty=-1.0)
+STUDENT_512 = dict(d_model=512, layers=16, heads=16, ffn_width=2048, dropout=0.0,
+                   use_entity_priors=True, preview_dim=LEGEND_PREVIEW_DIM)
 
 
 def seed_splits(path, eval_episodes):
@@ -197,7 +200,7 @@ class Rollout:
         for name, data in vars(self).items():
             if isinstance(data, np.ndarray):
                 setattr(self, name, data[:count])
-        outside = ~self.battle
+        outside = ~self.battle & self.on_policy
         if outside.any():
             adv = self.returns[outside] - self.advantages[outside]
             self.advantages[outside] = (adv - adv.mean()) / max(1e-8, float(adv.std()))
@@ -369,7 +372,8 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
             # it by sampling, and DAgger did not hand it to the teacher. Determinstic
             # single-legal rows have no ratio and are excluded. Teacher-executed rows
             # are cleared below.
-            rollout.on_policy[pages] = legal_batch.sum(axis=1) > 1
+            rollout.on_policy[pages] = ((legal_batch.sum(axis=1) > 1)
+                                        & np.where(is_battle, args.rollout_temp > 0, args.camp_rollout_temp > 0))
             rollout.advantages[pages] = values[np.arange(len(slots)), (~is_battle).astype(np.intp)]
             rollout.network_value[pages] = rollout.advantages[pages]
             rollout.search_value[pages] = rollout.network_value[pages]
@@ -493,10 +497,14 @@ def update(model, optimizer, rollout, args, rng):
     max_kl = 0.0
     count = len(rollout.obs)
     camp_enabled = not args.disable_ppo and args.camp_rollout_temp > 0 and args.camp_ppo_weight
-    camp_train = ~rollout.battle if camp_enabled else np.zeros(count, bool)
+    # V1 marked multi-legal greedy rows on-policy. Never use a deterministic draw in PPO.
+    choice = rollout.legal.sum(axis=1) > 1
+    eligible = rollout.on_policy & choice & ~rollout.dagger
+    camp_train = eligible & ~rollout.battle if camp_enabled else np.zeros(count, bool)
+    anchor_train = ~rollout.searched & choice
 
-    battle_enabled = not args.disable_ppo and args.battle_ppo_weight
-    battle_train = rollout.on_policy & rollout.battle if battle_enabled else None
+    battle_enabled = not args.disable_ppo and args.battle_ppo_weight and args.rollout_temp > 0
+    battle_train = eligible & rollout.battle if battle_enabled else None
     if battle_enabled:
         totals["battle_ppo"] = 0.0
     device = resolve_device(args.device)
@@ -522,7 +530,7 @@ def update(model, optimizer, rollout, args, rng):
             minibatch = order[start:start + args.minibatch]
             denominators = {
                 "rev_kl": max(1, int(rollout.searched[minibatch].sum())),
-                "anchor_kl": max(1, int((~rollout.searched[minibatch]).sum())),
+                "anchor_kl": max(1, int(anchor_train[minibatch].sum())),
                 "camp_ppo": max(1, int(camp_train[minibatch].sum())),
                 "value_mse": len(minibatch), "policy_kl": len(minibatch),
             }
@@ -557,7 +565,7 @@ def update(model, optimizer, rollout, args, rng):
                 teacher = teacher_log_policy(teacher_reference, legal, transfer(adjustments))
                 rev = reverse_kl(reverse_log_p, teacher, legal)
                 weights = torch.where(transfer(rollout.override[idx]), args.override_weight, 1.0)
-                anchor_rows = ~searched
+                anchor_rows = transfer(anchor_train[idx])
                 if valid is not None:
                     searched = searched & valid
                     anchor_rows = anchor_rows & valid
@@ -593,17 +601,16 @@ def update(model, optimizer, rollout, args, rng):
                                  - transfer(rollout.advantages[idx])).detach()
                         adv_b = torch.where(onp, adv_b, torch.zeros_like(adv_b))
                         chosen_b = transfer(rollout.actions[idx].astype(np.int64))
-                        log_b = log_p.gather(1, chosen_b[:, None]).squeeze(1)
+                        battle_logp = masked_log_policy(logits / args.rollout_temp, legal)
+                        log_b = battle_logp.gather(1, chosen_b[:, None]).squeeze(1)
                         log_ratio_b = log_b - transfer(rollout.sampled_logp[idx])
-                        if use_xla:
-                            log_ratio_b = log_ratio_b.masked_fill(~onp, 0)
-                        ratio_b = log_ratio_b.exp()
+                        ratio_b = log_ratio_b.masked_fill(~onp, 0).exp()
                         terms["battle_ppo"] = -torch.minimum(
                             ratio_b * adv_b,
                             ratio_b.clamp(1 - CLIP, 1 + CLIP) * adv_b).sum()
 
                 camp = camp_train[idx]
-                if use_xla and not args.disable_ppo and args.camp_rollout_temp > 0:
+                if use_xla and camp_enabled:
                     camp_mask = transfer(camp & valid_cpu)
                     log_camp = masked_log_policy(logits / args.camp_rollout_temp, legal)
                     chosen = transfer(rollout.actions[idx].astype(np.int64))
@@ -660,7 +667,7 @@ def update(model, optimizer, rollout, args, rng):
             steps += 1
             totals.update(summed)
             counts.update(dict(rev_kl=int(rollout.searched[minibatch].sum()),
-                               anchor_kl=int((~rollout.searched[minibatch]).sum()),
+                               anchor_kl=int(anchor_train[minibatch].sum()),
                                camp_ppo=int(camp_train[minibatch].sum()),
                                value_mse=len(minibatch), policy_kl=len(minibatch)))
             if battle_train is not None:
@@ -678,7 +685,10 @@ def update(model, optimizer, rollout, args, rng):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--init", type=Path, required=True, help="initialize from a Legend checkpoint")
+    init = parser.add_mutually_exclusive_group(required=True)
+    init.add_argument("--init", type=Path, help="initialize from a Legend checkpoint")
+    init.add_argument("--student-512x16", action="store_true",
+                      help="fresh EntityV2 on fixed rollout shards; forward KL by default, no PPO or drift stop")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--preregistration", type=Path, default=REGISTRY)
     parser.add_argument("--iterations", type=int, default=100)
@@ -748,10 +758,10 @@ def parse_args(argv=None):
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--minibatch", type=int, default=512)
     parser.add_argument("--microbatch", type=int, default=64, help="gradient accumulation to bound CUDA memory")
-    parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"), default="reverse_kl",
+    parser.add_argument("--distill-loss", choices=("reverse_kl", "forward_kl"),
                         help="KL direction for both searched rows and behavior anchors")
     parser.add_argument("--disable-ppo", action="store_true", help="omit both camp and battle PPO losses")
-    parser.add_argument("--kl-limit", type=float, default=0.05,
+    parser.add_argument("--kl-limit", type=float,
                         help="halt this update above the reverse behavior KL limit (0 disables the halt)")
     parser.add_argument("--kl-window", type=int, default=1,
                         help="consecutive minibatches averaged for the behavior KL early-stop check")
@@ -761,6 +771,16 @@ def parse_args(argv=None):
     parser.add_argument("--eval-episodes", type=int, default=256)
     parser.add_argument("--eval-batch-size", type=int, default=256)
     args = parser.parse_args(argv)
+    if args.student_512x16:
+        if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
+            parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
+        if args.kl_limit not in (None, 0):
+            parser.error("--student-512x16 requires --kl-limit 0: the behavior policy is not the new student")
+        args.disable_ppo = True
+    if args.kl_limit is None:
+        args.kl_limit = 0.0 if args.student_512x16 else 0.05
+    if args.distill_loss is None:
+        args.distill_loss = "forward_kl" if args.student_512x16 else "reverse_kl"
     if args.cuda_fp16 and (not re.fullmatch(r"cuda(?::[0-9]+)?", args.device)
                            or args.fast_inference or args.cpu_bf16):
         parser.error("--cuda-fp16 requires a CUDA device and is incompatible with --fast-inference and --cpu-bf16")
@@ -784,7 +804,8 @@ def parse_args(argv=None):
         parser.error("seeds must be uint64")
     if args.early_stop_dev2_drop is not None and (not args.eval_baseline or args.early_stop_dev2_drop < 0):
         parser.error("--early-stop-dev2-drop requires --eval-baseline and a nonnegative threshold")
-    if args.init.resolve() in {args.out.resolve(), last_checkpoint_path(args.out).resolve()}:
+    if args.init and args.init.resolve() in {args.out.resolve(), last_checkpoint_path(args.out).resolve(),
+                                           metrics_path(args.out).resolve()}:
         parser.error("output checkpoints must differ from --init")
     if not np.isfinite(args.poll_interval) or args.poll_interval <= 0 or args.max_shards < 0 or args.publish_every < 1:
         parser.error("--poll-interval and --publish-every must be positive, --max-shards nonnegative")
@@ -809,6 +830,11 @@ def parse_args(argv=None):
 
 def build_model_and_teacher(args, device):
     """Load the starting checkpoint, and the frozen teacher copy when requested."""
+    if getattr(args, "student_512x16", False):
+        policy = make_policy("entity_v2", STUDENT_512)
+        payload = dict(format=CHECKPOINT_FORMAT, abi=ABI, contract=CONTRACT, feature_schema=feature_schema(),
+                       model=dict(module="entity_v2"))
+        return payload, PPOPolicy(policy, dual_critic=True).to(device), None
     payload = load_checkpoint(args.init)
     model = PPOPolicy(checkpoint_model(payload), payload.get("ppo_critic"), dual_critic=True,
                       battle_critic_state=payload.get("ppo_battle_critic"),
@@ -1101,7 +1127,30 @@ class RolloutReplay:
         self.shards = deque(maxlen=window)
         self.rng = np.random.default_rng([seed, 1])
 
+    @staticmethod
+    def _check_version(shard, source):
+        if source.rollout_version == 1:
+            # In-memory legacy shards may still carry arrays from Rollout.allocate.
+            if any(getattr(source, name) is not None for name in V2_FIELDS):
+                source = copy.copy(source)
+                for name in V2_FIELDS:
+                    setattr(source, name, None)
+            return source
+        if source.rollout_version != ROLLOUT_VERSION:
+            raise ValueError(f"unsupported rollout version {source.rollout_version} in replay shard {shard}")
+
+        # Use the writer's zero-row layout to avoid duplicating the V2 schema.
+        layout = Rollout.allocate(0, source.obs, source.legal, source.root_actions.shape[1],
+                                  uses_preview=False, frozen_teacher=False)
+        for name in V2_FIELDS:
+            value, expected = getattr(source, name), getattr(layout, name)
+            shape = (len(source.obs), *expected.shape[1:])
+            if not isinstance(value, np.ndarray) or value.shape != shape or value.dtype != expected.dtype:
+                raise ValueError(f"invalid V2 field {name} in replay shard {shard}: expected {shape} {expected.dtype}")
+        return source
+
     def add_and_sample(self, shard, latest):
+        latest = self._check_version(shard, latest)
         self.shards.append((shard, latest))
         if len(self.shards) == 1:
             return latest, [(shard, len(latest.obs))]
@@ -1131,10 +1180,11 @@ class RolloutReplay:
                      for (path, source), quota in zip(self.shards, quotas) if quota]
         if not selection:
             return latest, []
+        # Only contributing shards determine the schema. V2 fields travel as a group.
         version = min(source.rollout_version for _, source, _ in selection)
         arrays = {name: np.concatenate([getattr(source, name)[idx] for _, source, idx in selection])
                   for name, value in vars(latest).items() if isinstance(value, np.ndarray)
-                  and all(getattr(source, name) is not None for _, source, _ in selection)}
+                  and (version == 2 or name not in V2_FIELDS)}
         previews = (None if latest.previews is None else
                     [source.previews[i] for _, source, idx in selection for i in idx])
         arrays.setdefault("teacher_reference", None)
@@ -1144,14 +1194,15 @@ class RolloutReplay:
 
 
 class ShardQueue:
-    REPLAY_CONTRACT_FIELDS = ("method", "frozen_teacher", "init_sha256", "preregistration_sha256",
+    REPLAY_CONTRACT_FIELDS = ("method", "frozen_teacher", "dagger_beta", "init_sha256", "preregistration_sha256",
                               "k", "sims", "tau", "strength", "min_visits", "teacher_delta_clamp",
                               "rollout_temp", "camp_rollout_temp", "max_decisions", "max_battle_actions")
 
-    def __init__(self, directories, follow, *, replay=False):
+    def __init__(self, directories, follow, *, replay=False, registry_digest=None):
         self.directories = tuple(dict.fromkeys(directory.resolve() for directory in directories))
         self.follow = follow
-        self.replay_contract = {} if replay else None
+        self.replay_contract = {} if replay or registry_digest else None
+        self.registry_digest = registry_digest
         self.validated = set()
         self.seen = set()
 
@@ -1168,6 +1219,14 @@ class ShardQueue:
                     raise SystemExit(f"{manifest} missing; was this collected with --collect-only?") from None
                 if metadata.get("kind") != "rollout_shards":
                     raise SystemExit(f"{manifest}: not a rollout shard manifest")
+                if self.registry_digest:
+                    if (not metadata.get("complete") or metadata.get("preregistration_sha256") != self.registry_digest
+                            or not set(self.REPLAY_CONTRACT_FIELDS).issubset(metadata)):
+                        raise SystemExit(f"{manifest}: incomplete source contract or wrong seed registry")
+                    names = metadata.get("shards", [])
+                    actual = {p.name for p in directory.glob("*.npz") if p.is_file()}
+                    if not names or len(names) != len(actual) or set(names) != actual:
+                        raise SystemExit(f"{manifest}: shard inventory mismatch")
                 if self.replay_contract is not None:
                     for field in self.REPLAY_CONTRACT_FIELDS:
                         if field in metadata and self.replay_contract.setdefault(field, metadata[field]) != metadata[field]:
@@ -1195,26 +1254,41 @@ class ShardQueue:
 def train_from_shards(args, stopping) -> int:
     """Train from a finite snapshot or follow a live, atomically published shard queue."""
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    resident = args.follow_shards or args.publish_weights is not None
     lock = args.out.with_name(args.out.name + ".trainer.lock")
-    with exclusive_lock(lock, blocking=False) if resident else nullcontext():
-        if resident:
-            outputs = [args.out, last_checkpoint_path(args.out), metrics_path(args.out)]
-            if args.publish_weights:
-                args.publish_weights.parent.mkdir(parents=True, exist_ok=True)
-                # Also claim the publication path, even if another trainer picks a different --out.
-                with exclusive_lock(args.publish_weights.with_name(args.publish_weights.name + ".publisher.lock"),
-                                    blocking=False):
-                    outputs.append(args.publish_weights)
-                    return _train_from_shards(args, stopping, outputs)
-            return _train_from_shards(args, stopping, outputs)
-        return _train_from_shards(args, stopping, [])
+    with exclusive_lock(lock, blocking=False):
+        outputs = [args.out, last_checkpoint_path(args.out), metrics_path(args.out)]
+        if args.publish_weights:
+            args.publish_weights.parent.mkdir(parents=True, exist_ok=True)
+            with exclusive_lock(args.publish_weights.with_name(args.publish_weights.name + ".publisher.lock"),
+                                blocking=False):
+                return _train_from_shards(args, stopping, outputs + [args.publish_weights])
+        return _train_from_shards(args, stopping, outputs)
+
+
+def validate_student_targets(rollout, shard):
+    legal, roots = rollout.legal, rollout.root_actions
+    if (not len(legal) or not legal.any(axis=1).all() or not np.isfinite(rollout.returns).all()
+            or rollout.preview_shape != (ACTION_COUNT, LEGEND_PREVIEW_DIM)):
+        raise ValueError(f"{shard}: invalid legal mask, return or preview layout")
+    for reference in (rollout.behavior_logp, rollout.teacher_reference):
+        if reference is not None and not np.isfinite(reference[legal]).all():
+            raise ValueError(f"{shard}: nonfinite legal reference")
+    valid = roots >= 0
+    rows, cols = np.nonzero(valid)
+    ordered = np.sort(roots, axis=1)
+    if (not np.array_equal(valid.any(axis=1), rollout.searched) or (roots < -1).any()
+            or (roots >= legal.shape[1]).any() or not legal[rows, roots[rows, cols]].all()
+            or ((ordered[:, 1:] == ordered[:, :-1]) & (ordered[:, 1:] >= 0)).any()
+            or not np.isfinite(rollout.root_adjustments[valid]).all()):
+        raise ValueError(f"{shard}: invalid search targets")
 
 
 def _train_from_shards(args, stopping, fresh_outputs):
     if existing := next((path for path in fresh_outputs if path.exists()), None):
         raise SystemExit(f"{existing} already exists; use a fresh trainer output directory")
-    queue = ShardQueue(args.train_from, args.follow_shards, replay=bool(args.replay_window))
+    registry_digest = hashlib.sha256(args.preregistration.read_bytes()).hexdigest()
+    queue = ShardQueue(args.train_from, args.follow_shards, replay=bool(args.replay_window),
+                       registry_digest=registry_digest if args.student_512x16 else None)
     ready = queue.scan()
     if not ready and not args.follow_shards:
         raise SystemExit("no shards found; nothing to train on")
@@ -1243,11 +1317,18 @@ def _train_from_shards(args, stopping, fresh_outputs):
         return dict(dev2_wins=summary["wins"], dev2_mean_clears=summary["total_cleared"] / len(dev_seeds))
 
     replay = RolloutReplay(args.replay_window, args.seed) if args.replay_window else None
-    training = dict(distill_loss=args.distill_loss, disable_ppo=args.disable_ppo,
+    settings = json.loads(json.dumps(vars(args), default=str))
+    settings["clear_reward"] = REWARD.clear
+    training = dict(method="offline_student" if args.student_512x16 else "shard_opd", commit=git_commit(),
+                    settings=settings, gamma=1.0, single_battle=False, dual_critic=True,
+                    xp_reward_scale=REWARD.xp_scale, xp_reward_cap=REWARD.xp_cap,
+                    battle_timeout_as_defeat=REWARD.timeout_as_defeat, battle_timeout_penalty=REWARD.timeout_penalty,
+                    value_loss_weight=args.value_weight, dev_seeds=dev_seeds, source_contract=queue.replay_contract,
+                    distill_loss=args.distill_loss, disable_ppo=args.disable_ppo,
                     replay_window=args.replay_window, kl_limit=args.kl_limit, kl_window=args.kl_window,
                     adam_betas=list(optimizer.defaults["betas"]), adam_eps=optimizer.defaults["eps"])
     iteration, version, published_mtime_ns = 0, 0, None
-    with metrics_path(args.out).open("x" if fresh_outputs else "w") as metrics_file:
+    with metrics_path(args.out).open("x") as metrics_file:
         def emit(record):
             line = json.dumps(record, allow_nan=False)
             print(line, flush=True)
@@ -1279,6 +1360,8 @@ def _train_from_shards(args, stopping, fresh_outputs):
             shard_age = max(0.0, (time.time_ns() - mtime_ns) / 1e9)
             iteration += 1
             rollout = Rollout.load(shard)
+            if args.student_512x16:
+                validate_student_targets(rollout, shard)
             provenance = rollout.provenance or {}
             loaded = time.monotonic()
             replay_stats = {}
@@ -1293,6 +1376,8 @@ def _train_from_shards(args, stopping, fresh_outputs):
                           shard_weights_version=provenance.get("weights_version"),
                           shard_weights_mtime_ns=provenance.get("weights_mtime_ns"),
                           **replay_stats, **update(model, optimizer, rollout, args, rng))
+            if args.student_512x16 and not record["optimizer_steps"]:
+                raise RuntimeError(f"{shard}: no student optimizer steps")
             del rollout
             queue.seen.add(shard)
             record["update_seconds"] = time.monotonic() - loaded

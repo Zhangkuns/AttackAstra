@@ -507,7 +507,8 @@ class LegendOPDTests(unittest.TestCase):
         rollout.searched[order[::2]] = True
         rollout.root_actions[order[::2], 0] = 1
         rollout.root_adjustments[order[::2], 0] = .5
-        argv = ["--init", "i.pt", "--out", "o.pt", "--epochs", "1", "--minibatch", "16",
+        # synthetic_rollout stores unit-temperature sampled log probabilities.
+        argv = ["--init", "i.pt", "--out", "o.pt", "--epochs", "1", "--minibatch", "16", "--rollout-temp", "1",
                 "--distill-loss", "forward_kl", "--battle-ppo-weight", ".25", "--kl-limit", "0"]
 
         def run(microbatch):
