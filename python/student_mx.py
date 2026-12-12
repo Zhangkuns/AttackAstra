@@ -28,27 +28,28 @@ def _encode(x, offsets, Seed):
 
 
 @triton.jit
-def _norm_pack(X, W, B, Mean, Inv, Q, S, EPS: tl.constexpr, K: tl.constexpr):
+def _norm_pack(X, W, B, Mean, Inv, Q, S, EPS: tl.constexpr, K: tl.constexpr, D: tl.constexpr):
     rows = tl.program_id(0) * 4 + tl.arange(0, 4)
-    cols = tl.arange(0, K)
+    cols = tl.arange(0, D)
     idx = rows[:, None] * K + cols[None, :]
-    x = tl.load(X + idx).to(tl.float32)
+    x = tl.load(X + idx, cols[None, :] < K, 0.).to(tl.float32)
     mu = tl.sum(x, 1) / K
-    z = x - mu[:, None]
+    z = tl.where(cols[None, :] < K, x - mu[:, None], 0.)
     inv = tl.rsqrt(tl.sum(z * z, 1) / K + EPS)
     tl.store(Mean + rows, mu)
     tl.store(Inv + rows, inv)
-    y = z * inv[:, None] * tl.load(W + cols)[None, :] + tl.load(B + cols)[None, :]
-    tile = tl.reshape(y.to(tl.bfloat16).to(tl.float32), (4 * K // 32, 32))
+    y = z * inv[:, None] * tl.load(W + cols, cols < K, 0.)[None, :] + tl.load(B + cols, cols < K, 0.)[None, :]
+    tile = tl.reshape(y.to(tl.bfloat16).to(tl.float32), (4 * D // 32, 32))
     q, e = _encode(tile, None, None)
-    tl.store(Q + idx, tl.reshape(q, (4, K)))
-    groups = tl.arange(0, K // 32)
-    tl.store(S + _swizzle(rows[:, None], groups[None, :], K), tl.reshape(e, (4, K // 32)))
+    tl.store(Q + idx, tl.reshape(q, (4, D)), cols[None, :] < K)
+    groups = tl.arange(0, D // 32)
+    tl.store(S + _swizzle(rows[:, None], groups[None, :], K), tl.reshape(e, (4, D // 32)), groups[None, :] < K // 32)
 
 
 @triton.jit
 def _pack(X, Q, S, QT, ST, Sums, Seed, TransSeed, M: tl.constexpr, K: tl.constexpr,
-          GELU: tl.constexpr, TRANSPOSE_ONLY: tl.constexpr):
+          GELU: tl.constexpr, TRANSPOSE_ONLY: tl.constexpr, NATIVE: tl.constexpr = False,
+          DIRECT: tl.constexpr = False):
     i, j = tl.program_id(0), tl.program_id(1)
     rows, cols = i * 32 + tl.arange(0, 32), j * 32 + tl.arange(0, 32)
     idx = rows[:, None] * K + cols[None, :]
@@ -68,13 +69,16 @@ def _pack(X, Q, S, QT, ST, Sums, Seed, TransSeed, M: tl.constexpr, K: tl.constex
         tl.store(S + scale_idx, e)
     if QT is not None:
         # Requantize the values actually used in forward, not the original X.
-        if Sums is None:
+        if Sums is None and not DIRECT:
             value = q.to(tl.float32) * (e << 23).to(tl.float32, bitcast=True)[:, None]
         else:
             # dY has no forward counterpart. Cast both orientations from the original.
             value = x
         qt, et = _encode(tl.trans(value), trans, TransSeed)
-        tl.store(QT + trans, qt)
+        if NATIVE:
+            tl.store(QT + idx, tl.trans(qt))
+        else:
+            tl.store(QT + trans, qt)
         tl.store(ST + _swizzle(cols, i, M), et)
 
 
@@ -83,25 +87,26 @@ def _seed(x, enabled):
     return torch.randint(2**31 - 1, (), device=x.device, dtype=torch.int32) if enabled else None
 
 
-def _pair(x, *, norm=None, gelu=False, gradient=False, sr=False, transpose=True, warps=4):
+def _pair(x, *, norm=None, gelu=False, gradient=False, sr=False, transpose=True, warps=4,
+          native=False, direct=False):
     m, k = x.shape
     if not x.is_cuda or not x.is_contiguous() or not m or not k or m % 128 or k % 128:
         raise ValueError('MXFP8 requires nonempty contiguous CUDA matrices aligned to 128')
     q = torch.empty_like(x, dtype=torch.float8_e4m3fn)
-    qt = q.new_empty(k, m) if transpose else None
+    qt = q.new_empty((m, k) if native else (k, m)) if transpose else None
     s = x.new_empty(m * k // 32, dtype=torch.uint8)
     st = torch.empty_like(s) if transpose else None
     sums = x.new_empty((m // 32, k), dtype=torch.float32) if gradient else None
     stats = ()
     if norm is not None:
         w, b, eps = norm
-        if k not in (512, 1024) or x.dtype != torch.float32:
-            raise ValueError('expected FP32 student residual of width 512 or 1024')
+        if k not in (512, 768, 1024, 1280) or x.dtype != torch.float32 or direct:
+            raise ValueError('expected supported FP32 student residual without direct packing')
         stats = (x.new_empty(m, 1), x.new_empty(m, 1))
-        _norm_pack[(m // 4,)](x, w, b, *stats, q, s, eps, k)
+        _norm_pack[(m // 4,)](x, w, b, *stats, q, s, eps, k, triton.next_power_of_2(k))
     if norm is None or transpose:
         _pack[(m // 32, k // 32)](x, q, s, qt, st, sums, _seed(x, sr and gradient), _seed(x, sr),
-                                   m, k, gelu, norm is not None, num_warps=warps)
+                                   m, k, gelu, norm is not None, native, direct, num_warps=warps)
     other = (qt, st.view(torch.float8_e8m0fnu)) if transpose else None
     return (q, s.view(torch.float8_e8m0fnu)), other, stats, (
         sums.sum(0) if gradient else None)
@@ -114,37 +119,44 @@ def _mm(a, b, dtype, bias=None):
 
 class _MXLinear(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, w, b, nw, nb, eps, gelu, sr, warps):
+    def forward(ctx, x, w, b, nw, nb, eps, gelu, sr, warps, backend):
         flat = x.reshape(-1, w.size(1)).contiguous()
         norm = None if nw is None else (nw, nb, eps)
-        a, at, stats, _ = _pair(flat, norm=norm, gelu=gelu, sr=sr, warps=warps)
-        weight, wt, _, _ = _pair(w, sr=sr, warps=warps)
+        ctx.native = backend in ('mx-lt', 'mx-lt-direct')
+        ctx.mm = _mm
+        if backend:
+            from student_lt import mm
+            ctx.mm = mm
+        opts = dict(sr=sr, warps=warps, native=ctx.native, direct=backend == 'mx-lt-direct')
+        a, at, stats, _ = _pair(flat, norm=norm, gelu=gelu, **opts)
+        weight, wt, _, _ = _pair(w, **opts)
         ctx.warps = warps
         ctx.save_for_backward(*at, *wt, flat if gelu or norm else None, nw, nb, *stats)
         ctx.gelu, ctx.sr, ctx.dtype = gelu, sr, x.dtype
-        return _mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
+        return ctx.mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
 
     @staticmethod
     def backward(ctx, grad):
         a, sa, w, sw, x, nw, nb, *stats = ctx.saved_tensors
-        g, gt, _, db = _pair(grad.reshape(-1, grad.size(-1)).contiguous(), gradient=True, sr=ctx.sr, warps=ctx.warps)
-        dx = _mm(g, (w, sw), ctx.dtype)
-        dw = _mm(gt, (a, sa), torch.float32)
+        g, gt, _, db = _pair(grad.reshape(-1, grad.size(-1)).contiguous(), gradient=True,
+                              sr=ctx.sr, warps=ctx.warps, native=ctx.native)
+        dx = ctx.mm(g, (w, sw), ctx.dtype, **({'layout': 'NN'} if ctx.native else {}))
+        dw = ctx.mm(gt, (a, sa), torch.float32, **({'layout': 'NT'} if ctx.native else {}))
         dnw = dnb = None
         if nw is not None:
             dx, dnw, dnb = torch.ops.aten.native_layer_norm_backward(
                 dx, x, [x.size(1)], *stats, nw, nb, [True, True, True])
         elif ctx.gelu:
             dx = torch.ops.aten.gelu_backward(dx, x)
-        return dx.view(*grad.shape[:-1], a.size(0)), dw, db, dnw, dnb, None, None, None, None
+        return dx.view(*grad.shape[:-1], dx.size(1)), dw, db, dnw, dnb, None, None, None, None, None
 
 
-def mx_linear(x, linear, *, norm=None, gelu=False, sr=False, warps=4):
+def mx_linear(x, linear, *, norm=None, gelu=False, sr=False, warps=4, backend=None):
     if (norm is not None and gelu) or x.size(-1) != linear.in_features:
         raise ValueError('incompatible MXFP8 projection')
     params = (None, None, None) if norm is None else (norm.weight, norm.bias, norm.eps)
     with torch.cuda.device(x.device):
-        return _MXLinear.apply(x, linear.weight, linear.bias, *params, gelu, sr, warps)
+        return _MXLinear.apply(x, linear.weight, linear.bias, *params, gelu, sr, warps, backend)
 
 
 @triton.jit

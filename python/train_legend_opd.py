@@ -900,7 +900,8 @@ def parse_args(argv=None):
                         help='write one frozen CPU checkpoint concurrently with the next student group')
     parser.add_argument('--student-fp8', nargs='?', default=False, const=True,
                         choices=(True, 'mx', 'mx-sr', 'mx-ffn', 'mx-w1', 'mx-w2', 'mx-sr-w1',
-                                 'mx-fwd', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-residual'),
+                                 'mx-fwd', 'mx-dx', 'mx-dx-rows', 'mx-dx-gelu', 'mx-residual',
+                                 'mx-lt-tn', 'mx-lt', 'mx-lt-direct'),
                         help='graph-only E4M3 encoder; optional MX block scaling with or without stochastic rounding')
     parser.add_argument('--student-pinned-snapshot', action='store_true',
                         help='queue snapshot copies into pinned host memory and wait once')

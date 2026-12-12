@@ -7,16 +7,16 @@ import triton.language as tl
 @triton.jit
 def _fused_norm_fwd(X, Delta, W, B, R, Y, Mean, Inv, EPS: tl.constexpr, D: tl.constexpr):
     row = tl.program_id(0)
-    col = tl.arange(0, D)
+    col = tl.arange(0, triton.next_power_of_2(D))
     ix = row * D + col
-    r = tl.load(X + ix) + tl.load(Delta + ix).to(tl.float32)
+    r = tl.load(X + ix, col < D, 0.) + tl.load(Delta + ix, col < D, 0.).to(tl.float32)
     mean = tl.sum(r, 0) / D
-    z = r - mean
+    z = tl.where(col < D, r - mean, 0.)
     inv = tl.rsqrt(tl.sum(z * z, 0) / D + EPS)
-    tl.store(R + ix, r)
+    tl.store(R + ix, r, col < D)
     tl.store(Mean + row, mean)
     tl.store(Inv + row, inv)
-    tl.store(Y + ix, z * inv * tl.load(W + col) + tl.load(B + col))
+    tl.store(Y + ix, z * inv * tl.load(W + col, col < D, 0.) + tl.load(B + col, col < D, 0.), col < D)
 
 
 @triton.jit
@@ -24,18 +24,19 @@ def _fused_norm_bwd(R, W, Mean, Inv, DR, DY, DX, DDelta, Partial, D: tl.constexp
     # Reduce parameter gradients within each tile before the final column reduction.
     pid = tl.program_id(0)
     row = pid * M + tl.arange(0, M)
-    col = tl.arange(0, D)
+    col = tl.arange(0, triton.next_power_of_2(D))
+    valid = col[None, :] < D
     ix = row[:, None] * D + col[None, :]
     inv = tl.load(Inv + row)
-    z = (tl.load(R + ix) - tl.load(Mean + row)[:, None]) * inv[:, None]
-    dy = tl.load(DY + ix).to(tl.float32)
-    dz = dy * tl.load(W + col)[None, :]
+    z = (tl.load(R + ix, valid, 0.) - tl.load(Mean + row)[:, None]) * inv[:, None]
+    dy = tl.load(DY + ix, valid, 0.).to(tl.float32)
+    dz = dy * tl.load(W + col, col < D, 0.)[None, :]
     dx = (dz - tl.sum(dz, 1)[:, None] / D - z * (tl.sum(dz * z, 1)[:, None] / D)) * inv[:, None]
-    dx += tl.load(DR + ix)
-    tl.store(DX + ix, dx)
-    tl.store(DDelta + ix, dx)
-    tl.store(Partial + pid * 2 * D + col, tl.sum(dy * z, 0))
-    tl.store(Partial + pid * 2 * D + D + col, tl.sum(dy, 0))
+    dx += tl.load(DR + ix, valid, 0.)
+    tl.store(DX + ix, dx, valid)
+    tl.store(DDelta + ix, dx, valid)
+    tl.store(Partial + pid * 2 * D + col, tl.sum(dy * z, 0), col < D)
+    tl.store(Partial + pid * 2 * D + D + col, tl.sum(dy, 0), col < D)
 
 
 class _ResidualNorm(torch.autograd.Function):
@@ -44,7 +45,7 @@ class _ResidualNorm(torch.autograd.Function):
         d = x.size(-1)
         rows = x.numel() // d
         if (not x.is_cuda or x.dtype != torch.float32 or delta.dtype != torch.bfloat16
-                or x.shape != delta.shape or d not in (64, 512, 1024) or rows % 8
+                or x.shape != delta.shape or d not in (64, 512, 768, 1024, 1280) or rows % 8
                 or w.shape != (d,) or bias.shape != (d,)
                 or not all(t.is_contiguous() and t.device == x.device for t in (x, delta, w, bias))):
             raise ValueError('unsupported student residual layout')
@@ -132,6 +133,10 @@ def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu, fp8
     elif fp8 == 'mx-residual':
         from student_mx import mx_linear
         linear = mx_linear
+    elif fp8 in ('mx-lt-tn', 'mx-lt', 'mx-lt-direct'):
+        from functools import partial
+        from student_mx import mx_linear
+        linear = partial(mx_linear, backend=fp8)
     elif fp8 is True:
         from student_fp8 import fp8_linear
         linear = fp8_linear

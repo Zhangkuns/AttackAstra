@@ -1,3 +1,4 @@
+import os
 import unittest
 
 import torch
@@ -84,6 +85,46 @@ class MXTests(unittest.TestCase):
                 for got, target in zip((y, *actual), (z, *expected), strict=True):
                     relative = (got.float() - target.float()).norm() / target.float().norm()
                     self.assertLess(relative.item(), 0.005 if gelu else 1e-7)
+
+    @unittest.skipUnless(os.getenv('ASTRA_CUBLASLT13'), 'requires isolated cuBLASLt 13')
+    def test_lt_layouts(self):
+        import student_lt
+        from student_mx import mx_linear, _pair
+        layer = torch.nn.Linear(512, 1536, device='cuda')
+        x = torch.randn(256, 512, device='cuda', dtype=torch.bfloat16, requires_grad=True)
+        dy = torch.randn(256, 1536, device='cuda', dtype=torch.bfloat16)
+        def run(mode):
+            y = mx_linear(x, layer, backend=mode)
+            return y, *torch.autograd.grad(y, (x, layer.weight, layer.bias), dy)
+        ref = run(None)
+        for mode in ('mx-lt-tn', 'mx-lt', 'mx-lt-direct'):
+            before = student_lt.counts()
+            for a, b in zip(run(mode), ref, strict=True):
+                err = (a.float() - b.float()).norm() / b.float().norm()
+                self.assertLess(err.item(), 0.06 if mode == 'mx-lt-direct' else 0.002)
+            after = student_lt.counts()
+            self.assertEqual([after[k] - before[k] for k in ('TN', 'NN', 'NT')],
+                             [3, 0, 0] if mode == 'mx-lt-tn' else [1, 1, 1])
+        col = _pair(x, native=True, direct=True)[1]
+        expected = _pair(x.T.contiguous(), transpose=False)[0]
+        for a, b in zip((col[0].T, col[1]), expected, strict=True):
+            self.assertTrue(torch.equal(a.view(torch.uint8), b.view(torch.uint8)))
+
+    def test_padded_widths(self):
+        from student_kernels import residual_norm
+        from student_mx import _pair
+        for d in (768, 1280):
+            norm = torch.nn.LayerNorm(d, device='cuda')
+            x = torch.randn(256, d, device='cuda', requires_grad=True)
+            delta = torch.randn_like(x, dtype=torch.bfloat16, requires_grad=True)
+            r, y = residual_norm(x, delta, norm)
+            ref = norm(x + delta).bfloat16()
+            dy = torch.randn_like(y)
+            params = (x, delta, norm.weight, norm.bias)
+            for a, b in zip(torch.autograd.grad(y, params, dy), torch.autograd.grad(ref, params, dy)):
+                self.assertLess(((a.float() - b.float()).norm() / b.float().norm()).item(), 0.002)
+            packed = _pair(r, norm=(norm.weight, norm.bias, norm.eps))[0]
+            self.assertLess(((decode(packed) - ref).norm() / ref.norm()).item(), 0.05)
 
     def test_partial_backward(self):
         from student_mx import mixed_linear
