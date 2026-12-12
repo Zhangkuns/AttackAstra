@@ -17,6 +17,32 @@ import train_legend_opd as opd
 from legend_cohort import COHORT, cohort_seeds
 
 
+LT_MODES = ('mx-lt', 'mx-lt-tn', 'mx-lt-direct', 'mx-lt-packed', 'mx-lt-dx-gelu')
+LT_BINARY = 'libcublasLt.so.13'
+PARAMETERS = {512: 59_390_826, 1024: 236_182_714}
+
+
+def model_metadata(policy, saved, spec):
+    # Match bench_student's PPOPolicy count, including the two trained critics.
+    width = policy.backbone.d_model
+    model = opd.PPOPolicy(policy, dual_critic=True, battle_critic_state=saved['ppo_battle_critic'],
+                          outside_critic_state=saved['ppo_outside_critic'])
+    parameters = sum(p.numel() for p in model.parameters())
+    if width != spec['config'].get('student_width', 512) or parameters != PARAMETERS.get(width):
+        raise SystemExit(f'unexpected student width or parameter count: {width}, {parameters}')
+    return dict(student_width=width, parameters=parameters,
+                policy_parameters=sum(p.numel() for p in policy.parameters()))
+
+
+def graph_steps(history, plan, minibatch):
+    # Tail batches are eager, and even full batches can be ineligible for replay.
+    counts = [r.get('graph_steps', 0) for r in history if r['event'] == 'update']
+    if len(counts) != len(plan) or any(type(n) is not int or not 0 <= n <= g.rows // minibatch
+                                      for n, g in zip(counts, plan, strict=True)):
+        raise SystemExit('invalid graph replay history')
+    return sum(counts)
+
+
 def digest(path):
     with Path(path).open('rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
@@ -32,12 +58,25 @@ def paired_control(exp, spec, commit, expected, hashes):
     control_spec = json.loads(path.read_text())
     out = Path(control_spec['output'])
     control = json.loads((out / 'eval.json').read_text())
+    mode = spec['config'].get('student_fp8')
+    if mode in LT_MODES:
+        width = spec['config'].get('student_width', 512)
+        if (spec.get('lt_suite') is not True or control_spec.get('lt_suite') is not True
+                or width not in PARAMETERS or control.get('student_width') != width
+                or control.get('parameters') != PARAMETERS[width] or not hashes.get(LT_BINARY)
+                or control.get('student_fp8', False) is not False
+                or control.get('lt_api_calls') != dict(TN=0, NN=0, NT=0)
+                or not 0 < control.get('graph_steps', 0) <= expected['steps']):
+            raise SystemExit('invalid matched BF16 control')
+    elif mode is not True or spec['config'].get('student_width') == 1024:
+        raise SystemExit('unsupported paired precision')
     if (Path(spec['baseline_spec']).resolve() != path.resolve()
-            or spec['config'] != dict(control_spec['config'], student_fp8=True)
+            or control_spec['config'].get('student_fp8', False) is not False
+            or spec['config'] != dict(control_spec['config'], student_fp8=mode)
             or control['commit'] != commit or control['cohort'] != COHORT or control['plan'] != expected
             or not control['greedy'] or control['search_expansions'] or control['episodes'] != 10000
             or control['first_battle_wins'] < 5000 or control['gpu'] != spec['physical_gpu']
-            or any(control['sha256'][key] != val for key, val in hashes.items())
+            or any(control['sha256'].get(key) != val for key, val in hashes.items())
             or digest(out / 'rows.jsonl') != control['sha256']['rows']):
         raise SystemExit('control mismatch')
     ref = [json.loads(line) for line in (out / 'rows.jsonl').read_text().splitlines()]
@@ -49,11 +88,24 @@ def paired_control(exp, spec, commit, expected, hashes):
 
 
 def paired_metrics(summary, rows, control, ref, limits):
-    if summary['graph_steps'] != control['graph_steps'] or not summary['graph_steps']:
+    if summary['graph_steps'] != control['graph_steps'] or summary['graph_steps'] <= 0:
         raise SystemExit('unmatched or inactive graph path')
+    if (summary.get('student_fp8') in LT_MODES or 'lt_api_calls' in control
+            or 1024 in (summary.get('student_width'), control.get('student_width'))):
+        width = control.get('student_width')
+        if (width not in PARAMETERS or any(r.get('student_width') != width or r.get('parameters') != PARAMETERS[width]
+                for r in (summary, control))
+                or summary.get('student_fp8') not in LT_MODES
+                or summary.get('lt_api_calls', {}).get('TN', 0) <= 0
+                or control.get('lt_api_calls') != dict(TN=0, NN=0, NT=0)
+                or summary['sha256'].get(LT_BINARY) != control['sha256'].get(LT_BINARY)
+                or not summary['sha256'].get(LT_BINARY)):
+            raise SystemExit('unmatched student or Lt path')
     ratio = summary['rows_s'] / control['rows_s']
     result = dict(throughput_ratio=ratio, control_rows_sha256=control['sha256']['rows'],
                   control_rows_s=control['rows_s'])
+    if 'parameters' in control:
+        result.update(control_parameters=control['parameters'])
     passed, failed = ratio >= limits['pass_ratio'], ratio < limits['fail_ratio']
     for key, success in [('wins', lambda r: r['result'] == 'victory'), ('first_battle', lambda r: r['cleared'] >= 1)]:
         diffs = [int(success(a)) - int(success(b)) for a, b in zip(rows, ref, strict=True)]
@@ -78,6 +130,8 @@ def main(exp=Path(__file__).resolve().parent):
     for folder in dirs:
         argv.extend(['--train-from', str(folder)])
     for name, value in spec['config'].items():
+        if name == 'student_fp8' and value is False:
+            continue
         argv.append('--' + name.replace('_', '-'))
         if value is not True:
             argv.append(str(value))
@@ -102,7 +156,9 @@ def main(exp=Path(__file__).resolve().parent):
                    Path(shutil.which('nvidia-smi'))):
         hashes[binary.name] = digest(binary)
     lt = {}
-    if str(args.student_fp8).startswith('mx-lt'):
+    if spec['config'].get('student_width') == 1024 and spec.get('lt_suite') is not True:
+        raise SystemExit('236M trial requires lt_suite')
+    if spec.get('lt_suite') or args.student_fp8 in LT_MODES:
         from bench_student import lt_calls, lt_metadata
         lt = lt_metadata(hashes)
     print('inputs verified', expected, flush=True)
@@ -157,7 +213,12 @@ def main(exp=Path(__file__).resolve().parent):
                 weights = saved[key]['state_dict'] if key == 'model' else saved[key]
                 if not all(torch.isfinite(v).all() for v in weights.values()):
                     raise SystemExit('non-finite checkpoint')
-            policy = opd.checkpoint_model(saved).to(args.device).eval()
+            policy = opd.checkpoint_model(saved)
+            model_info = model_metadata(policy, saved, spec)
+            replays = graph_steps(saved['history'], plan, args.minibatch)
+            if spec.get('lt_suite') and not replays:
+                raise SystemExit('inactive graph path')
+            policy = policy.to(args.device).eval()
             seeds = cohort_seeds()
             print('independent reload evaluation', flush=True)
             summary, rows = opd.evaluate_campaigns(policy, seeds, mode='model', workers=args.workers,
@@ -169,9 +230,8 @@ def main(exp=Path(__file__).resolve().parent):
             with (out / 'rows.jsonl').open('x') as f:
                 for row in rows:
                     print(json.dumps(row), file=f)
-            graph_steps = sum(r.get('graph_steps', 0) for r in saved['history'] if r['event'] == 'update')
-            summary.update(**lt, commit=commit, code_commit=spec['commit'], cohort=COHORT, plan=expected,
-                           gpu=spec['physical_gpu'], graph_steps=graph_steps,
+            summary.update(**lt, **model_info, commit=commit, code_commit=spec['commit'], cohort=COHORT, plan=expected,
+                           gpu=spec['physical_gpu'], graph_steps=replays, student_fp8=args.student_fp8,
                            sha256=dict(hashes, best=digest(best), last=digest(opd.last_checkpoint_path(best)),
                                        rows=digest(out / 'rows.jsonl')), train_including_selection_s=train_seconds,
                            through_last_update_s=update_seconds, rows_s=expected['rows'] / update_seconds,
