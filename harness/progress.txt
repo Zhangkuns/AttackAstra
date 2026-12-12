@@ -1031,3 +1031,7 @@ carry over. Both protocols passed the experiment preflight before execution.
 2026-12-12T00:18:58Z — First live shards for `dagger-kaggle-t4x2-sims128-rust-4h-v1` on `ce7549e8e7bcda2bd0864c21fba64953b6b554a8`: gpu0 14,932 rows in 1,034.2s (51,980/h), gpu1 14,950 in 1,022.3s (52,644/h), combined elapsed-wall rate 102,323/h and 29,882 rows. Live diagnostics pending output verification.
 
 2026-12-12 — Preregistered five-hour Rust BF16 sims=128 collection on local dual RTX PRO 6000 (3+4 collectors) and p3tower RTX 3090 (3) at `9d13856109fc1f8c2d42dc894352c7816335e3a9`. Pinned shared runner `23f5736bcff67b93da6996c8207588c123dd11a13fe437d1aff7bc4ffd503497` and reserved separate campaign and search seeds.
+
+2026-12-12T00:36:54.995648+00:00 — Verified `dagger-local-dual6000-sims128-rust-bf16-5h-v1` on `9d13856109fc1f8c2d42dc894352c7816335e3a9` (preregistration `ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83`). Supervisor started at 2026-12-12T00:36:22.562374+00:00. All 7 collectors live with BF16 and 18,000s cutoff; GPU snapshot 100%/276.6W, 100%/497.4W. First-shard and terminal validation pending.
+
+2026-12-12T00:36:55.984225+00:00 — Verified `dagger-p3tower-3090-sims128-rust-bf16-5h-v1` on `9d13856109fc1f8c2d42dc894352c7816335e3a9` (preregistration `ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83`). Supervisor started at 2026-12-12T00:35:16.157140+00:00. All 3 collectors live with BF16 and 18,000s cutoff; GPU snapshot 100%/348.7W. First-shard and terminal validation pending.

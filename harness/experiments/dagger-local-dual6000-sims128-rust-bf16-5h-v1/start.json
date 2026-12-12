@@ -1,0 +1,138 @@
+{
+  "status": "running",
+  "code_commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "max_seconds": 18000,
+  "fast_precision": "bf16",
+  "supervisor": {
+    "pid": 1203755,
+    "runtime": {
+      "head": "ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83",
+      "code_commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+      "spec_sha256": "fe14e051d6f502a46518fd15aa742528508418b81eee6a1b2a54f2c74b8b6692",
+      "runner_sha256": "23f5736bcff67b93da6996c8207588c123dd11a13fe437d1aff7bc4ffd503497",
+      "native_search_verified": true,
+      "compact_previews_verified": true,
+      "cuda_bf16_verified": true
+    },
+    "started_unix": 1797035782.5623736
+  },
+  "launches": [
+    {
+      "gpu": 0,
+      "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+      "tag": "gpu0c0",
+      "pid": 1203911,
+      "seed_base": 96000000000000,
+      "seed": 6000,
+      "search_seed": 96000000000000
+    },
+    {
+      "gpu": 1,
+      "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+      "tag": "gpu1c0",
+      "pid": 1203912,
+      "seed_base": 96010000000000,
+      "seed": 7000,
+      "search_seed": 96010000000000
+    },
+    {
+      "gpu": 0,
+      "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+      "tag": "gpu0c1",
+      "pid": 1203913,
+      "seed_base": 96000100000000,
+      "seed": 6001,
+      "search_seed": 96000100000000
+    },
+    {
+      "gpu": 1,
+      "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+      "tag": "gpu1c1",
+      "pid": 1203914,
+      "seed_base": 96010100000000,
+      "seed": 7001,
+      "search_seed": 96010100000000
+    },
+    {
+      "gpu": 0,
+      "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+      "tag": "gpu0c2",
+      "pid": 1203915,
+      "seed_base": 96000200000000,
+      "seed": 6002,
+      "search_seed": 96000200000000
+    },
+    {
+      "gpu": 1,
+      "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+      "tag": "gpu1c2",
+      "pid": 1203916,
+      "seed_base": 96010200000000,
+      "seed": 7002,
+      "search_seed": 96010200000000
+    },
+    {
+      "gpu": 1,
+      "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+      "tag": "gpu1c3",
+      "pid": 1203917,
+      "seed_base": 96010300000000,
+      "seed": 7003,
+      "search_seed": 96010300000000
+    }
+  ],
+  "observation": {
+    "observed_at": "2026-12-12T00:36:54.995648+00:00",
+    "gpu_telemetry": {
+      "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24": {
+        "gpu_util_pct": 100,
+        "power_w": 276.6,
+        "memory_mib": 5284
+      },
+      "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2": {
+        "gpu_util_pct": 100,
+        "power_w": 497.41,
+        "memory_mib": 6732
+      }
+    },
+    "active_collectors": 7,
+    "collectors": {
+      "gpu0c0": {
+        "pid": 1203911,
+        "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+        "alive": true
+      },
+      "gpu1c0": {
+        "pid": 1203912,
+        "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+        "alive": true
+      },
+      "gpu0c1": {
+        "pid": 1203913,
+        "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+        "alive": true
+      },
+      "gpu1c1": {
+        "pid": 1203914,
+        "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+        "alive": true
+      },
+      "gpu0c2": {
+        "pid": 1203915,
+        "uuid": "GPU-8931ec43-4fe6-faff-dc7d-4a42eef25d24",
+        "alive": true
+      },
+      "gpu1c2": {
+        "pid": 1203916,
+        "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+        "alive": true
+      },
+      "gpu1c3": {
+        "pid": 1203917,
+        "uuid": "GPU-be84f373-8086-e1bd-3cee-d094e1afbfc2",
+        "alive": true
+      }
+    }
+  },
+  "spec_commit": "ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83"
+}

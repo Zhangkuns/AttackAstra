@@ -1,0 +1,77 @@
+{
+  "status": "running",
+  "code_commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+  "max_seconds": 18000,
+  "fast_precision": "bf16",
+  "supervisor": {
+    "pid": 3634254,
+    "runtime": {
+      "head": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+      "code_commit": "9d13856109fc1f8c2d42dc894352c7816335e3a9",
+      "spec_sha256": "553195ab0232bc461408af4b9774356b7ed32e573aa24266a5537da85846dd6a",
+      "runner_sha256": "23f5736bcff67b93da6996c8207588c123dd11a13fe437d1aff7bc4ffd503497",
+      "native_search_verified": true,
+      "compact_previews_verified": true,
+      "cuda_bf16_verified": true
+    },
+    "started_unix": 1797035716.1571405
+  },
+  "launches": [
+    {
+      "gpu": 0,
+      "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+      "tag": "gpu0c0",
+      "pid": 3634271,
+      "seed_base": 96020000000000,
+      "seed": 8000,
+      "search_seed": 96020000000000
+    },
+    {
+      "gpu": 0,
+      "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+      "tag": "gpu0c1",
+      "pid": 3634272,
+      "seed_base": 96020100000000,
+      "seed": 8001,
+      "search_seed": 96020100000000
+    },
+    {
+      "gpu": 0,
+      "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+      "tag": "gpu0c2",
+      "pid": 3634273,
+      "seed_base": 96020200000000,
+      "seed": 8002,
+      "search_seed": 96020200000000
+    }
+  ],
+  "observation": {
+    "observed_at": "2026-12-12T00:36:55.984225+00:00",
+    "gpu_telemetry": {
+      "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b": {
+        "gpu_util_pct": 100,
+        "power_w": 348.74,
+        "memory_mib": 2457
+      }
+    },
+    "active_collectors": 3,
+    "collectors": {
+      "gpu0c0": {
+        "pid": 3634271,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+        "alive": true
+      },
+      "gpu0c1": {
+        "pid": 3634272,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+        "alive": true
+      },
+      "gpu0c2": {
+        "pid": 3634273,
+        "uuid": "GPU-857a5b1d-99c8-947c-552d-d89a1146a24b",
+        "alive": true
+      }
+    }
+  },
+  "spec_commit": "ba5d9fa58a328f2e3bf76681c68b77c93d8e9b83"
+}

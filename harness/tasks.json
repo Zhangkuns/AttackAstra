@@ -1222,7 +1222,7 @@
       "artifacts": [
         "harness/experiments/dagger-local-dual6000-sims128-rust-bf16-5h-v1"
       ],
-      "outcome": "Preregistered 18000s per collector on 9d13856 with pinned inputs."
+      "outcome": "7/7 collectors active on 9d13856 with native Rust support verified and packed BF16, 18,000s per collector. First-shard and terminal validation pending."
     },
     {
       "id": "dagger-p3tower-3090-sims128-rust-bf16-5h-v1",
@@ -1240,7 +1240,7 @@
       "artifacts": [
         "harness/experiments/dagger-p3tower-3090-sims128-rust-bf16-5h-v1"
       ],
-      "outcome": "Preregistered 18000s per collector on 9d13856 with pinned inputs."
+      "outcome": "3/3 collectors active on 9d13856 with native Rust support verified and packed BF16, 18,000s per collector. First-shard and terminal validation pending."
     }
   ]
 }
