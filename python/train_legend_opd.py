@@ -503,7 +503,8 @@ class StudentGraph:
         self.args = args
         self.fusions = None
         if args.student_fused_norm or args.student_fused_gelu:
-            self.fusions = dict(fused_norm=args.student_fused_norm, fused_gelu=args.student_fused_gelu)
+            self.fusions = dict(fused_norm=args.student_fused_norm, fused_gelu=args.student_fused_gelu,
+                                fp8=args.student_fp8)
         if args.student_tight_pack:
             self.cap_b, self.cap_c = _pack_capacities(args.minibatch, battle_per_row=36, camp_per_row=2)
         else:
@@ -897,6 +898,8 @@ def parse_args(argv=None):
                         help='load one upcoming student group concurrently in host RAM')
     parser.add_argument('--student-async-save', action='store_true',
                         help='write one frozen CPU checkpoint concurrently with the next student group')
+    parser.add_argument('--student-fp8', action='store_true',
+                        help='experimental E4M3 encoder GEMMs on full BF16 graph batches only')
     parser.add_argument('--student-pinned-snapshot', action='store_true',
                         help='queue snapshot copies into pinned host memory and wait once')
     parser.add_argument('--student-cuda-graph', action='store_true',
@@ -936,6 +939,8 @@ def parse_args(argv=None):
         parser.error('student graph fast paths require --student-cuda-graph')
     if (args.student_fused_norm or args.student_fused_gelu) and not (args.student_canonical_attention and args.amp_bf16):
         parser.error('student fusions require --student-canonical-attention and --amp-bf16')
+    if args.student_fp8 and (not args.student_fused_norm or args.student_fused_gelu):
+        parser.error('--student-fp8 requires fused norm and native GELU')
     if args.student_512x16:
         if not args.train_from or args.follow_shards or args.publish_weights or args.frozen_teacher:
             parser.error("--student-512x16 requires fixed --train-from data without live weights or --frozen-teacher")
@@ -1549,7 +1554,7 @@ def train_student(args, stopping, ready, source_contract, device):
     # Preserve existing resume contracts when new fast paths are off.
     for flag in ('student_async_save', 'student_prefetch', 'student_cuda_graph',
                  'student_canonical_attention', 'student_tight_pack', 'student_lookahead',
-                 'student_fused_norm', 'student_fused_gelu', 'student_pinned_snapshot'):
+                 'student_fused_norm', 'student_fused_gelu', 'student_pinned_snapshot', 'student_fp8'):
         if not settings[flag]:
             settings.pop(flag)
     settings['clear_reward'] = REWARD.clear

@@ -762,9 +762,11 @@ class _EncoderLayer(nn.Module):
         *,
         shared_bias: torch.Tensor | None = None,
         normalized: bool = False,
+        linear_fn=None,
     ) -> torch.Tensor:
         batch, length, _ = x.shape
-        qkv = self.qkv(x if normalized else self.ln1(x))
+        y = x if normalized else self.ln1(x)
+        qkv = self.qkv(y) if linear_fn is None else linear_fn(y, self.qkv)
         if (
             shared_bias is not None
             and key_mask is not None
@@ -776,7 +778,7 @@ class _EncoderLayer(nn.Module):
             triton_attn = _get_triton_flash_attn()
             if triton_attn is not None:
                 out = triton_attn(qkv, shared_bias, key_mask, self.heads, self.scale)
-                return self.dropout(self.proj(out))
+                return self.dropout(self.proj(out) if linear_fn is None else linear_fn(out, self.proj))
         q, k, v = qkv.chunk(3, dim=-1)
         q = q.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
         k = k.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
@@ -803,7 +805,7 @@ class _EncoderLayer(nn.Module):
             dropout_p=self.dropout_p if self.training else 0.0,
         )
         out = out.transpose(1, 2).reshape(batch, length, self.d_model)
-        return self.dropout(self.proj(out))
+        return self.dropout(self.proj(out) if linear_fn is None else linear_fn(out, self.proj))
 
     def mlp_delta(self, x: torch.Tensor) -> torch.Tensor:
         return self.dropout(self.ffn(self.ln2(x)))

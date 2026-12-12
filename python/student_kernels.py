@@ -109,7 +109,11 @@ def linear_gelu(x, linear):
     return _LinearGelu.apply(x.bfloat16(), linear.weight.bfloat16(), linear.bias.bfloat16())
 
 
-def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu):
+def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu, fp8=False):
+    linear = None
+    if fp8:
+        from student_fp8 import fp8_linear
+        linear = fp8_linear
     # Carry the previous FFN delta across the layer boundary to fuse the next LN1.
     delta = None
     for layer in layers:
@@ -117,13 +121,16 @@ def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu):
             y = layer.ln1(x)
         else:
             x, y = residual_norm(x, delta, layer.ln1)
-        attn = layer.attn_delta(y, None, mask, shared_bias=shared_bias, normalized=True)
+        attn = layer.attn_delta(y, None, mask, shared_bias=shared_bias, normalized=True, linear_fn=linear)
         if fused_norm:
             x, y = residual_norm(x, attn, layer.ln2)
         else:
             x = x + attn
             y = layer.ln2(x)
-        if fused_gelu:
+        if fp8:
+            hidden = layer.ffn[1](linear(y, layer.ffn[0]))
+            delta = linear(hidden, layer.ffn[3])
+        elif fused_gelu:
             delta = layer.ffn[3](linear_gelu(y, layer.ffn[0]))
         else:
             delta = layer.ffn(y)

@@ -15,6 +15,15 @@ FLAGS = ['--student-512x16', '--train-from', 's', '--out', 'o', '--minibatch', '
 
 
 class StudentGraphTests(unittest.TestCase):
+    def test_fp8_guard(self):
+        flags = FLAGS + ['--amp-bf16', '--student-canonical-attention', '--student-fp8']
+        with self.assertRaises(SystemExit):
+            opd.parse_args(flags)
+        flags.append('--student-fused-norm')
+        self.assertTrue(opd.StudentGraph(None, opd.parse_args(flags)).fusions['fp8'])
+        with self.assertRaises(SystemExit):
+            opd.parse_args(flags + ['--student-fused-gelu'])
+
     def test_guards(self):
         for extra in (['--device', 'cpu'], ['--microbatch', '1'], ['--distill-loss', 'reverse_kl']):
             with self.assertRaises(SystemExit):
