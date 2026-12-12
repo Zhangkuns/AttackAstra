@@ -898,8 +898,8 @@ def parse_args(argv=None):
                         help='load one upcoming student group concurrently in host RAM')
     parser.add_argument('--student-async-save', action='store_true',
                         help='write one frozen CPU checkpoint concurrently with the next student group')
-    parser.add_argument('--student-fp8', action='store_true',
-                        help='experimental E4M3 encoder GEMMs on full BF16 graph batches only')
+    parser.add_argument('--student-fp8', nargs='?', default=False, const=True, choices=(True, 'mx', 'mx-sr'),
+                        help='graph-only E4M3 encoder; optional MX block scaling with or without stochastic rounding')
     parser.add_argument('--student-pinned-snapshot', action='store_true',
                         help='queue snapshot copies into pinned host memory and wait once')
     parser.add_argument('--student-cuda-graph', action='store_true',

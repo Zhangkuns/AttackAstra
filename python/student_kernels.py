@@ -110,6 +110,17 @@ def linear_gelu(x, linear):
 
 
 def student_encoder(layers, x, mask, shared_bias, *, fused_norm, fused_gelu, fp8=False):
+    if fp8 in ('mx', 'mx-sr'):
+        from student_mx import mx_linear
+        sr = fp8 == 'mx-sr'
+        for layer in layers:
+            def project(y, linear):
+                return mx_linear(y, linear, norm=layer.ln1 if linear is layer.qkv else None, sr=sr)
+
+            x = x + layer.attn_delta(x, None, mask, shared_bias=shared_bias, normalized=True, linear_fn=project)
+            hidden = mx_linear(x, layer.ffn[0], norm=layer.ln2, sr=sr)
+            x = x + mx_linear(hidden, layer.ffn[3], gelu=True, sr=sr)
+        return x
     linear = None
     if fp8:
         from student_fp8 import fp8_linear

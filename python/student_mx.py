@@ -1,0 +1,143 @@
+"""SM120 student projections: native MXFP8 GEMMs, E8M0 scales in cuBLASLt layout."""
+import torch
+import triton
+import triton.language as tl
+
+from student_sr import sr_cast
+
+
+@triton.jit
+def _swizzle(row, group, K: tl.constexpr):
+    # Each 128x4 scale tile is stored as [32,4,4].
+    return (row // 128 * (K // 128) + group // 4) * 512 + row % 32 * 16 + row // 32 % 4 * 4 + group % 4
+
+
+@triton.jit
+def _encode(x, offsets, Seed):
+    # Smallest power of two covering the group. Clamp inverse to finite FP32.
+    peak = tl.max(tl.abs(x), 1)
+    bits = (peak / 448.).to(tl.int32, bitcast=True)
+    exponent = tl.where(peak == 0., 127, tl.maximum(1, (bits + 0x7fffff) >> 23))
+    inv = ((254 - exponent) << 23).to(tl.float32, bitcast=True)
+    scaled = tl.clamp(x * inv[:, None], -448., 448.)
+    if Seed is None:
+        q = scaled.to(tl.float8e4nv)
+    else:
+        q = sr_cast(scaled, offsets, tl.load(Seed).to(tl.uint32))
+    return q, exponent
+
+
+@triton.jit
+def _norm_pack(X, W, B, Mean, Inv, Q, S, EPS: tl.constexpr, K: tl.constexpr):
+    rows = tl.program_id(0) * 4 + tl.arange(0, 4)
+    cols = tl.arange(0, K)
+    idx = rows[:, None] * K + cols[None, :]
+    x = tl.load(X + idx).to(tl.float32)
+    mu = tl.sum(x, 1) / K
+    z = x - mu[:, None]
+    inv = tl.rsqrt(tl.sum(z * z, 1) / K + EPS)
+    tl.store(Mean + rows, mu)
+    tl.store(Inv + rows, inv)
+    y = z * inv[:, None] * tl.load(W + cols)[None, :] + tl.load(B + cols)[None, :]
+    tile = tl.reshape(y.to(tl.bfloat16).to(tl.float32), (4 * K // 32, 32))
+    q, e = _encode(tile, None, None)
+    tl.store(Q + idx, tl.reshape(q, (4, K)))
+    groups = tl.arange(0, K // 32)
+    tl.store(S + _swizzle(rows[:, None], groups[None, :], K), tl.reshape(e, (4, K // 32)))
+
+
+@triton.jit
+def _pack(X, Q, S, QT, ST, Sums, Seed, TransSeed, M: tl.constexpr, K: tl.constexpr,
+          GELU: tl.constexpr, TRANSPOSE_ONLY: tl.constexpr):
+    i, j = tl.program_id(0), tl.program_id(1)
+    rows, cols = i * 32 + tl.arange(0, 32), j * 32 + tl.arange(0, 32)
+    idx = rows[:, None] * K + cols[None, :]
+    trans = cols[:, None] * M + rows[None, :]
+    scale_idx = _swizzle(rows, j, K)
+    if TRANSPOSE_ONLY:
+        q = tl.load(Q + idx)
+        e = tl.load(S + scale_idx).to(tl.int32)
+    else:
+        x = tl.load(X + idx).to(tl.float32)
+        if GELU:
+            x = (0.5 * x * (1. + tl.erf(x * 0.7071067811865476))).to(tl.bfloat16).to(tl.float32)
+        if Sums is not None:
+            tl.store(Sums + i * K + cols, tl.sum(x, 0))
+        q, e = _encode(x, idx, Seed)
+        tl.store(Q + idx, q)
+        tl.store(S + scale_idx, e)
+    # Requantize the values actually used in forward, not the original X.
+    if Sums is None:
+        value = q.to(tl.float32) * (e << 23).to(tl.float32, bitcast=True)[:, None]
+    else:
+        # dY has no forward counterpart. Cast both orientations from the original.
+        value = x
+    qt, et = _encode(tl.trans(value), trans, TransSeed)
+    tl.store(QT + trans, qt)
+    tl.store(ST + _swizzle(cols, i, M), et)
+
+
+def _seed(x, enabled):
+    # A graph-aware CUDA generator advances on replay and is checkpointed with Adam.
+    return torch.randint(2**31 - 1, (), device=x.device, dtype=torch.int32) if enabled else None
+
+
+def _pair(x, *, norm=None, gelu=False, gradient=False, sr=False):
+    m, k = x.shape
+    if not x.is_cuda or not x.is_contiguous() or not m or not k or m % 128 or k % 128:
+        raise ValueError('MXFP8 requires nonempty contiguous CUDA matrices aligned to 128')
+    q = torch.empty_like(x, dtype=torch.float8_e4m3fn)
+    qt = q.new_empty(k, m)
+    s = x.new_empty(m * k // 32, dtype=torch.uint8)
+    st = torch.empty_like(s)
+    sums = x.new_empty((m // 32, k), dtype=torch.float32) if gradient else None
+    stats = ()
+    if norm is not None:
+        w, b, eps = norm
+        if k != 512 or x.dtype != torch.float32:
+            raise ValueError('expected FP32 student residual of width 512')
+        stats = (x.new_empty(m, 1), x.new_empty(m, 1))
+        _norm_pack[(m // 4,)](x, w, b, *stats, q, s, eps, k)
+    _pack[(m // 32, k // 32)](x, q, s, qt, st, sums, _seed(x, sr and gradient), _seed(x, sr),
+                               m, k, gelu, norm is not None)
+    return (q, s.view(torch.float8_e8m0fnu)), (qt, st.view(torch.float8_e8m0fnu)), stats, (
+        sums.sum(0) if gradient else None)
+
+
+def _mm(a, b, dtype, bias=None):
+    return torch._scaled_mm(a[0], b[0].T, scale_a=a[1], scale_b=b[1], out_dtype=dtype,
+                            bias=bias, use_fast_accum=False)
+
+
+class _MXLinear(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, w, b, nw, nb, eps, gelu, sr):
+        flat = x.reshape(-1, w.size(1)).contiguous()
+        norm = None if nw is None else (nw, nb, eps)
+        a, at, stats, _ = _pair(flat, norm=norm, gelu=gelu, sr=sr)
+        weight, wt, _, _ = _pair(w, sr=sr)
+        ctx.save_for_backward(*at, *wt, flat if gelu or norm else None, nw, nb, *stats)
+        ctx.gelu, ctx.sr, ctx.dtype = gelu, sr, x.dtype
+        return _mm(a, weight, torch.bfloat16, b.bfloat16()).view(*x.shape[:-1], w.size(0))
+
+    @staticmethod
+    def backward(ctx, grad):
+        a, sa, w, sw, x, nw, nb, *stats = ctx.saved_tensors
+        g, gt, _, db = _pair(grad.reshape(-1, grad.size(-1)).contiguous(), gradient=True, sr=ctx.sr)
+        dx = _mm(g, (w, sw), ctx.dtype)
+        dw = _mm(gt, (a, sa), torch.float32)
+        dnw = dnb = None
+        if nw is not None:
+            dx, dnw, dnb = torch.ops.aten.native_layer_norm_backward(
+                dx, x, [x.size(1)], *stats, nw, nb, [True, True, True])
+        elif ctx.gelu:
+            dx = torch.ops.aten.gelu_backward(dx, x)
+        return dx.view(*grad.shape[:-1], a.size(0)), dw, db, dnw, dnb, None, None, None
+
+
+def mx_linear(x, linear, *, norm=None, gelu=False, sr=False):
+    if (norm is not None and gelu) or x.size(-1) != linear.in_features:
+        raise ValueError('incompatible MXFP8 projection')
+    params = (None, None, None) if norm is None else (norm.weight, norm.bias, norm.eps)
+    with torch.cuda.device(x.device):
+        return _MXLinear.apply(x, linear.weight, linear.bias, *params, gelu, sr)

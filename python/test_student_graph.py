@@ -21,6 +21,8 @@ class StudentGraphTests(unittest.TestCase):
             opd.parse_args(flags)
         flags.append('--student-fused-norm')
         self.assertTrue(opd.StudentGraph(None, opd.parse_args(flags)).fusions['fp8'])
+        for mode in ('mx', 'mx-sr'):
+            self.assertEqual(opd.parse_args(flags + ['--student-fp8', mode]).student_fp8, mode)
         with self.assertRaises(SystemExit):
             opd.parse_args(flags + ['--student-fused-gelu'])
 

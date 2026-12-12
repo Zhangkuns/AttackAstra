@@ -72,7 +72,7 @@ def main(exp):
             or evidence['plan'] != parent_spec['expected'] or evidence['first_battle_wins'] < 5000
             or digest(checkpoint) != evidence['sha256']['best']):
         raise SystemExit('require verified full BF16 epoch and independent 10k reload')
-    if os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']) or cfg['student_fp8'] is not True:
+    if os.environ['CUDA_VISIBLE_DEVICES'] != str(spec['physical_gpu']) or cfg['student_fp8'] not in (True, 'mx', 'mx-sr'):
         raise SystemExit('wrong GPU or disabled candidate')
     subprocess.run(['./harness/check_experiment.py', str(exp)], check=True)
     torch.set_num_threads(1)
@@ -81,6 +81,7 @@ def main(exp):
     if torch.cuda.get_device_capability() != (12, 0) or torch.cuda.mem_get_info()[0] < budget:
         raise SystemExit('requires an available SM120 GPU')
     torch.cuda.set_per_process_memory_fraction(budget / torch.cuda.get_device_properties(device).total_memory)
+    torch.manual_seed(cfg['seed'])
     args = opd.parse_args(start['argv'] + ['--max-shards', '42', '--student-fp8'])
     registry = digest(args.preregistration)
     ready = opd.ShardQueue(args.train_from, False, registry_digest=registry).scan()
@@ -112,7 +113,7 @@ def main(exp):
     order = np.random.default_rng([cfg['seed'], 1, 0, 1]).permutation(len(data.obs))
     rows, references = [], []
     with (out / 'metrics.jsonl').open('x') as f:
-        for fp8 in (False, True):
+        for fp8 in (False, cfg['student_fp8']):
             args.student_fp8 = fp8
             graph = opd.StudentGraph(model, args)
             for i in range(cfg['batches']):
