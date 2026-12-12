@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from threading import Event
 import time
 
 import numpy as np
@@ -66,18 +67,26 @@ def profile_update(out, args, data, model, opt):
     print({k: v for k, v in result.items() if k.endswith('_ms') or k in ('kernels', 'copies')})
 
 
+def device_samples(out):
+    from datetime import datetime
+
+    samples = np.loadtxt(out / 'gpu.csv', delimiter=',', usecols=(1, 2, 3))
+    stamp = np.loadtxt(out / 'gpu.csv', delimiter=',', usecols=0, dtype=str, encoding='utf8',
+                       converters={0: lambda x: x.strip()})
+    ts = np.array([datetime.strptime(x, '%Y/%m/%d %H:%M:%S.%f').timestamp() for x in stamp])
+    if np.diff(ts).max() > 0.6:
+        raise RuntimeError('incomplete GPU sampling')
+    return ts, samples
+
+
 def evaluate(out, spec):
     # Independent wall clock + device samples, not the trainer's loss or throughput.
     start = json.loads((out / 'start.json').read_text())
     times = json.loads((out / 'times.json').read_text())
-    samples = np.loadtxt(out / 'gpu.csv', delimiter=',', usecols=(1, 2, 3))
-    stamp = np.loadtxt(out / 'gpu.csv', delimiter=',', usecols=0, dtype=str, encoding='utf8',
-                       converters={0: lambda x: x.strip()})
-    from datetime import datetime
-    ts = np.array([datetime.strptime(x, '%Y/%m/%d %H:%M:%S.%f').timestamp() for x in stamp])
+    ts, samples = device_samples(out)
     steps = times['steps']
     batch = spec['config'].get('batch', 512)
-    if len(steps) != (117639 + batch - 1) // batch or times['rows'] != 117639 or np.diff(ts).max() > 0.6:
+    if len(steps) != (117639 + batch - 1) // batch or times['rows'] != 117639:
         raise RuntimeError('incomplete steps or GPU sampling')
     warm = spec['config']['warmup_steps']
     window = samples[(ts >= steps[warm - 1]) & (ts <= times['end'])]
@@ -127,13 +136,15 @@ def main(exp):
     hashes['smi'] = digest(shutil.which('nvidia-smi'))
     for lib in ('libtorch_cuda.so', 'libtorch_cpu.so'):
         hashes[lib] = digest(Path(torch.__file__).parent / 'lib' / lib)
-    torch.manual_seed(args.seed)
-    _, model, _ = opd.build_model_and_teacher(args, device)
-    opt = opd.make_optimizer(model, args)
     out.mkdir(parents=True, exist_ok=False)
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
                                    planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
                                    torch=torch.__version__, gpu=torch.cuda.get_device_name()))
+    if cfg.get('groups'):
+        return pipeline(out, args, ready, plan, cfg['groups'])
+    torch.manual_seed(args.seed)
+    _, model, _ = opd.build_model_and_teacher(args, device)
+    opt = opd.make_optimizer(model, args)
     if cfg.get('profile'):
         return profile_update(out, args, opd.load_student_group(plan[0].paths), model, opt)
     steps = []
@@ -160,6 +171,54 @@ def main(exp):
     with (out / 'metrics.jsonl').open('x') as f:
         print(json.dumps(stats, allow_nan=False), file=f)
     result = evaluate(out, spec)
+    write(out / 'eval.json', result)
+    print(result, flush=True)
+
+
+def pipeline(out, args, ready, plan, groups):
+    """Stop at a durable group boundary. Include startup, loads and all checkpoint writes."""
+    from torch.optim.optimizer import register_optimizer_step_post_hook
+
+    stop = Event()
+    steps = []
+    expected = plan[groups - 1].steps_after
+
+    def mark(*_):
+        steps.append(time.time())
+        if len(steps) == expected:
+            stop.set()
+
+    with (out / 'gpu.csv').open('x') as f, register_optimizer_step_post_hook(mark):
+        monitor = subprocess.Popen(['nvidia-smi', '-i', '1', '-lms', '200', '--format=csv,noheader,nounits',
+                                    '--query-gpu=timestamp,utilization.gpu,memory.used,power.draw'], stdout=f)
+        try:
+            begin = time.time()
+            code = opd.train_from_shards(args, stop)
+            torch.cuda.synchronize()
+            end = time.time()
+        finally:
+            monitor.terminate()
+            monitor.wait()
+    path = opd.last_checkpoint_path(args.out)
+    saved = opd.load_checkpoint(path)
+    cursor = saved['student_state']
+    if (code or len(steps) != expected or cursor['steps'] != expected or cursor['completed_groups'] != groups
+            or cursor['contract']['inventory_sha256'] != json.loads((out / 'start.json').read_text())['sha256']['selected_inventory']):
+        raise RuntimeError('wrong pipeline checkpoint')
+    shutil.copyfile(opd.metrics_path(args.out), out / 'metrics.jsonl')
+    write(out / 'times.json', dict(begin=begin, end=end, steps=steps))
+    ts, samples = device_samples(out)
+    if ts[0] > begin + 0.6 or ts[-1] < end - 0.6:
+        raise RuntimeError('incomplete monitor coverage')
+    util = float(samples[:, 0].mean())
+    rows = sum(group.rows for group in plan[:groups])
+    rate = rows / (end - begin)
+    result = dict(json.loads((out / 'start.json').read_text()), rows=rows, steps=expected,
+                  seconds=end - begin, rows_s=rate, gpu_pct=util, samples=len(samples),
+                  after_warmup_gpu_pct=float(samples[ts >= steps[9], 0].mean()),
+                  peak_device_mib=float(samples[:, 1].max()), checkpoint_sha256=digest(path),
+                  times_sha256=digest(out / 'times.json'), gpu_csv_sha256=digest(out / 'gpu.csv'),
+                  target_met=int(util > 90 and rate > 1600))
     write(out / 'eval.json', result)
     print(result, flush=True)
 

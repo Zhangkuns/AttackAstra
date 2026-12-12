@@ -1,0 +1,8 @@
+{
+  "id":"student-gpu-pipeline-v1", "commit":"d07f294294868bd66e250a9d70672e4acb4aad37",
+  "single_variable":"groups", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-gpu-pipeline-v1",
+  "config":{"batch":512,"groups":6,"extra_args":["--student-cuda-graph","--student-prefetch"]},
+  "notes":"First pipeline budget test. bench_student.py, pilot groups 1-6, including trainer setup and all 6 checkpoint writes; stop after 1155 steps. No evaluation or model-quality claim.",
+  "acceptance":{"metric":"target_met", "pass":">=1", "fail":"<1", "notes":"GPU >90% and >1600 rows/s including startup, loading and checkpoints."}
+}
