@@ -1,0 +1,15 @@
+[application]
+config/use_custom_user_dir=true
+config/custom_user_dir_name="@NAME@"
+
+[autoload]
+SteamInit="*res://OfflineSteam.gd"
+AstraTutorBootstrap="*res://astra_tutor/bootstrap/TutorBootstrap.gd"
+HarborSmoke="*res://HarborSmoke.gd"
+
+[display]
+window/size/window_width_override=1600
+window/size/window_height_override=900
+
+[astra_tutor]
+startup_window_size=Vector2i(1600, 900)
