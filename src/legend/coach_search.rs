@@ -135,8 +135,8 @@ pub(crate) fn coach_search_line_filtered(
         // rerun of the first search's sampled futures against a changed board, which is
         // biased rather than merely correlated.
         let seed = decision_seed ^ (step as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        // The game can constrain only the current position, not future plies.
-        let mask = if step == 0 { root_mask } else { None };
+        // Keep live turn rules, but never reuse past target restrictions.
+        let mask = root_mask.map(|bits| if step == 0 { bits } else { &[0xff; 74] });
         let Some(searched) = search_one(&current, config, seed, mask)
         else {
             break;

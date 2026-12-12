@@ -123,12 +123,22 @@ pub struct SearchResult {
 struct Position {
     battle: LegendBattle,
     party: Rc<LegendParty>,
+    live: bool,
 }
 
 impl Position {
+    // BattleState_Nothing enables the button only once every living
+    // champion's basic is used. Offline training allows ending early.
+    fn can_end_turn(&self) -> bool {
+        !self.live || self.battle.units()[..3].iter().all(|u| u.health == 0 || u.used)
+    }
+
     fn legal_actions(&self) -> Vec<u16> {
         let basic = self.battle.legal_actions();
         let mut actions = basic.iter().collect::<Vec<_>>();
+        if !self.can_end_turn() {
+            actions.retain(|&a| a != 0);
+        }
         for (slot, spell) in self.party.scrolls().iter().enumerate() {
             if spell.is_some_and(|id| self.battle.can_cast_scroll(id)) {
                 actions.push(LEGEND_CAST_SCROLL + slot as u16);
@@ -327,7 +337,9 @@ impl Position {
                 actions.push(best2[slot][k].1);
             }
         }
-        actions.push(0);
+        if self.can_end_turn() {
+            actions.push(0);
+        }
         actions.sort_unstable();
         actions.dedup();
         if actions.len() > max_round_actions * 6 {
@@ -336,6 +348,8 @@ impl Position {
                 actions.remove(end);
                 actions.truncate(max_round_actions * 6 - 1);
                 actions.push(0);
+            } else {
+                actions.truncate(max_round_actions * 6);
             }
         }
     }
@@ -391,6 +405,7 @@ pub(super) fn search_root(
     let root = Position {
         battle: campaign.battle().clone(),
         party: Rc::new(campaign.party().cloned()?),
+        live: mask.is_some(),
     };
     let mut legal = root.legal_actions();
     if let Some(bits) = mask {
@@ -601,6 +616,27 @@ mod tests {
             .step(LEGEND_PICK_LEADER + leader as u16)
             .expect("legal leader");
         campaign
+    }
+
+    #[test]
+    fn live_beam_and_pv_wait_for_all_living_basics() {
+        let c = draft_campaign(42, ["TEMPLAR_JOB", "ACOLYTE_JOB", "GLADIATOR_JOB"], 1);
+        let mut p = Position {
+            battle: c.battle().clone(), party: Rc::new(c.party().unwrap().clone()), live: true,
+        };
+        let mut proposals = Vec::new();
+        for n in 0..=3 {
+            p.proposed_actions_into(6, &mut proposals);
+            assert_eq!(proposals.contains(&0), n == 3);
+            assert_eq!(p.legal_actions().contains(&0), n == 3);
+            if n < 3 {
+                p.battle.units_mut()[n].used = true;
+            }
+        }
+        assert!(p.step(0));
+        assert!(!p.can_end_turn());
+        p.live = false;
+        assert!(p.can_end_turn());
     }
 
     #[test]
