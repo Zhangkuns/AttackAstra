@@ -1339,6 +1339,16 @@
       "acceptance": {"metric": "targeted_regression_failures", "pass": "==0", "fail": ">0"},
       "artifacts": ["python/opd_pretrain.py", "python/legend_cohort.py", "python/test_opd_student_resume.py", "docs/offline-training/student-pretraining.md"],
       "outcome": "3e20144, 30e0731: 131/131 targeted Python tests with CUDA available, Rust teacher cohort 1/1. Fixed production plan checked read-only: 535 files and 12,874,786 rows per pass. Full CPU suite 385 passed / 9 skipped / 1 prior Coach hits failure. No production run or model verdict."
+    },
+    {
+      "id": "dagger-student-512x16-pilot-v1",
+      "title": "Pilot the 512x16 student on 42 fixed production shards and evaluate on the shared 10k",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-mixed-epochs-resume-10k"],
+      "acceptance": {"metric": "first_battle_wins", "pass": ">=5000", "fail": "<2500"},
+      "artifacts": ["harness/experiments/dagger-student-512x16-pilot-v1"],
+      "outcome": "Running 9257d3e (trainer dd4eabf) in .local/worktrees/student-pilot-v1, GPU 1. Selection followed by independent reload evaluation. Await evidence and read-only review."
     }
   ]
 }
