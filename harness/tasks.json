@@ -1277,6 +1277,24 @@
       "outcome": "Code 9d13856109fc1f8c2d42dc894352c7816335e3a9, manifest checkout 9d13856109fc1f8c2d42dc894352c7816335e3a9. Verified 977,744 rows (399,897 searched) across 66 shards at 189,327.95 rows/h (gpu0 189,327.95 rows/h). All 3 BF16 Rust collectors had clean timed exits. No owned PIDs remained. Cross-host seed disjointness verified. Mechanical and independent PASS, review 849f8216-4244-4f2a-99ef-eebf4be69f9e. Local import: 66/66 production shards verified against archived hashes and loaded with CRC and provenance checks. Separately imported and verified 10 p3tower tuning shards (r1/r2), excluded from production."
     },
     {
+      "id": "dagger-colab-torchtpu-v5e1-sims128-rust-v1",
+      "title": "Colab V5E1 TorchTPU Rust batch sweep",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "verified_tpu_collectors",
+        "pass": ">=1",
+        "fail": "<1"
+      },
+      "artifacts": [
+        "harness/experiments/dagger-colab-torchtpu-v5e1-sims128-rust-v1"
+      ],
+      "outcome": "PASS: source 3447b632496fca2a0dbd3d28cabe0b7b94a57515, runner SHA256 95fd8eaeee3b636d6a9bf003a03ec28cd1ebcafdae23052664a8865d54d4bae2, simulator SHA256 e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369. Native torch_tpu 0.2.0 FP32 on Colab v5e-1 matched CPU on 61/64 positions (battle 29/32) at each probe size. Rust sims=128, batch 64: 1 locally verified Rollout V2 shard, 14899 rows, 6118 searched, 1278.78s, 41943.43 rows/h. 1284.61s wall exceeded 900s continuation limit: no larger collection runs or steady-state rate. Balance change 1.32 CU, 0 active sessions. Mechanical and independent pass, reviewer 6bfd58ad-c0c1-4eaa-b07a-54042a97d044."
+    },
+    {
       "id": "rollout-v2",
       "title": "Capture raw search statistics and episode outcomes",
       "owner": "generator",

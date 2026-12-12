@@ -1,0 +1,59 @@
+{
+  "id": "dagger-colab-torchtpu-v5e1-sims128-rust-v1",
+  "title": "Native TorchTPU FP32 Rust Rollout V2 batch sweep",
+  "commit": "3447b632496fca2a0dbd3d28cabe0b7b94a57515",
+  "source_commit": "3447b632496fca2a0dbd3d28cabe0b7b94a57515",
+  "runner_sha256": "95fd8eaeee3b636d6a9bf003a03ec28cd1ebcafdae23052664a8865d54d4bae2",
+  "input_sha256": {
+    "commit.txt": "5a67bb02d5d906cdd44e338a3ea01ca953df2a5141077ee7bc0156dbb9e3136b",
+    "libastrals_sim.so": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "preregistration.json": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "python_src.bin": "16ebbef5a92489f720062948eaa892d9c10931a3c198fa4fe15b029fa0e5d333",
+    "revkl_ctrl_best.pt": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53"
+  },
+  "dirty": true,
+  "diff_stat": " harness/eval_late_battle_transport.py | 22 ++++++++---\n harness/probe_late_battle.py          | 51 ++++++++++++++++++++++---\n harness/progress.txt                  |  6 +++\n harness/tasks.json                    | 72 +++++++++++++++++++++++++++++++++++\n 4 files changed, 140 insertions(+), 11 deletions(-)\nStandalone native collector and tests untracked; runner and all five inputs pinned separately.",
+  "single_variable": "batch_size",
+  "output": ".local/offline-training/p7-p2-ablation/dagger-colab-torchtpu-v5e1-sims128-rust-v1",
+  "config": {
+    "sims": 128,
+    "tau": 0.9,
+    "dagger_beta": 1.0,
+    "battle_ppo_weight": 0.25,
+    "torch_threads": 1,
+    "frozen_teacher": false,
+    "collection_accelerator": "colab_tpu_v5e1",
+    "backend": "torch_tpu",
+    "compile_mode": "tpu",
+    "dynamic": false,
+    "fast_precision": "fp32",
+    "rollout_version": 2,
+    "chips": 1,
+    "k": 4,
+    "strength": 0.06,
+    "teacher_delta_clamp": 3.0,
+    "batch_sizes": [
+      64,
+      128,
+      256,
+      512
+    ],
+    "max_seconds": 300,
+    "hard_timeout_seconds": 1500,
+    "seed_attempts": [
+      30,
+      31,
+      32,
+      33
+    ],
+    "parity_seed_base": 97009000000000,
+    "min_argmax_agreement": 0.95
+  },
+  "acceptance": {
+    "metric": "verified_tpu_collectors",
+    "pass": ">=1",
+    "fail": "<1",
+    "requires": "Real checkpoint, finite outputs and >=95% CPU agreement in each batch probe, native Rust PV support, clean timed exit, at least one verified V2 shard, disjoint seeds and session cleanup."
+  },
+  "notes": "First in series. Fixed FP32 without autocast, default TPU precision. Distinct campaign seed blocks. 128/256 only if previous verified run within 900s. 512 only if 256 within 750s and >1.1 times 128 throughput including startup. No cross-device comparison."
+}

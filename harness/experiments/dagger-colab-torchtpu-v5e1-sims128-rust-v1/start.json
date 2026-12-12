@@ -1,0 +1,15 @@
+{
+  "commit": "3447b632496fca2a0dbd3d28cabe0b7b94a57515",
+  "runner_sha256": "95fd8eaeee3b636d6a9bf003a03ec28cd1ebcafdae23052664a8865d54d4bae2",
+  "input_sha256": {
+    "commit.txt": "5a67bb02d5d906cdd44e338a3ea01ca953df2a5141077ee7bc0156dbb9e3136b",
+    "libastrals_sim.so": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "preregistration.json": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "python_src.bin": "16ebbef5a92489f720062948eaa892d9c10931a3c198fa4fe15b029fa0e5d333",
+    "revkl_ctrl_best.pt": "077feb826a7d6d81e4fcf86c1644fb0d72d1915bdf46553b290364db5d04bc53"
+  },
+  "archive_sha256": "fd71b13407e769a22e1efa8ea59ad317c9328b665f9fdd9b975af55e92f32848",
+  "archive_bytes": 79481196,
+  "started": "2026-12-12T09:12:24.578885+00:00",
+  "before": "Current balance: 979.76 compute units\nUsage rate: 0.00/hr\nActive assignments: 0"
+}
