@@ -63,16 +63,9 @@ const DEFAULT_THREADS := 4
 const DEFAULT_POLICY_RELATIVE := "astra_tutor/tutor.onnx"
 const DEFAULT_CRITIC_RELATIVE := "astra_tutor/tutor_critic.onnx"
 
-## Coach's search budget. CONTRACT 2.2 targets 200-1000 ms and its ship gate is
-## `sims=32` p95 <= 400 ms.
-##
-## The live search runs `SearchConfig::LIGHT` (2 samples, beam 8), whose root pass
-## expands every legal action once per sample. So the search spends roughly
-## `2 x legal_actions` root samples -- 80 at the measured 40-legal board -- and the
-## `sims` field reports that *measured* total rather than echoing this number. 32 is what
-## the contract asks a caller to request; it is not a cap the LIGHT search can honour
-## without a different search configuration on the FFI.
-const DEFAULT_COACH_SIMS := 32
+## Legacy snapshot API parameter. Zero selects the simulator's built-in preset.
+## The response's `sims` counts actual root samples across all actions.
+const DEFAULT_COACH_SIMS := 0
 
 ## Plies of principal variation requested for a live decision. CONTRACT 2.2 asks for
 ## 2-3; each ply is a full search, so 3 is the honest upper bound for the budget.
@@ -86,7 +79,7 @@ signal locale_changed(code: String)
 
 enum Mode { INTUITION, COACH }
 
-var mode: String = "intuition"
+var mode: String = "coach"
 var backend_kind: String = "mock"
 
 var _native: Object = null
@@ -382,12 +375,11 @@ func _report_coach(result: Dictionary, path: String) -> Dictionary:
 	var line: PackedStringArray = []
 	for step: Dictionary in (data.get("pv", []) as Array):
 		line.append(str(int(step["action"])))
-	# `sims` is the contract's field and is the search's *root sample total*, not the
-	# budget the caller asked for. With `SearchConfig::LIGHT` every legal root action is
-	# sampled twice, so the total is 2 x legal and can be much larger than 32; printing
-	# both stops that from reading as "the budget was ignored".
-	print("[AstraTutor] coach %s  path=%s  root_samples=%d (budget asked %d)  pv=[%s]  %0.1f ms  top3=[%s]"
-		% [kind, path, int(data.get("sims", 0)), _requested_coach_sims(),
+	var profile := "unknown"
+	if _native != null and _native.has_method("tutor_coach_profile"):
+		profile = str(_native.call("tutor_coach_profile"))
+	print("[AstraTutor] coach %s  path=%s  profile=%s  root_samples=%d  pv=[%s]  %0.1f ms  top3=[%s]"
+		% [kind, path, profile, int(data.get("sims", 0)),
 			", ".join(line), float(data.get("latency_ms", 0.0)), "; ".join(rows)])
 	if kind != "coach":
 		# The degraded answer is the policy's, so the reason for it is the only thing
@@ -465,19 +457,6 @@ func _coach_refusal_reason() -> String:
 	if _native.has_method("tutor_snapshot_ok") and not bool(_native.call("tutor_snapshot_ok")):
 		return "no simulator library loaded, so a live position cannot be searched"
 	return "no live description and no restorable snapshot, so there is nothing to search"
-
-
-## The budget the last Coach request asked for, so a log reader can compare it with the
-## root samples the search actually spent and see that they are different quantities.
-##
-## `0` is what the Intuition request stores (`sims` is meaningless there), and a Coach
-## request that inherits it through `rerun_as_coach` would print "budget asked 0", which
-## reads like a bug rather than "the caller did not choose a budget". Falling back to the
-## contract default says what happened.
-func _requested_coach_sims() -> int:
-	var sims: Variant = _last_inputs.get("sims", DEFAULT_COACH_SIMS)
-	var value: int = int(sims) if sims != null else 0
-	return value if value > 0 else DEFAULT_COACH_SIMS
 
 
 func _request(which: String, obs: PackedInt32Array, legal_bits: PackedByteArray,

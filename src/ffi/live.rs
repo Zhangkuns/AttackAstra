@@ -424,7 +424,7 @@ pub unsafe extern "C" fn astrals_v8_legend_coach_from_live(
 
         let Some(searched) = crate::legend::coach_search_line_filtered(
             &campaign,
-            crate::legend::SearchConfig::LIGHT,
+            super::coach_config(),
             search_seed,
             line_len.max(1),
             Some(&description.root_mask),

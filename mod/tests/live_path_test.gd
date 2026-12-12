@@ -78,6 +78,8 @@ func _run() -> void:
 		_finish()
 		return
 	_check("is_capturing", bool(tutor.call("is_capturing")))
+	_check("battle startup defaults to Coach", tutor.get("mode") == "coach")
+	tutor.call("set_mode", "intuition")
 
 	# A position shaped like the real game's: three champions and three enemies,
 	# with one champion already having acted this turn.
@@ -278,7 +280,10 @@ func _test_harbor(native: Object, described: Dictionary) -> void:
 	_check("game root mask reaches policy", filtered.legal_bits == only)
 	coach = native.call("tutor_coach_live", position, 3)
 	_check("Coach expands only game-approved summon", coach.has("actions") and coach.actions.size() == 1
-		and coach.actions[0].action == chosen and coach.sims == 2 and coach.pv[0].action == chosen)
+		and coach.actions[0].action == chosen and coach.pv[0].action == chosen)
+	_check("DEEP4X samples beyond LIGHT within its 24-sample limit",
+		native.call("tutor_coach_profile") == "deep4x" and coach.get("sims", 0) > 2
+		and coach.sims <= 24, str(coach.get("sims", 0)))
 	position.erase("root_mask")
 	position.summon_spent = 1
 	var spent: Dictionary = native.call("tutor_observe_live", position)
@@ -326,8 +331,7 @@ func _coach_case(tutor: Node, run: Dictionary, described: Dictionary,
 	for key: String in run:
 		position[key] = run[key]
 
-	print("        coach budget requested = %d sims, pv %d plies" % [
-		int(AstraTutor.DEFAULT_COACH_SIMS), int(AstraTutor.COACH_LINE)])
+	print("        coach pv requested = %d plies" % int(AstraTutor.COACH_LINE))
 	var started: int = Time.get_ticks_usec()
 	var result: Dictionary = tutor.call("request_coach", obs, bits, preview,
 		PackedByteArray(), int(AstraTutor.DEFAULT_COACH_SIMS), {}, position)
@@ -397,9 +401,6 @@ func _coach_case(tutor: Node, run: Dictionary, described: Dictionary,
 	print("        coach = %s  sims=%d  latency=%.1f ms  wall=%.1f ms"
 		% [str(_summarise_coach(rows)), int(data.get("sims", 0)),
 			float(data.get("latency_ms", 0.0)), wall_ms])
-	# CONTRACT 2.2 targets 200-1000 ms and gates on sims=32 p95 <= 400 ms. One sample is
-	# not a p95, so this prints rather than asserts; the number is the evidence.
-	print("        (one sample; CONTRACT 5 asks for p95 at sims=32, not measurable here)")
 
 	# F7 must reach the same search through the stored inputs: the poll takes the
 	# `request_intuition` path, and Coach is a rerun of that decision.

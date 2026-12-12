@@ -410,7 +410,7 @@ unsafe extern "C" fn astrals_v8_legend_coach(
         let scores = unsafe { slice::from_raw_parts_mut(scores, count * width) };
         let depth = unsafe { slice::from_raw_parts_mut(depth, count) };
         let hits = handle.batch.coach_search_into(
-            crate::legend::SearchConfig::LIGHT,
+            super::coach_config(),
             search_seed,
             count,
             chosen,

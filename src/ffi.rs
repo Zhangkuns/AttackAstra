@@ -13,6 +13,27 @@ const FIRE_OBS: usize = OBS + 4;
 const RESULT: usize = 4;
 type StepSlot = Option<Result<Step, StepError>>;
 
+// Only the two Mod entry points use this preset. Training selects its own.
+const COACH_PROFILE: &std::ffi::CStr = c"deep4x";
+
+fn coach_config() -> crate::legend::SearchConfig {
+    crate::legend::SearchConfig::named(COACH_PROFILE.to_str().unwrap()).expect("known Coach preset")
+}
+
+/// Static, NUL-terminated preset name, valid while the library is loaded.
+#[unsafe(no_mangle)]
+pub extern "C" fn astrals_v8_legend_coach_profile() -> *const std::ffi::c_char {
+    COACH_PROFILE.as_ptr()
+}
+
+#[test]
+fn coach_uses_deep4x() {
+    let config = coach_config();
+    assert_eq!(config, crate::legend::SearchConfig::DEEP4X);
+    assert_eq!((config.boundaries, config.beam_width, config.max_round_actions), (4, 40, 12));
+    assert_eq!((config.samples, config.max_steps), (24, 96_000));
+}
+
 fn outcome_row(status: StepSlot) -> [i8; RESULT] {
     match status {
         Some(Ok(s)) => [s.reward, i8::from(s.terminated), i8::from(s.truncated), 0],

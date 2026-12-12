@@ -48,9 +48,13 @@ func _run() -> void:
 		if tutor.has_decision():
 			break
 		await _press(KEY_SPACE)
-	if not tutor.has_decision() or tutor.last_result.get("kind") != "policy" \
+	if not tutor.has_decision() or tutor.last_result.get("kind") != "coach" \
+			or tutor._native.tutor_coach_profile() != "deep4x" or tutor.last_result.sims <= 110 \
 			or tutor._last_inputs.description.get("scenario") != 10:
-		return _fail("missing Harbor Intuition decision")
+		return _fail("missing default Harbor DEEP4X decision")
+	await _press(KEY_F8)
+	if tutor.mode != "intuition" or tutor.last_result.get("kind") != "policy":
+		return _fail("F8 did not switch to Intuition")
 	await _press(KEY_F8)
 	await get_tree().process_frame
 	var result = tutor.last_result

@@ -103,6 +103,7 @@ struct Loaded {
 /// Intuition, so a game install without a compatible library still gets Top-3.
 struct Simulator {
     _library: libloading::Library,
+    coach_profile: String,
     restore: unsafe extern "C" fn(*const u8, usize, usize) -> *mut std::ffi::c_void,
     destroy: unsafe extern "C" fn(*mut std::ffi::c_void),
     /// `astrals_v8_legend_obs_from_snapshot`: the single encoder of the 448-field
@@ -224,11 +225,20 @@ impl Simulator {
                 .get(b"astrals_v8_legend_coach_from_live\0")
                 .ok()
                 .map(|symbol| *symbol);
+            // Older simulators have no profile introspection. Never label them DEEP4X.
+            let coach_profile = library
+                .get::<extern "C" fn() -> *const std::ffi::c_char>(b"astrals_v8_legend_coach_profile\0")
+                .ok()
+                .map(|profile| profile())
+                .filter(|ptr| !ptr.is_null())
+                .map(|ptr| std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned())
+                .unwrap_or_else(|| "unknown".into());
             let last_error = *library
                 .get(b"astrals_v8_legend_last_error\0")
                 .map_err(|err| format!("astrals_v8_legend_last_error: {err}"))?;
             Ok(Self {
                 _library: library,
+                coach_profile,
                 restore,
                 destroy,
                 obs_from_snapshot,
@@ -419,7 +429,7 @@ struct SearchedCandidate {
 
 impl CoachReport<'_> {
     fn rows(&self) -> Result<Vec<(&SearchedCandidate, f64)>, &'static str> {
-        // LIGHT already orders by tactical score, then action id. Samples measure
+        // Beam search orders by tactical score, then action id. Samples measure
         // coverage, not preference; a legal move with zero policy mass can win.
         let mut rows: Vec<_> = self
             .candidates
@@ -1190,6 +1200,12 @@ impl AstraTutorNative {
                 REASON_BAD_MODEL_PATH
             }
         }
+    }
+
+    #[func]
+    fn tutor_coach_profile(&self) -> GString {
+        let inner = self.inner.lock().unwrap();
+        GString::from(inner.simulator.as_ref().map_or("unavailable", |s| s.coach_profile.as_str()))
     }
 
     /// `tutor_coach(obs, legal_bits, preview, snapshot, sims) -> Dictionary`

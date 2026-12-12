@@ -80,6 +80,12 @@ impl SearchConfig {
         max_steps: 64_000,
         max_round_actions: 12,
     };
+    /// DEEP4 horizon and width, with 50% more samples and work per decision.
+    pub const DEEP4X: Self = Self {
+        samples: 24,
+        max_steps: 96_000,
+        ..Self::DEEP4
+    };
 
     pub fn named(name: &str) -> Option<Self> {
         match name {
@@ -89,6 +95,7 @@ impl SearchConfig {
             "deep2" => Some(Self::DEEP2),
             "deep3" => Some(Self::DEEP3),
             "deep4" => Some(Self::DEEP4),
+            "deep4x" => Some(Self::DEEP4X),
             "deep3x" => Some(Self::DEEP3X),
             _ => None,
         }
