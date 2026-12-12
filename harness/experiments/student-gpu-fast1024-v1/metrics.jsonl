@@ -1,0 +1,1 @@
+{"rev_kl": 9.54822195669038, "anchor_kl": 9.428894948610125, "value_mse": 2.709939954800478, "policy_kl": 7.739817979289394, "distill_kl": 2.6193339856535687, "distill_anchor_kl": 1.8832773148878328, "graph_steps": 114, "distill_loss": "forward_kl", "optimizer_steps": 115, "kl_stopped": false, "max_policy_kl": 9.219953536987305, "max_window_policy_kl": 9.219953536987305}
