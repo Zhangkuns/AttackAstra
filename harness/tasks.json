@@ -342,7 +342,7 @@
       "title": "Build and run a private offline macOS arm64 game instance on T7",
       "owner": "generator",
       "status": "done",
-      "outcome": "19ccb39 and ca1ba04, verified with 1dbdca9 in AstraTutor-Test-eGmH1tTK. See docs/mod-tutor/MACOS-BUILD.md. No Steam app or production profile install."
+      "outcome": "19ccb39 and ca1ba04, verified with 1dbdca9 in AstraTutor-Test-eGmH1tTK. One-time Linux Steam progress import: 3/3 saves matched SHA256, preferences unchanged. No write-back. See docs/mod-tutor/MACOS-BUILD.md."
     },
     {
       "id": "mod-live-parity-repair",

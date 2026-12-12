@@ -14,8 +14,15 @@ because the session is resolved at run time.
 The actual Steam app is `/Volumes/T7/SteamLibrary/steamapps/common/Attack of the Astrals/astrals_game.app`.
 Leave it unmodified. The test entry `/Volumes/T7/AttackAstra/AstraTutor Test.app`
 points to `instances/AstraTutor-Test-eGmH1tTK/astrals_game.app` under that root.
-This is a private offline copy. No Steam Cloud or production save is used. A unique
+This is a private offline copy. It does not access Steam Cloud or live Steam saves. A unique
 `~/Library/Application Support/AstraTutor-Test-…` symlink points into `saves/` on T7.
+
+The active instance received a one-time copy of Linux Steam progress on 2026-12-12.
+For a future refresh, close the test app, back up its three saves and copy a consistent
+snapshot of `player_profile.save`, `player_history.save` and `player_run.save` from
+the Steam account directory directly into the test profile root. Verify each SHA256.
+Keep `preferences.cfg` local. Never link the test profile to a Steam account directory
+or run the fixture below on an imported profile. Offline play does not sync back.
 
 The root contains `source/`, `env/` (Godot 4.7, Rust and Cargo cache), `artifacts/`
 (policy, descriptor, ONNX Runtime 1.24.4 and notices), `fixtures/`, `build/`,
