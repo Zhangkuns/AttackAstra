@@ -34,16 +34,19 @@ def evaluate(out, spec):
     from datetime import datetime
     ts = np.array([datetime.strptime(x, '%Y/%m/%d %H:%M:%S.%f').timestamp() for x in stamp])
     steps = times['steps']
-    if len(steps) != 230 or times['rows'] != 117639 or np.diff(ts).max() > 0.6:
+    batch = spec['config'].get('batch', 512)
+    if len(steps) != (117639 + batch - 1) // batch or times['rows'] != 117639 or np.diff(ts).max() > 0.6:
         raise RuntimeError('incomplete steps or GPU sampling')
     warm = spec['config']['warmup_steps']
     window = samples[(ts >= steps[warm - 1]) & (ts <= times['end'])]
     if len(window) < 20:
         raise RuntimeError('short measurement window')
     elapsed = times['end'] - steps[warm - 1]
-    rate = (times['rows'] - 512 * warm) / elapsed
+    rate = (times['rows'] - batch * warm) / elapsed
     util = window[:, 0].mean()
     return dict(commit=start['commit'], sha256=start['sha256'], rows=times['rows'], steps=len(steps),
+                median_step_ms=float(np.median(np.diff(steps[warm-1:])) * 1000),
+                planned_pilot_steps=start['planned_pilot_steps'],
                 load_s=times['loaded'] - times['begin'], group_s=times['end'] - times['begin'],
                 group_rows_s=times['rows'] / (times['end'] - times['begin']),
                 group_gpu_pct=float(samples[(ts >= times['begin']) & (ts <= times['end']), 0].mean()),
@@ -59,15 +62,19 @@ def main(exp):
     pilot = exp.parent / 'dagger-student-512x16-pilot-v1'
     src = json.loads((pilot / 'spec.json').read_text())
     cfg = spec['config']
-    if os.environ['CUDA_VISIBLE_DEVICES'] != '1' or torch.cuda.mem_get_info()[0] < 40 * 2**30:
-        raise RuntimeError('requires GPU 1 with 40 GiB free')
+    budget = spec['gpu_memory_gib'] * 2**30
+    if os.environ['CUDA_VISIBLE_DEVICES'] != '1' or torch.cuda.mem_get_info()[0] < budget:
+        raise RuntimeError('requires GPU 1 with the declared budget free')
+    # A single physical batch means no gradient accumulation, also at 1024.
+    batch = cfg.get('batch', 512)
     args = opd.parse_args(json.loads((pilot / 'start.json').read_text())['argv'] +
-                          ['--microbatch', str(cfg['microbatch'])] + cfg['extra_args'])
+                          ['--minibatch', str(batch), '--microbatch', str(cfg.get('microbatch', batch))]
+                          + cfg['extra_args'])
     out = Path(spec['output'])
     args.out = out / 'unused.pt'
     device = torch.device(args.device)
     torch.set_num_threads(args.torch_threads)
-    torch.cuda.set_per_process_memory_fraction(40 * 2**30 / torch.cuda.get_device_properties(device).total_memory)
+    torch.cuda.set_per_process_memory_fraction(budget / torch.cuda.get_device_properties(device).total_memory)
     registry = digest(args.preregistration)
     ready = opd.ShardQueue(args.train_from, False, registry_digest=registry).scan()
     plan, inventory = opd.student_plan([p for p, _ in ready], args)
@@ -83,7 +90,8 @@ def main(exp):
     opt = opd.make_optimizer(model, args)
     out.mkdir(parents=True, exist_ok=False)
     write(out / 'start.json', dict(commit=opd.git_commit(), config=cfg, sha256=hashes,
-                                   preflight='PASS', torch=torch.__version__, gpu=torch.cuda.get_device_name()))
+                                   planned_pilot_steps=plan[-1].steps_after, preflight='PASS',
+                                   torch=torch.__version__, gpu=torch.cuda.get_device_name()))
     steps = []
     opt.register_step_post_hook(lambda *_: steps.append(time.time()))
     torch.cuda.synchronize()
