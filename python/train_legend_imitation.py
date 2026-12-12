@@ -9,18 +9,22 @@ import torch
 from torch.nn import functional as F
 
 from astrals import ACTION_COUNTS, SCENARIOS
-from train_ppo import evaluate, make_policy
+from legend_cohort import EPISODES, cohort_seeds, valid_eval_count
+from train_ppo import evaluate_legend, make_policy
 
 
-def load_dataset(path, eval_seed, eval_episodes):
+def load_dataset(path):
     obs_size, action_count = SCENARIOS["legend-full"], ACTION_COUNTS["legend-full"]
     observations, masks, actions, targets = [], [], [], []
     seeds = set()
+    held_out = set(cohort_seeds())
     with path.open() as source:
         for line in source:
             episode = json.loads(line)
             seed = episode["seed"]
-            if seed in seeds or eval_seed <= seed < eval_seed + eval_episodes:
+            if type(seed) is not int or not 0 <= seed < 2**64:
+                raise ValueError(f"invalid demonstration seed {seed}")
+            if seed in seeds or seed in held_out:
                 raise ValueError(f"duplicate or overlapping demonstration seed {seed}")
             seeds.add(seed)
             decisions = episode["decisions"]
@@ -55,7 +59,7 @@ def load_dataset(path, eval_seed, eval_episodes):
 def train(args):
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
-    (obs, legal, actions, targets), seed_range = load_dataset(args.dataset, args.eval_seed, args.eval_episodes)
+    (obs, legal, actions, targets), seed_range = load_dataset(args.dataset)
     model = make_policy("legend-full", args.architecture)
     opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
     for epoch in range(1, args.epochs + 1):
@@ -74,13 +78,11 @@ def train(args):
                     architecture=args.architecture, train_seed=args.seed, training_method="imitation",
                     observation_size=obs.shape[1], action_count=legal.shape[1],
                     train_seed_range=list(seed_range)), args.out)
-    for policy in ("greedy", "sampled"):
-        torch.manual_seed(420051)
-        scores = evaluate(model, args.eval_episodes, args.eval_seed, policy)
-        print(json.dumps(dict(scores, eval_seed=args.eval_seed)), flush=True)
+    scores = evaluate_legend(model, args.eval_episodes, args.threads)
+    print(json.dumps(scores), flush=True)
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--out", type=Path, required=True)
@@ -88,12 +90,16 @@ if __name__ == "__main__":
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--minibatch", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=17)
-    parser.add_argument("--eval-seed", type=int, default=1 << 42)
-    parser.add_argument("--eval-episodes", type=int, default=256)
+    parser.add_argument("--eval-episodes", type=int, default=EPISODES,
+                        help="full DAgger 10k cohort or 1-255 episodes for smoke diagnostics")
     parser.add_argument("--architecture", choices=("mlp", "attention", "entity"), default="mlp")
     args = parser.parse_args()
     if min(args.epochs, args.threads, args.minibatch, args.eval_episodes) < 1:
         parser.error("counts must be positive")
-    if not 0 <= args.eval_seed <= 2**64 - args.eval_episodes:
-        parser.error("evaluation seed range must fit u64")
+    if not valid_eval_count(args.eval_episodes):
+        parser.error(f"--eval-episodes requires {EPISODES} or 1-255 for smoke diagnostics")
     train(args)
+
+
+if __name__ == "__main__":
+    main()

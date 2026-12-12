@@ -1,4 +1,9 @@
+import io
+import json
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -6,7 +11,68 @@ import numpy as np
 import torch
 
 import eval_legend_model as evaluator
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds
 import train_offline
+
+
+class EvaluationCliTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = Path(folder.name) / "eval.json"
+
+    def invoke(self, *options):
+        argv = ["eval_legend_model.py", "--checkpoint", "model.pt", "--out", str(self.out), *options]
+        payload = {"model": {"config": {}}}
+        with (patch("sys.argv", argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()),
+              patch.object(torch, "set_num_threads"), patch.object(train_offline, "checkpoint_model"),
+              patch.object(train_offline, "load_checkpoint", return_value=payload),
+              patch.object(evaluator, "evaluate_campaigns", return_value=({}, [])) as evaluate):
+            evaluator.main()
+        return list(evaluate.call_args.args[1]), json.loads(self.out.read_text())
+
+    def test_default_and_explicit_full_cohort(self):
+        for options in [(), ("--episodes", "10000", "--seed", str(SEED_BASE))]:
+            with self.subTest(options=options):
+                seeds, summary = self.invoke(*options)
+                self.assertEqual(len(seeds), 10000)
+                self.assertEqual(seeds, cohort_seeds())
+                self.assertEqual(summary["cohort"], COHORT)
+                self.assertEqual(summary["seed"], SEED_BASE)
+
+    def test_incomplete_cohort_does_not_become_a_smoke_run(self):
+        with patch.object(evaluator, "cohort_seeds", return_value=cohort_seeds()[:256]), \
+                self.assertRaises(SystemExit) as error:
+            self.invoke()
+        self.assertEqual(error.exception.code, 2)
+
+    def test_independent_smoke_and_custom_seed(self):
+        seeds, summary = self.invoke("--episodes", "3")
+        self.assertEqual(len(seeds), 3)
+        self.assertTrue(set(seeds).isdisjoint(cohort_seeds()))
+        self.assertIsNone(summary["cohort"])
+        seeds, summary = self.invoke("--seed", "0", "--episodes", "2")
+        self.assertEqual(seeds, [0, 1])
+        self.assertIsNone(summary["cohort"])
+        seeds, summary = self.invoke("--seed", "7")
+        self.assertEqual(seeds, list(range(7, 7 + EPISODES)))
+        self.assertIsNone(summary["cohort"])
+
+    def test_custom_registry_preserves_order_but_never_defaults_to_256(self):
+        path = self.out.with_name("registry.json")
+        entries = [{"campaign_seed": i} for i in reversed(range(256))]
+        path.write_text(json.dumps({"splits": {"probe": {"entries": entries}}}))
+        registry = ("--preregistration", str(path))
+        seeds, summary = self.invoke(*registry, "--split", "probe", "--episodes", "2")
+        self.assertEqual(seeds, [255, 254])
+        self.assertEqual(summary["split"], "probe")
+        self.assertIsNone(summary["cohort"])
+        for options in [registry, (*registry, "--split", "probe"), ("--episodes", "256"),
+                        ("--seed", "0", "--episodes", "256"), ("--episodes", "0"),
+                        (*registry, "--split", "dev2"), (*registry, "--split", "final")]:
+            with self.subTest(options=options), self.assertRaises(SystemExit) as error:
+                self.invoke(*options)
+            self.assertEqual(error.exception.code, 2)
 
 
 class SlotFixture:

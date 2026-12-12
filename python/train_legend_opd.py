@@ -23,7 +23,7 @@ from torch.nn import functional as F
 
 from astrals import Batch, LEGEND_PREVIEW_DIM, Status
 from offline_data import ACTION_COUNT, CONTRACT
-from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds, valid_eval_count
 from opd_pretrain import check_collector_seeds, restore_student, student_lr, student_plan
 from eval_legend_model import BATTLE, CAMP, DRAFT, MAX_BATTLE_ACTIONS, MAX_DECISIONS, cleared, evaluate_campaigns
 from legend_tree_search import Advisor, Inference, Reward, Root
@@ -53,7 +53,7 @@ def seed_splits(path, eval_episodes):
     excluded = {seed for name, seeds in by_split.items() if name != "train" for seed in seeds}
     excluded.update(cohort_seeds())
     dev = cohort_seeds()[:eval_episodes]
-    if (eval_episodes != EPISODES and not 1 <= eval_episodes < 256) or set(by_split["train"]) & excluded:
+    if not valid_eval_count(eval_episodes) or set(by_split["train"]) & excluded:
         raise ValueError("invalid evaluation count or overlapping train/held-out seeds")
     return dev, excluded
 
@@ -797,7 +797,7 @@ def parse_args(argv=None):
         args.disable_ppo = True
     elif args.resume or any(v is not None for v in (args.mix_shards, args.checkpoint_every, args.warmup_updates)):
         parser.error("--resume, --mix-shards, --checkpoint-every and --warmup-updates require --student-512x16")
-    if args.eval_episodes != EPISODES and not 1 <= args.eval_episodes < 256:
+    if not valid_eval_count(args.eval_episodes):
         parser.error("use the shared 10000-episode cohort or 1-255 for smoke diagnostics")
     for key, student, legacy in (("epochs", 1, 2), ("eval_every", 1, 5)):
         if getattr(args, key) is None:
@@ -1338,15 +1338,16 @@ def load_student_group(paths):
 
 def evaluate_opd(model, args):
     seeds = cohort_seeds()[:args.eval_episodes]
+    smoke = args.eval_episodes != EPISODES
     summary, rows = evaluate_campaigns(
         model.policy, seeds, mode="model", workers=args.workers, device=args.device,
-        batch_size=args.eval_batch_size, max_decisions=args.max_decisions,
-        max_battle_actions=args.max_battle_actions)
-    if len(seeds) == EPISODES and (summary['episodes'] != EPISODES or [row['seed'] for row in rows] != seeds
-                                   or not summary['greedy'] or summary['search_expansions'] != 0):
+        batch_size=args.eval_batch_size, max_decisions=args.max_decisions if smoke else MAX_DECISIONS,
+        max_battle_actions=args.max_battle_actions if smoke else MAX_BATTLE_ACTIONS)
+    if not smoke and (summary['episodes'] != EPISODES or [row['seed'] for row in rows] != seeds
+                      or not summary['greedy'] or summary['search_expansions'] != 0):
         raise RuntimeError(f"expected the complete ordered zero-search {COHORT} cohort")
     if not args.student_512x16:
-        return dict(cohort=COHORT if len(seeds) == EPISODES else None, eval_episodes=len(seeds), eval_wins=summary['wins'],
+        return dict(cohort=None if smoke else COHORT, smoke=smoke, eval_episodes=len(seeds), eval_wins=summary['wins'],
                     eval_mean_clears=summary['total_cleared'] / len(seeds))
     return dict(cohort=COHORT, episodes=EPISODES, wins_10k=summary['wins'],
                 mean_clears_10k=summary['total_cleared'] / EPISODES)

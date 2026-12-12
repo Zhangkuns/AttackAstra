@@ -10,7 +10,8 @@ import torch
 from torch import nn
 from torch.distributions import Categorical
 
-from astrals import ACTION_COUNT, ACTION_COUNTS, Batch, OBS_SIZE, SCENARIOS
+from astrals import ACTION_COUNT, ACTION_COUNTS, Batch, LEGEND_BATTLE_OBS, OBS_SIZE, SCENARIOS
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds, valid_eval_count
 
 BOARD = Path(__file__).resolve().parents[1] / "data/simple-arena.json"
 
@@ -99,6 +100,42 @@ def make_policy(scenario, architecture):
         from legend_policy import LegendPolicy
         return LegendPolicy(architecture=architecture)
     return BattlePolicy(scenario=scenario, architecture=architecture)
+
+
+class CampaignPolicy(nn.Module):
+    """Expose legacy LegendPolicy's tuple output to the random-roster evaluator."""
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def forward(self, obs, legal):
+        # Legacy checkpoints lack rows for current job 47 and map 50.
+        obs = obs.clone()
+        jobs = obs[:, 8 + 3:LEGEND_BATTLE_OBS:7]
+        jobs.masked_fill_(jobs == self.model.job_id.num_embeddings, 0)
+        maps = obs[:, 3]
+        maps.masked_fill_(maps + 1 == self.model.map_id.num_embeddings, -1)
+        logits, _ = self.model(obs, legal)
+        return {"logits": logits}
+
+
+def evaluation_range(scenario, episodes, seed):
+    if scenario != 'legend-full':
+        return (512 if episodes is None else episodes, 1 << 40 if seed is None else seed)
+    count = EPISODES if episodes is None else episodes
+    if not valid_eval_count(count) or seed not in (None, SEED_BASE):
+        raise ValueError(f'Legend requires {COHORT} or a 1-255 episode smoke prefix')
+    return count, SEED_BASE
+
+
+def evaluate_legend(model, episodes, workers):
+    from eval_legend_model import evaluate_campaigns
+    scores, _ = evaluate_campaigns(CampaignPolicy(model), cohort_seeds()[:episodes], workers=workers)
+    smoke = episodes != EPISODES
+    scores.update(cohort=None if smoke else COHORT, seed_base=SEED_BASE, smoke=smoke,
+                  scenario="legend-full-random", policy="greedy")
+    return scores
 
 
 def encounters_won(obs):
@@ -225,18 +262,20 @@ def train(args):
     actions = np.empty(shape, np.int64)
     logp, vals, next_vals, rewards = (np.empty(shape, np.float32) for _ in range(4))
     terminated, truncated = (np.empty(shape, bool) for _ in range(2))
-    eval_start = args.eval_seed
+    args.eval_episodes, eval_start = evaluation_range(args.scenario, args.eval_episodes, args.eval_seed)
     train_start = args.seed * 10_000_000
     # Each slot advances by n at most once per decision.
     train_limit = train_start + n * (1 + t * args.updates)
     if train_limit > 2**64:
         raise ValueError("training seed range must fit u64")
-    require_disjoint_eval([*inherited_ranges, [train_start, train_limit]], eval_start, args.eval_episodes)
+    require_disjoint_eval([*inherited_ranges, [train_start, train_limit]], eval_start,
+                          EPISODES if legend else args.eval_episodes)
     seeds = np.arange(n, dtype=np.uint64) + train_start
     episode_steps = np.zeros(n, dtype=np.int64)
     initial_policy = "greedy" if args.init_from else "random"
-    print(json.dumps(dict(evaluate(model, args.eval_episodes, eval_start, initial_policy,
-                                   max_episode_steps=args.max_episode_steps), stage="before_training")), flush=True)
+    initial = (evaluate_legend(model, args.eval_episodes, args.workers) if legend else
+               evaluate(model, args.eval_episodes, eval_start, initial_policy, max_episode_steps=args.max_episode_steps))
+    print(json.dumps(dict(initial, stage="before_training")), flush=True)
     start = perf_counter()
     with Batch(seeds, workers=args.workers, scenario=args.scenario) as env:
         obs, mask = env.observe()
@@ -304,10 +343,13 @@ def train(args):
                 print(json.dumps(dict(update=update, transitions=update * n * t, wins=wins,
                                       losses=losses, truncated=timeouts, loss=float(loss.detach()),
                                       wall_seconds=perf_counter() - start)), flush=True)
-    for policy in ("greedy", "sampled", "random-camp") if model.camp else ("greedy", "sampled"):
-        torch.manual_seed(420051)
-        print(json.dumps(evaluate(model, args.eval_episodes, eval_start, policy,
-                                  max_episode_steps=args.max_episode_steps)), flush=True)
+    if legend:
+        print(json.dumps(evaluate_legend(model, args.eval_episodes, args.workers)), flush=True)
+    else:
+        for policy in ("greedy", "sampled", "random-camp") if model.camp else ("greedy", "sampled"):
+            torch.manual_seed(420051)
+            print(json.dumps(evaluate(model, args.eval_episodes, eval_start, policy,
+                                      max_episode_steps=args.max_episode_steps)), flush=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     torch.save(dict(format="astrals-ppo-v1", scenario=args.scenario, model=model.state_dict(),
                     architecture=args.architecture, train_seed=args.seed,
@@ -327,15 +369,20 @@ def evaluate_checkpoint(path, episodes, eval_seed, threads, max_episode_steps):
     elif checkpoint["format"] != "astrals-ppo-v1":
         raise ValueError("incompatible checkpoint")
     scenario = checkpoint["scenario"]
+    episodes, eval_seed = evaluation_range(scenario, episodes, eval_seed)
     if scenario == "legend-full":
         if (checkpoint["observation_size"], checkpoint["action_count"]) != (
             SCENARIOS[scenario], ACTION_COUNTS[scenario],
         ):
             raise ValueError("incompatible Legend observation or action layout")
-        require_disjoint_eval(legend_training_ranges(checkpoint), eval_seed, episodes)
+        require_disjoint_eval(legend_training_ranges(checkpoint), eval_seed, EPISODES)
     model = make_policy(scenario, checkpoint.get("architecture", "mlp"))
     model.load_state_dict(checkpoint["model"])
     model.eval()
+    if scenario == 'legend-full':
+        print(json.dumps(dict(evaluate_legend(model, episodes, threads), architecture=model.architecture,
+                              train_seed=checkpoint.get('train_seed'))), flush=True)
+        return
     policies = ("random", "greedy", "sampled", "random-camp", "acolyte-camp") if model.camp else ("random", "greedy", "sampled")
     paired = {}
     for policy in policies:
@@ -364,7 +411,7 @@ if __name__ == "__main__":
     p.add_argument("--horizon", type=int, default=64)
     p.add_argument("--updates", type=int, default=50)
     p.add_argument("--minibatch", type=int, default=512)
-    p.add_argument("--eval-episodes", type=int, default=512)
+    p.add_argument("--eval-episodes", type=int, help="default: 10000 for Legend; 512 otherwise")
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--scenario", choices=("simple-arena", "fire-waves", "camp-arena", "legend-full"),
                    default="simple-arena")
@@ -372,17 +419,18 @@ if __name__ == "__main__":
     checkpoints = p.add_mutually_exclusive_group()
     checkpoints.add_argument("--checkpoint", type=Path, help="evaluate a saved model instead of training")
     checkpoints.add_argument("--init-from", type=Path, help="initialize Legend PPO policy weights from a checkpoint")
-    p.add_argument("--eval-seed", type=int, default=1 << 40)
+    p.add_argument("--eval-seed", type=int, help="custom evaluation start for non-Legend scenarios")
     p.add_argument("--out", type=Path)
     p.add_argument("--max-episode-steps", type=int, default=1024,
                    help="Legend decision cap, with capped runs counted as timeouts")
     p.add_argument("--encounter-reward", type=float, default=0.0,
                    help="optional Legend training-only reward per cleared encounter")
     args = p.parse_args()
+    count, start = evaluation_range('arena', args.eval_episodes, args.eval_seed)
     if min(args.slots, args.workers, args.torch_threads, args.horizon,
-           args.updates, args.minibatch, args.eval_episodes, args.max_episode_steps) < 1 or not 0 <= args.seed < 100_000:
+           args.updates, args.minibatch, count, args.max_episode_steps) < 1 or not 0 <= args.seed < 100_000:
         p.error("counts must be positive and seed must be in [0,100000)")
-    if not 0 <= args.eval_seed <= 2**64 - args.eval_episodes:
+    if not 0 <= start <= 2**64 - count:
         p.error("evaluation seed range must fit u64")
     if not 0 <= args.encounter_reward <= 1 or (args.encounter_reward and args.scenario != "legend-full"):
         p.error("encounter reward must be in [0, 1] and is available for Legend only")

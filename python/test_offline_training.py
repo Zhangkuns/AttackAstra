@@ -446,7 +446,7 @@ class CheckpointTests(unittest.TestCase):
         return train_offline.main([
             "--data", self.pattern, "--split", "train", "--val-split", "dev",
             "--out", str(out), "--epochs", str(epochs), "--batch", "8",
-            "--model", "tiny", "--seed", "3", "--threads", "1", *extra,
+            "--model", "tiny", "--seed", "3", "--threads", "1", "--rollout-episodes", "0", *extra,
         ])
 
     def test_checkpoint_roundtrip_preserves_config_abi_and_digest(self):
@@ -476,17 +476,14 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(lines[-1]["manifest_digest"], dataset.digest)
 
     def test_dev_rollout_selects_checkpoint_even_when_loss_is_worse(self):
-        seed = next(episode.campaign_seed for episode in load_dataset([self.pattern]).episodes.values()
-                    if episode.split == "dev")
-        registry = self.root / "preregistration.json"
-        registry.write_text(json.dumps({"splits": {"dev": {"entries": [{"campaign_seed": seed}]}}}))
         rollout = [dict(wins=1, total_cleared=12, truncated=0),
                    dict(wins=0, total_cleared=11, truncated=0)]
         with patch("eval_legend_model.evaluate_campaigns", side_effect=[(metrics, []) for metrics in rollout]) as evaluate:
             out = self.root / "rollout-selected.pt"
-            summary = self._train(out, 2, "--preregistration", str(registry), "--rollout-episodes", "1")
+            summary = self._train(out, 2, "--rollout-episodes", "10000")
         self.assertEqual(evaluate.call_count, 2)
-        self.assertTrue(all(call.args[1] == [seed] for call in evaluate.call_args_list))
+        self.assertTrue(all(call.args[1] == list(range(85_000_000_000_000, 85_000_000_010_000))
+                            for call in evaluate.call_args_list))
         payload = train_offline.load_checkpoint(out)
         self.assertLess(payload["history"][1]["val_loss"], payload["history"][0]["val_loss"])
         self.assertEqual(summary["best_epoch"], 1)

@@ -90,7 +90,8 @@ class DataTests(unittest.TestCase):
                     self.assertTrue(seeds.isdisjoint(held_out))
                 else:
                     self.assertLessEqual(seeds, held_out)
-        self.assertEqual(len(dev), 256)
+        self.assertEqual(dev, list(range(85_000_000_000_000, 85_000_000_010_000)))
+        self.assertTrue(held_out.issuperset(dev))
 
     def test_reject_absolute_traversal_symlink_duplicate_paths(self):
         inside = self.root / "data"

@@ -1,13 +1,54 @@
 """Regression tests for Legend P5 student-state teacher queries."""
 
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds
+import legend_p5 as p5
 from legend_p5 import (
     ACTION_COUNT, BATTLE, CAMP, CORRECTION, OBS_FIELDS, PROFILES, REGULAR, Recorder,
     opd_battle_counts,
 )
+
+
+class CampaignTests(unittest.TestCase):
+    argv = ["legend_p5.py", "fit", "--opd-only", "--opd", "unused", "--out", "unused"]
+
+    def test_default_cohort_and_smoke_prefix(self):
+        for count in (EPISODES, 2):
+            flags = [] if count == EPISODES else ["--eval-episodes", str(count)]
+            with self.subTest(count=count), patch("sys.argv", self.argv + flags), \
+                    patch.object(p5, "fit") as fit, patch.object(p5, "emit"), \
+                    patch.object(p5, "evaluate_campaigns", return_value=({"episodes": count}, [])) as evaluate:
+                p5.main()
+                result = p5.evaluate(None, fit.call_args.args[0], "original")
+                self.assertEqual(evaluate.call_args.args[1], cohort_seeds()[:count])
+                self.assertEqual(result["metrics"]["cohort"], COHORT if count == EPISODES else None)
+                self.assertEqual(result["metrics"]["smoke"], count != EPISODES)
+
+    def test_retired_budget_rejected(self):
+        with patch("sys.argv", self.argv + ["--dev-episodes", "256"]), patch("sys.stderr"), \
+                self.assertRaises(SystemExit):
+            p5.main()
+
+    def test_collection_and_reused_shards_exclude_whole_cohort(self):
+        registry = p5.seed_registry()
+        protected = p5.protected_seeds()
+        for split in ("train", "acceptance-v2"):
+            self.assertIn(registry[split][0], protected)
+        with patch.dict(PROFILES, opd=SEED_BASE), self.assertRaisesRegex(ValueError, "overlap"):
+            p5.collect(SimpleNamespace(mode="opd", episodes=1))
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "demo-000000.npz").touch()
+            meta = dict(settings=dict(mode="demo"), rows=[dict(seed=cohort_seeds()[-1])])
+            with patch.object(p5, "read_shard", return_value=(meta, {})), \
+                    self.assertRaisesRegex(ValueError, "inconsistent shard"):
+                p5.load_training_data(Path(tmp), "demo")
 
 
 class DisagreeingTeacher:

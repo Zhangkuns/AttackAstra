@@ -12,6 +12,7 @@ from astrals import Batch
 import train_legend_ppo as ppo
 from eval_legend_model import BATTLE, CAMP, DEFEAT, DRAFT, VICTORY
 from fast_entity_v2 import FastPPORunner
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds
 from train_offline import PolicyAdapter
 
 
@@ -100,6 +101,19 @@ class RolloutBoundaryTests(unittest.TestCase):
 
 
 class BudgetArgumentTests(unittest.TestCase):
+    def test_retired_eval_options_and_training_overlap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "registry.json"
+            registry.write_text(json.dumps({"splits": {"train": {"entries": [
+                {"campaign_seed": cohort_seeds()[-1]}]}}}))
+            base = ["train_legend_ppo.py", "--init-fresh", "--out", str(Path(tmp) / "out.pt"),
+                    "--batch-size", "1"]
+            for flags in (["--eval-episodes", "256"], ["--dev-split", "dev2"],
+                          ["--eval-episodes", "1", "--preregistration", str(registry)]):
+                with self.subTest(flags=flags), patch("sys.argv", base + flags), patch("sys.stderr"), \
+                        patch.object(ppo, "make_policy", side_effect=AssertionError), self.assertRaises(SystemExit):
+                    ppo.main()
+
     def test_budget_must_be_positive(self):
         argv = ["train_legend_ppo.py", "--init", "unused.pt", "--out", "unused-out.pt",
                 "--max-sampled-steps", "0"]
@@ -127,6 +141,30 @@ class BudgetArgumentTests(unittest.TestCase):
 
 
 class DynamicSeedsTests(unittest.TestCase):
+    def test_ordered_evaluation_and_full_exclusion_even_for_smoke(self):
+        for count in (EPISODES, 2):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
+                argv = ["train_legend_ppo.py", "--init-fresh", "--out", str(Path(tmp) / "out.pt"),
+                        "--device", "cpu", "--threads", "1", "--workers", "1", "--iterations", "1",
+                        "--d-model", "32", "--layers", "1", "--heads", "4", "--ffn-width", "64",
+                        "--batch-size", "1", "--max-decisions", "2", "--dynamic-seeds",
+                        "--seed-base", str(cohort_seeds()[-1])]
+                if count != EPISODES:
+                    argv += ["--eval-episodes", str(count)]
+                summary = dict(episodes=count, wins=0, total_cleared=0, truncated=0)
+                with patch("sys.argv", argv), patch("builtins.print"), \
+                        patch.object(ppo, "evaluate_campaigns", return_value=(summary, [])) as evaluate, \
+                        patch.object(ppo, "save_checkpoint") as save, \
+                        patch.object(ppo, "collect", side_effect=StopIteration) as collect, \
+                        self.assertRaises(StopIteration):
+                    ppo.main()
+                self.assertEqual(evaluate.call_args.args[1], cohort_seeds()[:count])
+                self.assertEqual(evaluate.call_args.kwargs["max_decisions"], 512 if count == EPISODES else 2)
+                self.assertEqual(collect.call_args.args[1], [SEED_BASE + EPISODES])
+                self.assertEqual(summary["smoke"], count != EPISODES)
+                self.assertEqual(summary["cohort"], COHORT if count == EPISODES else None)
+                self.assertEqual(save.call_args.args[1]["training"]["eval_cohort"], summary["cohort"])
+
     def test_uniqueness_and_held_out_disjointness(self):
         splits = json.loads(ppo.REGISTRY.read_text())["splits"]
         held_out = {
@@ -135,12 +173,12 @@ class DynamicSeedsTests(unittest.TestCase):
             if name != "train"
             for e in split["entries"]
         }
-        # Start directly at the beginning of dev2 held-out seeds to verify skipping.
-        dev2_start = min(int(e["campaign_seed"]) for e in splits["dev2"]["entries"])
+        held_out.update(cohort_seeds())
+        end = SEED_BASE + EPISODES
         gen = ppo.DynamicSeedGenerator(
-            dev2_start,
+            SEED_BASE,
             excluded=held_out,
-            reserved_ranges=((dev2_start + 300, dev2_start + 320),),
+            reserved_ranges=((end + 300, end + 320),),
         )
         b1 = gen.next_batch(600)
         b2 = gen.next_batch(600)
@@ -148,7 +186,7 @@ class DynamicSeedsTests(unittest.TestCase):
         self.assertEqual(len(all_seeds), 1200)
         self.assertEqual(len(set(all_seeds)), 1200)
         self.assertTrue(set(all_seeds).isdisjoint(held_out))
-        self.assertFalse(any(dev2_start + 300 <= s < dev2_start + 320 for s in all_seeds))
+        self.assertFalse(any(end + 300 <= s < end + 320 for s in all_seeds))
         self.assertEqual(gen.generated, 1200)
 
     def test_default_seed_base_is_above_preregistered_splits(self):

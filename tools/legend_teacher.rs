@@ -1,4 +1,4 @@
-//! Deep-search teacher trial and preregistered campaign acceptance runner.
+//! Deep-search teacher trial on the shared Legend evaluation cohort.
 //!
 //! Each campaign starts from the environment's random legal roster. The first
 //! policy action is the captain draft. Battle decisions use stochastic beam
@@ -10,6 +10,11 @@ use astrals_sim::legend::{
 use rayon::prelude::*;
 use serde_json::json;
 use std::time::Instant;
+
+// Same ordered campaign seeds as python/legend_cohort.py, but with teacher search.
+const COHORT: &str = "dagger-ablation-10k-heldout-v1";
+const SEED_BASE: u64 = 85_000_000_000_000;
+const EPISODES: u64 = 10_000;
 
 struct Args {
     teacher: BattleTeacher,
@@ -26,11 +31,11 @@ fn parse_args() -> Args {
     let mut args = std::env::args().skip(1);
     let mut policy = "deep".to_string();
     let mut config_name = "standard".to_string();
-    let mut episodes = 256u64;
-    let mut seed = 4_398_046_511_104u64;
+    let mut episodes = EPISODES;
+    let mut seed = SEED_BASE;
     let mut workers = 32usize;
-    let mut max_decisions = 4096usize;
-    let mut split = "acceptance".to_string();
+    let mut max_decisions = 512usize;
+    let mut split = None;
     let mut rows = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -40,7 +45,7 @@ fn parse_args() -> Args {
             "--seed" => seed = args.next().unwrap().parse().unwrap(),
             "--workers" => workers = args.next().unwrap().parse().unwrap(),
             "--max-decisions" => max_decisions = args.next().unwrap().parse().unwrap(),
-            "--split" => split = args.next().unwrap(),
+            "--split" => split = Some(args.next().unwrap()),
             "--rows" => rows = Some(args.next().unwrap()),
             other => panic!("unknown argument {other}"),
         }
@@ -52,7 +57,12 @@ fn parse_args() -> Args {
         "one-step" => BattleTeacher::OneStep,
         other => panic!("unknown policy {other}"),
     };
-    assert!(episodes > 0 && workers > 0);
+    assert!(episodes > 0 && episodes != 256 && workers > 0);
+    assert!(seed.checked_add(episodes - 1).is_some());
+    let full = seed == SEED_BASE && episodes == EPISODES && max_decisions == 512;
+    let split = split.unwrap_or_else(|| if full { COHORT } else { "diagnostic" }.to_string());
+    assert!(!matches!(split.as_str(), "dev2" | "final"));
+    assert!(split != COHORT || full);
     Args {
         teacher,
         teacher_name: format!("{policy}:{config_name}"),
@@ -63,6 +73,18 @@ fn parse_args() -> Args {
         split,
         rows,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn cohort_matches_heldout_spec() {
+    let spec: serde_json::Value = serde_json::from_str(include_str!(
+        "../harness/experiments/dagger-ablation-10k-heldout-v1/spec.json"
+    ))
+    .unwrap();
+    assert_eq!(spec["id"], COHORT);
+    assert_eq!(spec["config"]["seed_base"], SEED_BASE);
+    assert_eq!(spec["config"]["episodes"], EPISODES);
 }
 
 #[derive(Default)]

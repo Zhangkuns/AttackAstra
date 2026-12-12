@@ -21,6 +21,7 @@ from astrals import Batch, LEGEND_PREVIEW_DIM, Status
 from eval_legend_model import (BATTLE, CAMP, DRAFT, VICTORY, cleared, evaluate_campaigns,
                                MAX_BATTLE_ACTIONS, MAX_DECISIONS)
 from fast_entity_v2 import FastPPORunner, fast_gpu_enabled, set_optimizer_lr, unwrap_entity_v2
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds, valid_eval_count
 from offline_data import ABI, CONTRACT, load_dataset
 from train_offline import (
     CHECKPOINT_FORMAT,
@@ -1225,7 +1226,7 @@ def main():
     parser.add_argument("--max-decisions", type=int, default=MAX_DECISIONS)
     parser.add_argument("--max-battle-actions", type=int, default=MAX_BATTLE_ACTIONS)
     parser.add_argument("--eval-max-battle-actions", type=int, default=MAX_BATTLE_ACTIONS,
-                        help="max battle actions used during dev evaluation (decoupled from training --max-battle-actions)")
+                        help="battle limit for smoke evaluation; fixed at 128 for the full cohort")
     parser.add_argument("--battle-timeout-as-defeat", action="store_true",
                         help="treat single-battle timeout as terminal defeat with --battle-timeout-penalty and bootstrap=0")
     parser.add_argument("--battle-timeout-penalty", type=float, default=-1.0,
@@ -1245,8 +1246,8 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--eval-every", type=int, default=5)
-    parser.add_argument("--dev-split", default="dev2")
-    parser.add_argument("--eval-episodes", type=int, default=64)
+    parser.add_argument("--eval-episodes", type=int, default=EPISODES,
+                        help="full DAgger 10k cohort or 1-255 episodes for smoke diagnostics")
     parser.add_argument("--allow-repeat-seeds", action="store_true",
                         help="sample training seeds with replacement when --batch-size exceeds pool size")
     parser.add_argument("--dynamic-seeds", action="store_true",
@@ -1268,6 +1269,11 @@ def main():
     parser.add_argument("--snapshot-weight-mode", choices=("uniform", "balanced"), default="balanced",
                         help="snapshot sampling distribution across battles")
     args = parser.parse_args()
+    smoke = args.eval_episodes != EPISODES
+    if not valid_eval_count(args.eval_episodes):
+        parser.error(f"--eval-episodes requires {EPISODES} or 1-255 for smoke diagnostics")
+    if not smoke and args.eval_max_battle_actions != MAX_BATTLE_ACTIONS:
+        parser.error(f"{COHORT} requires --eval-max-battle-actions {MAX_BATTLE_ACTIONS}")
     if args.warmup_updates is None:
         args.warmup_updates = 100 if args.upgrade_init_to_loop else 0
     if (min(args.iterations, args.batch_size, args.minibatch, args.threads, args.workers,
@@ -1332,14 +1338,14 @@ def main():
     if args.init is not None and args.out.resolve() == args.init.resolve():
         parser.error("--out must differ from --init")
     splits = json.loads(args.preregistration.read_text())["splits"]
-    if args.dev_split not in splits or not args.dev_split.startswith("dev"):
-        parser.error("checkpoint selection requires a preregistered development split")
     train_seeds = [e["campaign_seed"] for e in splits["train"]["entries"]]
-    dev_seeds = [e["campaign_seed"] for e in splits[args.dev_split]["entries"][:args.eval_episodes]]
+    cohort = cohort_seeds()
+    eval_seeds = cohort[:args.eval_episodes]
     held_out = {e["campaign_seed"] for name, split in splits.items() if name != "train" for e in split["entries"]}
-    if (not dev_seeds or len(dev_seeds) != args.eval_episodes or not train_seeds
+    held_out.update(cohort)
+    if (not train_seeds or any(type(s) is not int or not 0 <= s < 2**64 for s in train_seeds)
             or len(train_seeds) != len(set(train_seeds)) or set(train_seeds) & held_out):
-        parser.error("invalid preregistered train or development seeds")
+        parser.error("invalid preregistered training seeds or overlap with held-out seeds")
     starts = None
     if args.battle_data:
         dataset = load_dataset(args.battle_data)
@@ -1492,7 +1498,9 @@ def main():
                     xp_reward_scale=float(args.xp_reward_scale),
                     xp_reward_cap=float(args.xp_reward_cap),
                     reward="battle win +1, loss -1" if starts is not None else "clear_reward per clear; victory +1, defeat -1",
-                    dev_seeds=dev_seeds, settings={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()})
+                    eval_cohort=None if smoke else COHORT, eval_seed_base=SEED_BASE,
+                    eval_episodes=args.eval_episodes, smoke=smoke,
+                    settings={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()})
     if bb_cfg is not None and bb_cfg.text_prior_scale is not None:
         training["text_prior_scale"] = bb_cfg.text_prior_scale
     if starts is not None:
@@ -1579,9 +1587,11 @@ def main():
                             upd["loop_controller_norms"] = _loop_controller_norms(model)
                 record["total_sampled_steps"] = total_steps
                 if exhausted or iteration % args.eval_every == 0 or iteration == args.iterations:
-                    dev_summary, _ = evaluate_campaigns(model.policy, dev_seeds, device=args.device,
-                        batch_size=args.batch_size, workers=args.workers, max_decisions=args.max_decisions,
+                    dev_summary, _ = evaluate_campaigns(model.policy, eval_seeds, device=args.device,
+                        batch_size=args.batch_size, workers=args.workers,
+                        max_decisions=args.max_decisions if smoke else MAX_DECISIONS,
                         max_battle_actions=args.eval_max_battle_actions)
+                    dev_summary.update(cohort=training["eval_cohort"], seed_base=SEED_BASE, smoke=smoke)
                     dev_summary["battle_passes"] = battle_pass_counts(dev_summary)
                     record["dev"] = dev_summary
                 record["seconds"] = time.monotonic() - started

@@ -18,11 +18,12 @@ import torch.nn.functional as F
 from astrals import Batch, Status
 from eval_legend_model import BATTLE, CAMP, DEFEAT, DRAFT, VICTORY, cleared, evaluate_campaigns, wilson
 from fast_entity_v2 import FastSupervisedRunner, fast_gpu_enabled, get_eval_runner
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds, valid_eval_count
 from train_offline import (
     ACTION_COUNT, OBS_FIELDS, checkpoint_model, load_checkpoint, save_checkpoint, selection_key,
 )
 
-DOCS = Path("docs/offline-training")
+DOCS = Path(__file__).resolve().parents[1] / "docs/offline-training"
 STUDENT = Path(".local/models/legend-ppo-gpu-campaign.pt")
 TEACHER = Path(".local/models/legend-ppo-gpu-battle-campaign.pt")
 PROFILES = {"demo": 13_000_000_000_000, "opd": 14_000_000_000_000}
@@ -56,8 +57,15 @@ def seed_registry():
     splits = {}
     for path in paths:
         for split, value in json.loads(path.read_text())["splits"].items():
-            splits[split] = [entry["campaign_seed"] for entry in value["entries"]]
+            splits.setdefault(split, []).extend(entry["campaign_seed"] for entry in value["entries"])
     return splits
+
+
+def protected_seeds():
+    reserved = set(cohort_seeds())
+    for registered in seed_registry().values():
+        reserved.update(registered)
+    return reserved
 
 
 def battle_id(obs):
@@ -407,13 +415,12 @@ def _collect_demo_fast(model, pending_shards, settings, args):
 
 
 def collect(args):
+    seeds = range(PROFILES[args.mode], PROFILES[args.mode] + args.episodes)
+    if any(seed in seeds for seed in protected_seeds()):
+        raise ValueError("training and registered seed lists overlap")
     os.environ.update(TEACHER_SETTINGS)
     checkpoint = args.teacher if args.mode == "demo" else args.student
     model = checkpoint_model(load_checkpoint(checkpoint)).to(args.device)
-    seeds = range(PROFILES[args.mode], PROFILES[args.mode] + args.episodes)
-    reserved = {seed for split in seed_registry().values() for seed in split}
-    if reserved.intersection(seeds):
-        raise ValueError("training and registered seed lists overlap")
     args.out.mkdir(parents=True, exist_ok=True)
     settings = dict(mode=args.mode, checkpoint_sha256=digest(checkpoint), device=args.device,
                     slots=args.slots, workers=args.workers, threads=args.threads,
@@ -580,7 +587,7 @@ def load_training_data(directory, mode):
         raise ValueError(f"no {mode} shards under {directory}")
     pieces = []
     seeds = set()
-    protected = {seed for split in seed_registry().values() for seed in split}
+    protected = protected_seeds()
     settings = None
     fingerprints = []
     collection = Counter()
@@ -590,6 +597,7 @@ def load_training_data(directory, mode):
             settings = meta["settings"]
         shard_seeds = [row["seed"] for row in meta["rows"]]
         if (meta["settings"] != settings or settings["mode"] != mode
+                or any(type(s) is not int or not 0 <= s < 2**64 for s in shard_seeds)
                 or len(set(shard_seeds)) != len(shard_seeds)
                 or seeds.intersection(shard_seeds) or protected.intersection(shard_seeds)):
             raise ValueError(f"inconsistent shard {path}")
@@ -749,7 +757,8 @@ def supervised_epoch(policy, optimizer, primary, indices, args, group, *, opd=No
 
 
 def evaluate(policy, args, group):
-    seeds = seed_registry()["dev2"][:args.dev_episodes]
+    seeds = cohort_seeds()[:args.eval_episodes]
+    smoke = args.eval_episodes != EPISODES
     reached_battles = Counter()
 
     def count_entries(_env, _seeds, active, _decisions, battle_actions, obs, _legal, _actions):
@@ -759,6 +768,7 @@ def evaluate(policy, args, group):
     metrics, rows = evaluate_campaigns(policy, seeds, batch_size=args.slots,
                                        workers=args.workers, device=args.device,
                                        on_decision=count_entries)
+    metrics.update(cohort=None if smoke else COHORT, seed_base=SEED_BASE, smoke=smoke)
     metrics["stages"] = [dict(battle=battle, reached=reached, passed=passed,
                              pass_rate=passed / reached if reached else None)
                          for battle in range(1, 13)
@@ -912,7 +922,8 @@ def main():
     training.add_argument("--rows", type=positive, default=128000)
     training.add_argument("--correction-labels", type=positive, default=24000)
     training.add_argument("--regular-labels", type=positive, default=8000)
-    training.add_argument("--dev-episodes", type=positive, default=256)
+    training.add_argument("--eval-episodes", "--dev-episodes", type=positive, default=EPISODES,
+                          help="full DAgger 10k cohort or 1-255 episodes for smoke diagnostics")
     training.add_argument("--minibatch", type=positive, default=256)
     training.add_argument("--log-every", type=positive, default=50)
     training.add_argument("--lr", type=float, default=1e-4)
@@ -929,8 +940,10 @@ def main():
     if args.command == "fit":
         if args.opd_only == (args.demo is not None):
             parser.error("fit requires exactly one of --demo and --opd-only")
-        if args.dev_episodes > 256 or not np.isfinite(args.lr) or args.lr <= 0:
-            parser.error("fit requires 1–256 development episodes and a positive finite learning rate")
+        if not valid_eval_count(args.eval_episodes):
+            parser.error(f"--eval-episodes requires {EPISODES} or 1-255 for smoke diagnostics")
+        if not np.isfinite(args.lr) or args.lr <= 0:
+            parser.error("fit requires a positive finite learning rate")
     torch.set_num_threads(args.threads)
     {"collect": collect, "check": check, "fit": fit}[args.command](args)
 

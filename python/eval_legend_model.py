@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Evaluate an entity_v2 checkpoint on preregistered Legend 12 campaigns.
+"""Evaluate an entity_v2 checkpoint on the shared held-out Legend 12 campaigns.
 
 The environment draws the random roster; the model's first action is the
-captain draft. Uses the same `legend-full-random` native batch and seed lists as
-the teacher, so results can be paired campaign by campaign.
+captain draft. The teacher and model can be paired campaign by campaign.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ import torch
 
 from astrals import Batch, Status
 from fast_entity_v2 import get_eval_runner, unwrap_entity_v2
+from legend_cohort import COHORT, EPISODES, SEED_BASE, cohort_seeds
 
 MAX_DECISIONS = 512
 MAX_BATTLE_ACTIONS = 128
@@ -226,14 +226,61 @@ def paired_results(rows, teacher_rows):
                 neither_win=pairs[False, False], teacher_wins=pairs[True, True] + pairs[False, True])
 
 
+def add_campaign_args(parser, *, multiple=False):
+    parser.add_argument("--episodes", type=int,
+                        help=f"default: {EPISODES} ({COHORT}); smaller runs are diagnostics")
+    parser.add_argument("--seed", type=int, help="first campaign seed for a custom diagnostic range")
+    parser.add_argument("--preregistration", type=Path, help="custom diagnostic seed registry")
+    parser.add_argument("--split", nargs="+" if multiple else 1, help="explicit diagnostic registry split")
+
+
+def campaign_splits(parser, args):
+    """Resolve standalone CLI seeds without restricting the general evaluator."""
+    count = args.episodes
+    if count is not None and (count < 1 or count == 256):
+        parser.error("--episodes must be positive; 256-episode evaluation is retired")
+    if args.preregistration is not None:
+        if not args.split or args.seed is not None:
+            parser.error("--preregistration requires an explicit --split and cannot use --seed")
+        if len(set(args.split)) != len(args.split) or any(
+                name in ("dev2", "final", COHORT) for name in args.split):
+            parser.error("use unique diagnostic splits, not retired or reserved splits")
+        registry = json.loads(args.preregistration.read_text())["splits"]
+        splits = {}
+        for name in args.split:
+            if name not in registry:
+                parser.error(f"unknown diagnostic split: {name}")
+            entries = registry[name]["entries"]
+            if not entries or (count is not None and count > len(entries)):
+                parser.error(f"not enough campaigns in {name}")
+            seeds = [entry["campaign_seed"] for entry in entries[:count]]
+            if len(seeds) == 256:
+                parser.error("256-episode evaluation is retired")
+            splits[name] = seeds
+        return splits
+
+    count = EPISODES if count is None else count
+    if args.split and args.split != [COHORT]:
+        parser.error("custom --split requires --preregistration")
+    if count == EPISODES and args.seed in (None, SEED_BASE):
+        seeds = cohort_seeds()
+        if len(seeds) != EPISODES:
+            parser.error(f"expected {EPISODES} seeds for {COHORT}, got {len(seeds)}")
+        return {COHORT: seeds}
+    if args.split:
+        parser.error(f"{COHORT} requires the complete ordered cohort")
+    # A small smoke run must not consume the held-out seeds or the old default range.
+    start = SEED_BASE + EPISODES if args.seed is None else args.seed
+    if start < 0 or start + count > 2**64:
+        parser.error("campaign seeds must be uint64")
+    return {"diagnostic": range(start, start + count)}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint")
     parser.add_argument("--mode", choices=MODES, default="model")
-    parser.add_argument("--episodes", type=int, help="default: 256 or all seeds in the selected split")
-    parser.add_argument("--seed", type=int, default=10_000_000_000_000)
-    parser.add_argument("--preregistration", type=Path)
-    parser.add_argument("--split", default="dev2")
+    add_campaign_args(parser)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--out", type=Path, default=Path(".local/offline-training/eval-model.json"))
@@ -246,8 +293,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.mode != "teacher" and not args.checkpoint:
         parser.error("--checkpoint is required when any phase uses the model")
-    if args.episodes is not None and args.episodes < 1:
-        parser.error("--episodes must be positive")
+    (split, seeds), = campaign_splits(parser, args).items()
     torch.set_num_threads(args.threads)
     model = payload = None
     if args.checkpoint:
@@ -255,13 +301,6 @@ def main() -> None:
         payload = train_offline.load_checkpoint(args.checkpoint)
         model = train_offline.checkpoint_model(payload)
         model.to(args.device)
-    if args.preregistration:
-        entries = json.loads(args.preregistration.read_text())["splits"][args.split]["entries"]
-        if args.episodes is not None and args.episodes > len(entries):
-            parser.error("--episodes exceeds the preregistered split size")
-        seeds = [entry["campaign_seed"] for entry in entries[:args.episodes]]
-    else:
-        seeds = range(args.seed, args.seed + (args.episodes or 256))
     summary, rows = evaluate_campaigns(
         model,
         seeds,
@@ -271,8 +310,8 @@ def main() -> None:
         max_decisions=args.max_decisions,
         max_battle_actions=args.max_battle_actions, device=args.device,
     )
-    summary.update(checkpoint=args.checkpoint, seed=seeds[0],
-                   split=args.split if args.preregistration else None)
+    summary.update(checkpoint=args.checkpoint, seed=seeds[0], split=split,
+                   cohort=COHORT if split == COHORT else None)
     if payload is not None:
         keys = ("abi", "feature_schema", "data_manifest", "training", "objective")
         summary["checkpoint_metadata"] = {key: payload[key] for key in keys if key in payload}

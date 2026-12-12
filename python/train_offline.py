@@ -31,8 +31,8 @@ action) separately for battle and camp rows, then averaged equally. Auxiliary
 losses are reduced over valid labels only: campaign victory BCE ``0.5``,
 future-clear regression ``0.25`` and battle victory BCE ``0.25``.
 
-When preregistered development seeds are present, direct simulator rollouts
-select the BC or soft checkpoint. Offline validation is a diagnostic and final
+With a development split, shared 10k simulator rollouts select the BC or
+soft checkpoint. Offline validation is a diagnostic and final
 tiebreaker. Synthetic datasets can run solely with offline validation.
 
 The checkpoints are self-describing: model module/config, ABI ``v6``, feature
@@ -80,6 +80,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from branch_supervision import branch_preferences, preference_step
+from legend_cohort import COHORT, EPISODES, cohort_seeds, valid_eval_count
 from offline_data import (
     ABI, ACTION_COUNT, CONTRACT, OBS_FIELDS, PHASES, PHASE_GROUP_IDS, PHASE_GROUPS,
     PHASE_IDS, ContractError, OfflineSplit, load_dataset, soft_row_mask, soft_targets,
@@ -838,11 +839,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--branch-weight", type=float, default=0.1,
                         help="BC/soft ranking loss weight, use 0 for a main-trajectory baseline")
     parser.add_argument("--rollout-episodes", type=int, default=None,
-                        help="preregistered dev seeds per epoch (default up to 64, 0 disables)")
+                        help="campaign evaluation on the ordered 10k cohort (0 disables)")
     parser.add_argument("--rollout-batch-size", type=int, default=64)
     parser.add_argument("--rollout-workers", type=int, default=8)
-    parser.add_argument("--preregistration", type=Path, default=Path(__file__).resolve().parents[1]
-                        / "docs/offline-training/preregistration.json")
     parser.add_argument("--one-batch-per-campaign", action="store_true",
                         help="emit one sampled batch per campaign (branch balanced)")
     return parser
@@ -933,8 +932,15 @@ def _build_adapter(args, parser: argparse.ArgumentParser) -> tuple[PolicyAdapter
 
 
 def development_seeds(dataset, args, val_view):
-    """Use only preregistered development seeds present in the validation dataset."""
+    """Online campaign selection is independent of the offline validation rows."""
     limit = args.rollout_episodes
+    if limit and not valid_eval_count(limit):
+        raise ContractError("use the shared 10000-episode cohort or 1-255 for smoke diagnostics")
+    training = {episode.campaign_seed for episode in dataset.episodes.values()
+                if episode.split == args.split}
+    seeds = cohort_seeds()
+    if training.intersection(seeds):
+        raise ContractError("development rollout seeds overlap training campaigns")
     if limit == 0 or (limit is None and (args.smoke or args.objective == "iql")):
         return []
     split = args.val_split
@@ -942,21 +948,7 @@ def development_seeds(dataset, args, val_view):
         if limit:
             raise ContractError("rollout selection requires a held-out development split")
         return []
-    registry = json.loads(args.preregistration.read_text())["splits"]
-    training = {episode.campaign_seed for episode in dataset.episodes.values()
-                if episode.split == args.split}
-    development = {episode.campaign_seed for episode in dataset.episodes.values()
-                   if episode.split == split}
-    seeds = [entry["campaign_seed"] for entry in registry.get(split, {}).get("entries", ())
-             if entry["campaign_seed"] in development]
-    if training.intersection(seeds):
-        raise ContractError("development rollout seeds overlap training campaigns")
-    if limit is not None and len(seeds) < limit:
-        raise ContractError(f"requested {limit} development rollouts, found {len(seeds)} registered seeds")
-    if not seeds and not args.smoke:
-        print("No preregistered development seeds match validation data, using offline loss",
-              file=sys.stderr)
-    return seeds[:limit if limit is not None else 64]
+    return seeds[:limit]
 
 
 def selection_key(rollout, loss):
@@ -1137,6 +1129,7 @@ def train(args, parser: argparse.ArgumentParser | None = None) -> dict:
             "criterion": ("wins, total clears, fewer truncations, offline loss" if seeds
                           else "offline loss"),
             "dev_seeds": seeds,
+            "eval_cohort": COHORT if len(seeds) == EPISODES else None,
         },
         "reward": {
             "mode": args.reward_mode,

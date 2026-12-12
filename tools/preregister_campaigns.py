@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the preregistered campaign seed lists.
+"""Reproduce the immutable v6 collection registry, not current model evaluation.
 
-The lists are written before any teacher acceptance or final evaluation run.
-The Rust collector must use exactly these campaign seeds and the recorded
-derived team/search seeds.
+Existing shard manifests pin its exact hash. For all current campaign
+evaluations use python/legend_cohort.py instead of these historic splits.
 """
 
 from __future__ import annotations

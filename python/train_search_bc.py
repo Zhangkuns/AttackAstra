@@ -16,6 +16,7 @@ import torch
 from torch.nn import functional as F
 
 from astrals import LEGEND_PREVIEW_DIM
+from legend_cohort import COHORT, EPISODES, cohort_seeds, valid_eval_count
 from eval_legend_model import BATTLE, CAMP, DRAFT, MAX_BATTLE_ACTIONS, MAX_DECISIONS, evaluate_campaigns
 from fast_entity_v2 import _configure_cuda_math
 from offline_data import ABI, ACTION_COUNT, CONTRACT, OBS_FIELDS
@@ -86,14 +87,14 @@ def file_sha256(path: Path) -> str:
 
 def read_registry(preregistration: Path) -> tuple[set[int], list[int]]:
     splits = json.loads(preregistration.read_text())["splits"]
-    dev = [int(row["campaign_seed"]) for row in splits["dev2"]["entries"]]
+    dev = cohort_seeds()
     registries = [splits]
     for baseline in (REGISTRY, ADDITIONAL_REGISTRY):
         if baseline.is_file() and baseline.resolve() != preregistration.resolve():
             registries.append(json.loads(baseline.read_text())["splits"])
     held_out = {int(row["campaign_seed"]) for registry in registries for split, info in registry.items()
                 if split != "train" for row in info["entries"]}
-    return held_out, dev
+    return held_out.union(dev), dev
 
 
 def read_manifests(directories: list[Path]) -> tuple[list[Shard], list[dict]]:
@@ -506,7 +507,8 @@ def parse_args(argv=None):
     parser.add_argument("--amp", choices=("auto", "bf16", "off"), default="auto")
     parser.add_argument("--compile", action="store_true", help="run the student forward through torch.compile")
     parser.add_argument("--smoke", action="store_true", help="one epoch of 20 updates on the archived dataset by default")
-    parser.add_argument("--dev-episodes", type=int, help="number of ordered dev2 seeds (default: all, smoke: 8)")
+    parser.add_argument("--eval-episodes", "--dev-episodes", dest="dev_episodes", type=int,
+                        help="ordered 10k cohort (smoke: 8)")
     parser.add_argument("--eval-workers", type=int, default=8)
     parser.add_argument("--eval-batch-size", type=int, default=64)
     args = parser.parse_args(argv)
@@ -520,6 +522,8 @@ def parse_args(argv=None):
         parser.error("provide at least one --data manifest directory")
     if args.epochs is None:
         args.epochs = 8
+    if args.dev_episodes is not None and not valid_eval_count(args.dev_episodes):
+        parser.error("use the shared 10000-episode cohort or 1-255 for smoke diagnostics")
     positive = (args.epochs, args.steps_per_epoch, args.val_steps, args.batch_size, args.micro_batch_size,
                 args.threads, args.dev_episodes, args.eval_workers, args.eval_batch_size)
     if any(number is not None and number < 1 for number in positive) or args.seed < 0:
@@ -591,8 +595,6 @@ def main(argv=None):
         raise ValueError("--amp bf16 requires a BF16-capable CUDA device")
     amp = device_has_bf16 and args.amp != "off"
     held_out, dev = read_registry(args.preregistration)
-    if not dev or (args.dev_episodes is not None and args.dev_episodes > len(dev)):
-        raise ValueError("requested dev2 seed count exceeds preregistration")
     dev = dev[:args.dev_episodes]
     started = time.monotonic()
     train_data, val_data, data_manifest = load_data(args.data, args.val_data, held_out)
@@ -604,7 +606,7 @@ def main(argv=None):
                data_schema=SCHEMA, manifest_digest=data_manifest["digest"], anchor=str(args.anchor.resolve()),
                anchor_sha256=file_sha256(args.anchor), seed=args.seed, epochs=args.epochs, steps_per_epoch=steps_per_epoch,
                total_optimizer_steps=total_steps, batch_size=args.batch_size, micro_batch_size=args.micro_batch_size,
-               val_steps=args.val_steps, eval_split="dev2", eval_seed_count=len(dev),
+               val_steps=args.val_steps, eval_split=COHORT if len(dev) == EPISODES else "smoke", eval_seed_count=len(dev),
                eval_seed_sha256=hashlib.sha256(json.dumps(dev).encode()).hexdigest(), eval_batch_size=args.eval_batch_size,
                precision="bf16" if amp else "fp32", optimizer="adamw", fused_adamw=device.type == "cuda",
                lr=LR, weight_decay=WEIGHT_DECAY, betas=list(BETAS), eps=EPS, grad_clip=CLIP,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run public-information search on preregistered Legend campaigns."""
+"""Run public-information search on the shared held-out Legend campaigns."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,9 @@ from pathlib import Path
 
 import torch
 
-from eval_legend_model import MAX_BATTLE_ACTIONS, MAX_DECISIONS, evaluate_campaigns, wilson
+from eval_legend_model import (MAX_BATTLE_ACTIONS, MAX_DECISIONS, add_campaign_args,
+                               campaign_splits, evaluate_campaigns, wilson)
+from legend_cohort import COHORT
 from train_legend_ppo import PPOPolicy
 from train_offline import checkpoint_model, load_checkpoint
 
@@ -49,10 +51,9 @@ def compare(rows, greedy):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True, type=Path)
-    parser.add_argument("--preregistration", required=True, type=Path)
-    parser.add_argument("--split", nargs="+", default=["dev2"])
-    parser.add_argument("--episodes", type=int, help="prefix length per split")
-    parser.add_argument("--greedy-dir", type=Path, required=True)
+    add_campaign_args(parser, multiple=True)
+    parser.add_argument("--greedy-dir", type=Path,
+                        help="reuse eval-best-<split>-rows.jsonl instead of evaluating greedy")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--cuda-allocator-mib", type=int, default=3584,
@@ -75,8 +76,12 @@ def main():
         parser.error("batch size, worker count, thread count and limits must be positive")
     if args.cuda_allocator_mib < 1:
         parser.error("CUDA allocator budget must be positive")
-    if len(set(args.split)) != len(args.split) or (args.episodes is not None and args.episodes < 1):
-        parser.error("splits must be unique and episode count positive")
+    splits = campaign_splits(parser, args)
+    args.split = list(splits)
+    if len(splits) == 1:
+        seeds = next(iter(splits.values()))
+        args.episodes = len(seeds)
+        args.seed = seeds[0]
     if (args.sims < 0 or args.k < 2 or not 0 <= args.tau <= 1 or args.min_visits < 1
             or not math.isfinite(args.strength) or args.strength <= 0
             or not 0 <= args.search_seed < 2**64):
@@ -86,13 +91,13 @@ def main():
     if torch.device(args.device).type == "cuda":
         total = torch.cuda.get_device_properties(args.device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, args.cuda_allocator_mib * 2**20 / total), args.device)
-    splits = json.loads(args.preregistration.read_text())["splits"]
     payload = load_checkpoint(args.checkpoint)
     base = checkpoint_model(payload)
     model = PPOPolicy(base, dual_critic=True, battle_critic_state=payload["ppo_battle_critic"],
                       outside_critic_state=payload["ppo_outside_critic"]).to(args.device).eval()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    report = {"config": {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()},
+    report = {"cohort": COHORT if COHORT in splits else None,
+              "config": {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()},
               "splits": {}}
     infer = None
     if args.sims:
@@ -103,18 +108,23 @@ def main():
             infer.runner.warmup()
         report["inference_setup_seconds"] = time.perf_counter() - start
     all_rows, all_greedy = [], []
-    for split in args.split:
-        entries = splits[split]["entries"]
-        if args.episodes is not None and args.episodes > len(entries):
-            parser.error(f"episode count exceeds the length of {split}")
-        seeds = [entry["campaign_seed"] for entry in entries[:args.episodes]]
-        with (args.greedy_dir / f"eval-best-{split}-rows.jsonl").open() as fh:
-            greedy = [json.loads(line) for line in fh if line.strip()]
-        greedy_by_seed = {row["seed"]: row for row in greedy}
-        greedy = [greedy_by_seed[seed] for seed in seeds]
+    for split, seeds in splits.items():
+        if args.greedy_dir is None:
+            _, greedy = evaluate_campaigns(base, seeds, device=args.device, workers=args.workers,
+                                           batch_size=args.batch_size, inference_batch_size=args.batch_size,
+                                           max_decisions=args.max_decisions, max_battle_actions=args.max_battle_actions)
+        else:
+            path = args.greedy_dir / f"eval-best-{split}-rows.jsonl"
+            with path.open() as fh:
+                references = [json.loads(line) for line in fh if line.strip()]
+            greedy_by_seed = {row["seed"]: row for row in references}
+            if len(greedy_by_seed) != len(references) or not greedy_by_seed.keys() >= set(seeds):
+                parser.error(f"duplicate or missing greedy reference seeds in {path}")
+            greedy = [greedy_by_seed[seed] for seed in seeds]
         summary, rows = run_split(base, model, payload, seeds, args, infer)
         comparison = compare(rows, greedy)
-        summary.update(comparison=comparison, mean_ms_per_decision=1000 * summary["seconds"] / summary["decisions"],
+        summary.update(cohort=report["cohort"], seed=seeds[0], comparison=comparison,
+                       mean_ms_per_decision=1000 * summary["seconds"] / summary["decisions"],
                        mean_seconds_per_campaign=summary["seconds"] / len(rows))
         report["splits"][split] = summary
         args.out.with_name(f"{args.out.stem}-{split}-rows.jsonl").write_text(
