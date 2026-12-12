@@ -1,0 +1,5 @@
+{"commit": "fc7f81e", "check": "Linux pack and smoke tests pass with seven complete tables, placeholder parity and locale aliases", "passed": true}
+{"commit": "fc7f81e", "check": "Linux native live path still passes", "passed": true}
+{"commit": "fc7f81e", "check": "Isolated Mac Harbor game cycles every loaded locale with localized Coach actions, continuation and available glyphs; same decision and board markers", "passed": true}
+{"commit": "fc7f81e", "check": "Mac switches modes and returns a native DEEP4X recommendation in Simplified Chinese", "passed": true}
+{"commit": "fc7f81e", "check": "Test app manifest verifies after installing the tested pack with unchanged native binaries", "passed": true}

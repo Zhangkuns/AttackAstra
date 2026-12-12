@@ -1,0 +1,161 @@
+{
+  "commit": "fc7f81e",
+  "failed_checks": 0,
+  "checks": [
+    {
+      "check": "Linux pack and smoke tests pass with seven complete tables, placeholder parity and locale aliases",
+      "passed": true
+    },
+    {
+      "check": "Linux native live path still passes",
+      "passed": true
+    },
+    {
+      "check": "Isolated Mac Harbor game cycles every loaded locale with localized Coach actions, continuation and available glyphs; same decision and board markers",
+      "passed": true
+    },
+    {
+      "check": "Mac switches modes and returns a native DEEP4X recommendation in Simplified Chinese",
+      "passed": true
+    },
+    {
+      "check": "Test app manifest verifies after installing the tested pack with unchanged native binaries",
+      "passed": true
+    }
+  ],
+  "linux": [
+    "ASTRA_TUTOR_PACK_OK",
+    "PASS  en placeholder mismatches",
+    "PASS  de placeholder mismatches",
+    "PASS  fr placeholder mismatches",
+    "PASS  ja placeholder mismatches",
+    "PASS  ko placeholder mismatches",
+    "PASS  zh placeholder mismatches",
+    "PASS  zh_TW placeholder mismatches",
+    "PASS  en_US normalized",
+    "PASS  en-GB normalized",
+    "PASS  de_DE normalized",
+    "PASS  de-AT normalized",
+    "PASS  fr_FR normalized",
+    "PASS  fr-CA normalized",
+    "PASS  ja_JP normalized",
+    "PASS  ja-JP normalized",
+    "PASS  ko_KR normalized",
+    "PASS  ko-KR normalized",
+    "PASS  ZH normalized",
+    "PASS  zh-Hans normalized",
+    "PASS  zh_Hans_CN normalized",
+    "PASS  zh-Hans-TW normalized",
+    "PASS  zh_CN normalized",
+    "PASS  zh-SG normalized",
+    "PASS  zh-Hant normalized",
+    "PASS  zh_Hant_TW normalized",
+    "PASS  zh-Hant-CN normalized",
+    "PASS  zh-TW normalized",
+    "PASS  zh_HK normalized",
+    "PASS  zh-MO normalized",
+    "PASS   ZH_tw.UTF-8  normalized",
+    "PASS  en active action row",
+    "PASS  en action notice",
+    "PASS  de active action row",
+    "PASS  de action notice",
+    "PASS  fr active action row",
+    "PASS  fr action notice",
+    "PASS  ja active action row",
+    "PASS  ja action notice",
+    "PASS  ko active action row",
+    "PASS  ko action notice",
+    "PASS  zh active action row",
+    "PASS  zh action notice",
+    "PASS  zh_TW active action row",
+    "PASS  zh_TW action notice",
+    "RESULT: PASS  (390 checks)",
+    "SKIP: res://build/gdextension/libastra_tutor.so not built -- run tools/build_gdextension.sh first",
+    "GATE: Intuition p95 7.791 ms <= 30 ms  PASS",
+    "RESULT: PASS",
+    "ALL CHECKS PASSED",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  161.9 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=840  pv=[80, 6, 0]  159.6 ms  top3=[80:visits=0.024,q=0.762,prob=0.987; 75:visits=0.024,q=0.001,prob=0.013; 2:visits=0.024,q=-0.013,prob=0.000]",
+    "RESULT: PASS  (54 checks)"
+  ],
+  "mac_fixture": "Harbor 1770850182, isolated offline windowed copy, tutor-harbor-smoke tutor-locales. Game OptionsBox selection callback; tested rendered label font.has_char, action/PV IDs and names against current game resources, F8 roundtrip.",
+  "mac": [
+    "[TutorTest] offline user_dir=/Users/zks/Library/Application Support/AstraTutor-Test-LiIrS0yo",
+    "ERROR: Failed to load player history. Resetting.",
+    "ERROR: Failed to load a player profile. Resetting.",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=1100  pv=[79, 10, 216]  97.2 ms  top3=[79:visits=0.018,q=0.538,prob=0.858; 218:visits=0.018,q=0.381,prob=0.000; 231:visits=0.018,q=-0.016,prob=0.000]",
+    "[AstraTutor] decision #1  native  scenario=10 turn=1 units=8 legal=55  top3=[79:0.858, 218:0.000, 231:0.000]  97.2 ms",
+    "[TutorTest] game locales: [\"en\", \"de\", \"fr\", \"ko\", \"ja\", \"zh\", \"zh_TW\"]",
+    "[TutorTest] locale=en active=en rows=[\"1 85%  Architect: Apportion (4,0)\", \"2 <1%  Cast scroll 3: Aggregate\", \"3 <1%  Templar: Summon 1 Judgement (3,-1)\", \"Line    2. Templar: Blade Dance (1,-1)    3. Cast scroll 1: Intimidate\"] marks=3 decisions=1",
+    "[TutorTest] locale=zh active=zh rows=[\"1 85%  建筑师：配额 至 (4,0)\", \"2 <1%  使用卷轴 3：聚合\", \"3 <1%  圣殿骑士：召唤 1 审判 至 (3,-1)\", \"后续    2. 圣殿骑士：剑舞 至 (1,-1)    3. 使用卷轴 1：威吓\"] marks=3 decisions=1",
+    "[TutorTest] locale=zh_TW active=zh_TW rows=[\"1 85%  建築師：配額 → (4,0)\", \"2 <1%  使用卷軸 3：聚合\", \"3 <1%  聖殿騎士：星靈行動 1 審判 → (3,-1)\", \"後續行動    2. 聖殿騎士：劍舞 → (1,-1)    3. 使用卷軸 1：威嚇\"] marks=3 decisions=1",
+    "[TutorTest] locale=ja active=ja rows=[\"1 85%  建築家：配分 → (4,0)\", \"2 <1%  巻物 3 を使用：合算\", \"3 <1%  神殿騎士：ゾディアック 1 審判 → (3,-1)\", \"続きの手順    2. 神殿騎士：ブレードダンス → (1,-1)    3. 巻物 1 を使用：威嚇\"] marks=3 decisions=1",
+    "[TutorTest] locale=ko active=ko rows=[\"1 85%  건축가: 분배 → (4,0)\", \"2 <1%  두루마리 3 사용: 집합\", \"3 <1%  성기사: 조디악 이동 1 심판 → (3,-1)\", \"후속 행동    2. 성기사: 검무 → (1,-1)    3. 두루마리 1 사용: 위협\"] marks=3 decisions=1",
+    "[TutorTest] locale=fr active=fr rows=[\"1 85%  Architecte : Répartition (4,0)\", \"2 <1%  Utiliser le parchemin 3 : Agrégation\", \"3 <1%  Templière : déplacement de zodiaque 1 Jugement (3,-1)\", \"Suite    2. Templière : Danse de la lame (1,-1)    3. Utiliser le parchemin 1 : Intimidation\"] marks=3 decisions=1",
+    "[TutorTest] locale=de active=de rows=[\"1 85%  Architektin: Umlage (4,0)\", \"2 <1%  Schriftrolle 3 nutzen: Addition\", \"3 <1%  Tempelritterin: Gestirnaktion 1 Richtspruch (3,-1)\", \"Zugfolge    2. Tempelritterin: Klingentanz (1,-1)    3. Schriftrolle 1 nutzen: Einschüchterung\"] marks=3 decisions=1",
+    "[TutorTest] locale=en active=en rows=[\"1 85%  Architect: Apportion (4,0)\", \"2 <1%  Cast scroll 3: Aggregate\", \"3 <1%  Templar: Summon 1 Judgement (3,-1)\", \"Line    2. Templar: Blade Dance (1,-1)    3. Cast scroll 1: Intimidate\"] marks=3 decisions=1",
+    "[TutorTest] locale=zh active=zh rows=[\"1 85%  建筑师：配额 至 (4,0)\", \"2 <1%  使用卷轴 3：聚合\", \"3 <1%  圣殿骑士：召唤 1 审判 至 (3,-1)\", \"后续    2. 圣殿骑士：剑舞 至 (1,-1)    3. 使用卷轴 1：威吓\"] marks=3 decisions=1",
+    "[AstraTutor] decision #2  native  scenario=10 turn=1 units=8 legal=55  top3=[79:0.858, 60:0.108, 81:0.020]  2.0 ms",
+    "[AstraTutor] coach coach  path=live  profile=deep4x  root_samples=1100  pv=[79, 10, 216]  96.4 ms  top3=[79:visits=0.018,q=0.538,prob=0.858; 218:visits=0.018,q=0.381,prob=0.000; 231:visits=0.018,q=-0.016,prob=0.000]",
+    "[TutorTest] Harbor OK: [\"1 85%  建筑师：配额 至 (4,0)\", \"2 <1%  使用卷轴 3：聚合\", \"3 <1%  圣殿骑士：召唤 1 审判 至 (3,-1)\", \"后续    2. 圣殿骑士：剑舞 至 (1,-1)    3. 使用卷轴 1：威吓\"]"
+  ],
+  "install": [
+    "20",
+    "bd32ff03d0d0b1eee2c76fb4003fa039b35bd3702f1ad33a7fffbaaa01712680  /Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck",
+    "backup=/Volumes/T7/AttackAstra/backups/before-fc7f81e-SMwqFSUt",
+    "/Volumes/T7/AttackAstra/backups/before-fc7f81e-SMwqFSUt/next.pck: OK",
+    "20",
+    "ffa73ce498a9bb8d53a49864d8e1d4a85e11051f7a7d6dd47abb009f633b47f8  /Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck"
+  ],
+  "sha256": {
+    "linux": {
+      ".local/mod-locales-hBwcKmj2/mod/build/astra_tutor.pck": "ffa73ce498a9bb8d53a49864d8e1d4a85e11051f7a7d6dd47abb009f633b47f8",
+      ".local/mod-locales-hBwcKmj2/mod/native/target/release/libastra_tutor_native.so": "cae48fed45729607a0614eca8aa809f73bb660d8a5dd3a2fa5866817c1b4190b",
+      ".local/coach-xp-ahNzD1C6/target/release/deps/libastrals_sim.so": "73aeabc3efe4b6e88a745eca25087f68d3cf0bc58da390603c199d5fdac89356",
+      ".local/godot/Godot_v4.7-stable_linux.x86_64": "f85bbc6b15e22416c7d797cd60b63286dd67b9cb13498847056c18520ae55a75",
+      ".local/mod-tutor/dagger148-policy-fp32.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      ".local/mod-tutor/p2-struct-anneal-100m-critic-fp32.onnx": "4cd2e5662c72b485b86ba11e1e5bae5c993c14cb09aef4551e8fc140ac8fd7da",
+      "/usr/local/lib/libonnxruntime.so.1.24.4": "1aacefdf0b4afa145d410b2381bbc3db3d978c485fb182c42a2b0b09f91f5310"
+    },
+    "scratch": {
+      "astrals_game.app/Contents/MacOS/astra_tutor/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      "astrals_game.app/Contents/MacOS/astra_tutor/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+      "astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck": "ffa73ce498a9bb8d53a49864d8e1d4a85e11051f7a7d6dd47abb009f633b47f8",
+      "astrals_game.app/Contents/MacOS/astra_tutor/libastra_tutor_native.dylib": "88da35179e1feede593bf7a0ca09de291ec9965a94c68c524dbc4cad50f7e8dd",
+      "astrals_game.app/Contents/MacOS/astra_tutor/libastrals_sim.dylib": "97d9e06590d9b0e84ef4037f9d3b919a1e0b829f7ae702fb06ec41d3c212df9d",
+      "astrals_game.app/Contents/MacOS/astra_tutor/libonnxruntime.dylib": "f958c8c8f50a787f64cd13aa5f07710b97075d9869c6983dc0001d2452100eaa",
+      "astrals_game.app/Contents/MacOS/astra_tutor/tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "astrals_game.app/Contents/MacOS/override.cfg": "94438f38ef3f758a34a6873ce9f51d2b54969a1df3696bac50710b4541a56d9b",
+      "astrals_game.app/Contents/Resources/HarborSmoke.gd": "7c5bb7db136af33306c680795f7a28757d49747d3a0ce0fc284be5c4c68f3513",
+      "astrals_game.app/Contents/Resources/Attack of the Astrals.pck": "699387d866ef148621bbbd3e79e321ca8e87d67ef4d62166a49001461ce6307e",
+      "../../fixtures/harbor.save": "5703c585e353f3ef4eb46a8a292e3bf14dfd3545c84debebbc55a8b84263fdc2"
+    },
+    "installed": {
+      "/Volumes/T7/AttackAstra/env/Godot.app/Contents/MacOS/Godot": "445c6f95030e2ca767dd921be1e91bd99e50c3703f91d22a22cd31216c93a80f",
+      "/Volumes/T7/AttackAstra/env/rust/bin/rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
+      "/Volumes/T7/AttackAstra/env/rust/bin/cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/Attack of the Astrals": "9a5f1aa073176c0d609887af859c17889cca631c3c59373587c0297a0eacd940",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libgodotsteam.macos.template_release": "2a0a2327e96028174b96763d8ea88b35be63c74be1f75f47eac0b9ff2d28b3bb",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Frameworks/libgodotsteam.macos.template_release.framework/libsteam_api.dylib": "d828cbd6365daa2b16d3bd7dc2969c60e97f497c0996a6def0b7b174a7e19953",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/Attack of the Astrals.pck": "699387d866ef148621bbbd3e79e321ca8e87d67ef4d62166a49001461ce6307e",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.gdextension": "8c5bb656903d6da58be4b01ecd0bb751cdb07ec69d2b1d03e7eca9ad72bd6869",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/astra_tutor.pck": "ffa73ce498a9bb8d53a49864d8e1d4a85e11051f7a7d6dd47abb009f633b47f8",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libastra_tutor_native.dylib": "88da35179e1feede593bf7a0ca09de291ec9965a94c68c524dbc4cad50f7e8dd",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libastrals_sim.dylib": "97d9e06590d9b0e84ef4037f9d3b919a1e0b829f7ae702fb06ec41d3c212df9d",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/libonnxruntime.dylib": "f958c8c8f50a787f64cd13aa5f07710b97075d9869c6983dc0001d2452100eaa",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/astra_tutor/tutor.onnx": "1fdd3e0a70c1fdbf35d9c610e904a4ba88805609e3b1750de42a767902019155",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/MacOS/override.cfg": "35ec3c321aefd1e24a1ec71d4b1f88f9ee5ff5b384319aeb5119c53b42584c13",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/astra_tutor/bootstrap/TutorBootstrap.gd": "54c3618b126aff31edea5c4f7b4999fd5c92ccee340f258684314a6ba154df1c",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/OfflineSteam.gd": "7c45d9b4a9e0bfd8b2938d80eb3cbf3f0a5bf8caffd5caadc6a505d2f07c5020",
+      "/Volumes/T7/AttackAstra/instances/AstraTutor-Test-eGmH1tTK/astrals_game.app/Contents/Resources/HarborSmoke.gd": "0ac927d4347d4d3e80017bb993b04c6aefe6104b462239df3696e82d449f02aa"
+    }
+  },
+  "limitations": [
+    "First boot of empty disposable profile logged resets of history and profile. macOS renderer reported leaked RIDs at fixture exit (including 267 texture RIDs). No GDScript error or crash.",
+    "Legacy C stub skipped; Rust native path tested. Mac live verification covers Harbor turn 1, not all rewards and encounters. No change to Steam installs or user saves."
+  ]
+}

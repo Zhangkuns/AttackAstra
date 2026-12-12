@@ -400,6 +400,15 @@
       "outcome": "5f82968: isolated Godot game with Steam libraries and policy, mixed roster native Intuition/Coach, hover and F9 verified. Forced Tyrant target (2,1) drew purple (2,3) via (2,2). Steam PCK replaced and verified. Scroll labels tested with fixtures only."
     },
     {
+      "id": "mod-locales-v1",
+      "title": "Follow all seven game locales and refresh existing Tutor decisions",
+      "status": "completed",
+      "owner": "mod_bridge",
+      "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
+      "artifacts": ["harness/experiments/mod-locales-v1/eval.json", "mod/src/i18n/TutorLocale.gd", "mod/tests/mac/HarborSmoke.gd"],
+      "outcome": "fc7f81e PASS 5/5. Harbor turn 1 locale cycle and Chinese F8 roundtrip verified. Mac Test pack installed; restart required. Steam unchanged."
+    },
+    {
       "id": "mod-coach-settlement-v1",
       "title": "Rank Coach victories by Rust settlement XP on live and snapshot paths",
       "status": "completed",

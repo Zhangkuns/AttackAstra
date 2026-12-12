@@ -1,5 +1,6 @@
 {
   "id": "mod-locales-v1",
+  "commit": "fc7f81e",
   "single_variable": "Mod presentation follows the in-game language selector. Keep observation, policy, DEEP4X and Rust settlement unchanged.",
   "acceptance": {"metric": "failed_checks", "pass": "<=0", "fail": ">0"},
   "checks": [
