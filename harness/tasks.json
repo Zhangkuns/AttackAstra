@@ -1319,6 +1319,16 @@
         "src/legend/tree_search.rs"
       ],
       "outcome": "Base c485507f: Rollout V2, 11 new fields, raw shaped Q separate from terminal labels. Isolated release libastrals_sim.so SHA256 e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369. Rust 133 passed / 1 ignored, Python 53 passed including parity and mixed replay. Archived V1 p3tower gpu0c0-00001 verified (14616 rows / 5955 searched)."
+    },
+    {
+      "id": "dagger-student-512x16-smoke-v1",
+      "title": "Audit OPD and verify a fresh EntityV2 student on one archived V1 shard",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": ["rollout-v2"],
+      "acceptance": {"metric": "reload_checks_passed", "pass": ">=5", "fail": "<5"},
+      "artifacts": ["python/train_legend_opd.py", "harness/experiments/dagger-student-512x16-smoke-v1"],
+      "outcome": "PASS: fd8af13, preregistration f64ce80, evidence 725cc3d. CPU reload 5/5 including policy and both critic updates; reviewer 01a26a09-4822-78d2-ad9d-a95491a881e9. Integration only, dev2 diagnostic 0/2. Follow-up CLI guards ae2d8a9: targeted 52 passed, 3 skipped."
     }
   ]
 }
