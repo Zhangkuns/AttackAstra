@@ -897,6 +897,8 @@ def parse_args(argv=None):
                         help='load one upcoming student group concurrently in host RAM')
     parser.add_argument('--student-async-save', action='store_true',
                         help='write one frozen CPU checkpoint concurrently with the next student group')
+    parser.add_argument('--student-pinned-snapshot', action='store_true',
+                        help='queue snapshot copies into pinned host memory and wait once')
     parser.add_argument('--student-cuda-graph', action='store_true',
                         help='capture full student forward-KL batches; requires CUDA and microbatch=minibatch')
     parser.add_argument('--student-canonical-attention', action='store_true',
@@ -928,6 +930,8 @@ def parse_args(argv=None):
         parser.error('--student-prefetch requires --student-512x16')
     if args.student_async_save and not args.student_512x16:
         parser.error('--student-async-save requires --student-512x16')
+    if args.student_pinned_snapshot and not (args.student_512x16 and args.device.startswith('cuda')):
+        parser.error('--student-pinned-snapshot requires a CUDA student')
     if (args.student_canonical_attention or args.student_tight_pack or args.student_lookahead) and not args.student_cuda_graph:
         parser.error('student graph fast paths require --student-cuda-graph')
     if (args.student_fused_norm or args.student_fused_gelu) and not (args.student_canonical_attention and args.amp_bf16):
@@ -1545,7 +1549,7 @@ def train_student(args, stopping, ready, source_contract, device):
     # Preserve existing resume contracts when new fast paths are off.
     for flag in ('student_async_save', 'student_prefetch', 'student_cuda_graph',
                  'student_canonical_attention', 'student_tight_pack', 'student_lookahead',
-                 'student_fused_norm', 'student_fused_gelu'):
+                 'student_fused_norm', 'student_fused_gelu', 'student_pinned_snapshot'):
         if not settings[flag]:
             settings.pop(flag)
     settings['clear_reward'] = REWARD.clear
@@ -1580,7 +1584,8 @@ def train_student(args, stopping, ready, source_contract, device):
 
     def checkpoint(*, publish_best=False):
         drain()
-        snapshot = _snapshot_ppo_payload(base, model, optimizer, training, cursor, history[-1], history)
+        snapshot = _snapshot_ppo_payload(base, model, optimizer, training, cursor, history[-1], history,
+                                         pinned=args.student_pinned_snapshot)
         snapshot['student_state'] = dict(
             contract=contract, completed_groups=cursor, steps=plan[cursor - 1].steps_after,
             best=best, adam_entries=len(optimizer.state), torch_rng=torch.get_rng_state(),

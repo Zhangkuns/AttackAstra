@@ -1,0 +1,9 @@
+{
+  "id":"student-kernel-pipeline-v1", "commit":"7cae688fb48057fc9d66a7bdfc28476854a7f5cb",
+  "baseline_spec":"harness/experiments/student-gpu-integrated-v1/spec.json",
+  "single_variable":"extra_args", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-kernel-pipeline-v1",
+  "config":{"batch":512,"groups":10,"extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead","--student-prefetch","--student-async-save","--student-fused-norm"]},
+  "notes":"Add norm only over integrated-v1. Pilot groups 1-10; include all saves and report snapshot time separately. 2% band around 6555.93.",
+  "acceptance":{"metric":"rows_s","pass":">6687.05","fail":"<6424.81"}
+}

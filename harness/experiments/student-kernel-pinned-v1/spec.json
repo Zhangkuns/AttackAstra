@@ -1,0 +1,9 @@
+{
+  "id":"student-kernel-pinned-v1", "commit":"7cae688fb48057fc9d66a7bdfc28476854a7f5cb",
+  "baseline_spec":"harness/experiments/student-kernel-pipeline-v1/spec.json",
+  "single_variable":"extra_args", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-kernel-pinned-v1",
+  "config":{"batch":512,"groups":10,"extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead","--student-prefetch","--student-async-save","--student-fused-norm","--student-pinned-snapshot"]},
+  "notes":"Change only CPU snapshot staging. Median time excluding first allocation, all ten writes in overall throughput. Treat end-to-end differences below 2% as ties.",
+  "acceptance":{"metric":"warm_snapshot_ms","pass":"<100","fail":">=100"}
+}

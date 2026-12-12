@@ -82,14 +82,18 @@ def build_ppo_optimizer(model, args, *, use_fast: bool) -> torch.optim.Optimizer
     return torch.optim.Adam(params, lr=base_lr, eps=1e-5)
 
 
-def export_optimizer_state(optimizer: torch.optim.Optimizer) -> dict:
+def _clone_cpu(tensor):
+    return tensor.detach().cpu().clone()
+
+
+def export_optimizer_state(optimizer: torch.optim.Optimizer, *, copy_tensor=_clone_cpu) -> dict:
     """Return a CPU-resident, pickle-safe copy of optimizer.state_dict()."""
     raw = optimizer.state_dict()
     state_out = {}
     for k, v in raw.get("state", {}).items():
         if isinstance(v, dict):
             state_out[k] = {
-                sk: (sv.detach().cpu().clone() if torch.is_tensor(sv) else copy.deepcopy(sv))
+                sk: (copy_tensor(sv) if torch.is_tensor(sv) else copy.deepcopy(sv))
                 for sk, sv in v.items()
             }
         else:
@@ -101,7 +105,7 @@ def export_optimizer_state(optimizer: torch.optim.Optimizer) -> dict:
             if gk == "lr" and torch.is_tensor(gv):
                 g_copy[gk] = float(gv.item())
             elif torch.is_tensor(gv):
-                g_copy[gk] = gv.detach().cpu().clone()
+                g_copy[gk] = copy_tensor(gv)
             else:
                 g_copy[gk] = copy.deepcopy(gv)
         groups_out.append(g_copy)
@@ -359,12 +363,25 @@ def _snapshot_ppo_payload(
     iteration: int,
     record: dict,
     history: list[dict],
+    *, pinned=False,
 ) -> dict:
+    streams = set()
+
+    def freeze(tensor):
+        if not pinned or not tensor.is_cuda:
+            return _clone_cpu(tensor)
+        streams.add(torch.cuda.current_stream(tensor.device))
+        dest = torch.empty_like(tensor, device='cpu', pin_memory=True)
+        return dest.copy_(tensor.detach(), non_blocking=True)
+
+    def weights(module):
+        return {k: freeze(v) for k, v in module.state_dict().items()}
+
     snap = dict(base_payload)
     snap["model"] = {
         "module": base_payload["model"]["module"],
         "config": model.policy.spec(),
-        "state_dict": {k: v.detach().cpu().clone() for k, v in model.policy.state_dict().items()},
+        "state_dict": weights(model.policy),
     }
     snap.update(
         training=training,
@@ -373,20 +390,23 @@ def _snapshot_ppo_payload(
         metrics=record,
         history=list(history),
         created_unix=int(time.time()),
-        ppo_optimizer=export_optimizer_state(optimizer),
+        ppo_optimizer=export_optimizer_state(optimizer, copy_tensor=freeze),
     )
     if model.dual_critic:
         snap.pop("ppo_critic", None)
         snap.update(
             ppo_dual_critic=True,
-            ppo_battle_critic={k: v.detach().cpu().clone() for k, v in model.battle_critic.state_dict().items()},
-            ppo_outside_critic={k: v.detach().cpu().clone() for k, v in model.outside_critic.state_dict().items()},
+            ppo_battle_critic=weights(model.battle_critic),
+            ppo_outside_critic=weights(model.outside_critic),
         )
     else:
         snap.pop("ppo_dual_critic", None)
         snap.pop("ppo_battle_critic", None)
         snap.pop("ppo_outside_critic", None)
-        snap["ppo_critic"] = {k: v.detach().cpu().clone() for k, v in model.critic.state_dict().items()}
+        snap["ppo_critic"] = weights(model.critic)
+    # No worker may read the snapshot until every queued device copy is complete.
+    for stream in streams:
+        stream.synchronize()
     return snap
 
 

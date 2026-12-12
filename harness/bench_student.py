@@ -192,10 +192,19 @@ def main(exp):
 def pipeline(out, args, plan, groups):
     """Stop at a durable group boundary. Include startup, loads and all checkpoint writes."""
     from torch.optim.optimizer import register_optimizer_step_post_hook
+    from unittest.mock import patch
 
     stop = Event()
     steps = []
     expected = plan[groups - 1].steps_after
+    snapshot = opd._snapshot_ppo_payload
+    snapshot_ms = []
+
+    def timed_snapshot(*a, **kw):
+        started = time.perf_counter()
+        payload = snapshot(*a, **kw)
+        snapshot_ms.append((time.perf_counter() - started) * 1000)
+        return payload
 
     def mark(*_):
         steps.append(time.time())
@@ -207,7 +216,8 @@ def pipeline(out, args, plan, groups):
                                     '--query-gpu=timestamp,utilization.gpu,memory.used,power.draw'], stdout=f)
         try:
             begin = time.time()
-            code = opd.train_from_shards(args, stop)
+            with patch.object(opd, '_snapshot_ppo_payload', timed_snapshot):
+                code = opd.train_from_shards(args, stop)
             torch.cuda.synchronize()
             end = time.time()
         finally:
@@ -216,6 +226,8 @@ def pipeline(out, args, plan, groups):
     path = opd.last_checkpoint_path(args.out)
     saved = opd.load_checkpoint(path)
     cursor = saved['student_state']
+    if len(snapshot_ms) != groups or groups < 2:
+        raise RuntimeError('expected a snapshot for every group and at least two groups')
     if (code or len(steps) != expected or cursor['steps'] != expected or cursor['completed_groups'] != groups
             or cursor['contract']['inventory_sha256'] != json.loads((out / 'start.json').read_text())['sha256']['selected_inventory']):
         raise RuntimeError('wrong pipeline checkpoint')
@@ -233,6 +245,7 @@ def pipeline(out, args, plan, groups):
     result = dict(json.loads((out / 'start.json').read_text()), rows=rows, steps=expected,
                   seconds=end - begin, rows_s=rate, gpu_pct=util, samples=len(samples),
                   to_first_step_s=steps[0] - begin, final_drain_s=end - steps[-1],
+                  snapshot_ms=snapshot_ms, warm_snapshot_ms=float(np.median(snapshot_ms[1:])),
                   boundary_step_s=[steps[i] - steps[i-1] for i in boundaries],
                   middle_gpu_pct=float(middle[:, 0].mean()), middle_power_w=float(middle[:, 2].mean()),
                   middle_rows_s=(rows - 10 * args.minibatch) / (steps[-1] - steps[9]),

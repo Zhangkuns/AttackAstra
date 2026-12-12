@@ -1,0 +1,32 @@
+{
+  "commit": "7cae688fb48057fc9d66a7bdfc28476854a7f5cb",
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "registry": "f6ffd3442b15d48b65a89d3067277d07d2e8b98ae751a32425b019f94e32ccbc",
+    "selected_inventory": "4034df5520a002ee4a4e0a346f757c13c01d7f702574fe11f448d9b2304f9b20",
+    "smi": "5fef408a3de8d804f97b44ea60fc9f43e61ded92f7f4ad777d4efd83fc27c47c",
+    "libtorch_cuda.so": "d9809d14bb433c93dc286bf68cd8b0ae1ff4e124f6026461f2c46e07a82d441d",
+    "libtorch_cpu.so": "b7d0e346aad96a3fb3ef9a4bb009e1a9f4591aed26f717e8601cca4a47bcbae5",
+    "libcublas.so.12": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21",
+    "libcublasLt.so.12": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c"
+  },
+  "rows": 117639,
+  "steps": 230,
+  "median_step_ms": 63.70806694030762,
+  "planned_pilot_steps": 1968,
+  "load_s": 1.12196946144104,
+  "group_s": 17.259368896484375,
+  "group_rows_s": 6815.95026478415,
+  "group_gpu_pct": 78.41379310344827,
+  "measured_s": 14.055474519729614,
+  "samples": 71,
+  "gpu_pct": 95.2394366197183,
+  "rows_s": 8005.35050183169,
+  "peak_device_mib": 21733.0,
+  "mean_w": 522.6214084507044,
+  "cpu_s": 16.116244764,
+  "gpu_csv_sha256": "e380ddd8d06c7461973cb38658649ccf4c4e333b57b2c931a5eae540d590c685",
+  "times_sha256": "b6f3b1b26df2cd5fcfbf781ad740128c040fe7684c5279420ef7d9880a09ac83",
+  "target_met": 1
+}

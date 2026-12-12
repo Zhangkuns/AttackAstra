@@ -1,0 +1,9 @@
+{
+  "id":"student-kernel-trace-norm-v1", "commit":"7cae688fb48057fc9d66a7bdfc28476854a7f5cb",
+  "baseline_spec":"harness/experiments/student-kernel-trace-v1/spec.json",
+  "single_variable":"extra_args", "gpu_memory_gib":40,
+  "output":".local/offline-training/student-kernel-trace-norm-v1",
+  "config":{"batch":512,"warmup_steps":10,"blas":"cublas","profile":true,"extra_args":["--student-cuda-graph","--student-canonical-attention","--student-tight-pack","--student-lookahead","--student-fused-norm"]},
+  "notes":"Same sixth update as trace-v1, adding only fused norm. Test fewer kernel launches than 2704; compare copy_kernel and GEMM families descriptively, not as throughput or pure cast timings.",
+  "acceptance":{"metric":"kernels","pass":"<2704","fail":">=2704"}
+}

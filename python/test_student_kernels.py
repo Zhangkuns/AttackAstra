@@ -10,6 +10,24 @@ class KernelTests(unittest.TestCase):
         self.addCleanup(torch.cuda.set_rng_state, torch.cuda.get_rng_state())
         torch.manual_seed(142)
 
+    def test_pinned_snapshot_exact_and_immutable(self):
+        import train_legend_opd as opd
+        args = opd.parse_args(['--student-512x16', '--train-from', 's', '--out', 'o', '--device', 'cuda',
+                               '--fused-adam', '--student-pinned-snapshot'])
+        base, model, _ = opd.build_model_and_teacher(args, torch.device('cuda'))
+        opt = opd.make_optimizer(model, args)
+        for p in model.parameters():
+            p.grad = torch.randn_like(p)
+        opt.step()
+        inputs = (base, model, opt, {}, 1, {}, [{}])
+        ref = opd._snapshot_ppo_payload(*inputs)
+        frozen = opd._snapshot_ppo_payload(*inputs, pinned=True)
+        opt.step()
+        self.assertTrue(next(iter(frozen['model']['state_dict'].values())).is_pinned())
+        for key in ('ppo_optimizer', 'ppo_battle_critic', 'ppo_outside_critic'):
+            torch.testing.assert_close(frozen[key], ref[key], rtol=0, atol=0)
+        torch.testing.assert_close(frozen['model']['state_dict'], ref['model']['state_dict'], rtol=0, atol=0)
+
     def test_residual_norm(self):
         from student_kernels import residual_norm
         norm = torch.nn.LayerNorm(512, device='cuda')
