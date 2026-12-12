@@ -1240,7 +1240,7 @@
       "artifacts": [
         "harness/experiments/dagger-p3tower-3090-sims128-rust-bf16-5h-v1"
       ],
-      "outcome": "Code 9d13856109fc1f8c2d42dc894352c7816335e3a9, manifest checkout 9d13856109fc1f8c2d42dc894352c7816335e3a9. Verified 977,744 rows (399,897 searched) across 66 shards at 189,327.95 rows/h (gpu0 189,327.95 rows/h). All 3 BF16 Rust collectors had clean timed exits. No owned PIDs remained. Cross-host seed disjointness verified. Mechanical and independent PASS, review 849f8216-4244-4f2a-99ef-eebf4be69f9e."
+      "outcome": "Code 9d13856109fc1f8c2d42dc894352c7816335e3a9, manifest checkout 9d13856109fc1f8c2d42dc894352c7816335e3a9. Verified 977,744 rows (399,897 searched) across 66 shards at 189,327.95 rows/h (gpu0 189,327.95 rows/h). All 3 BF16 Rust collectors had clean timed exits. No owned PIDs remained. Cross-host seed disjointness verified. Mechanical and independent PASS, review 849f8216-4244-4f2a-99ef-eebf4be69f9e. Local import: 66/66 production shards verified against archived hashes and loaded with CRC and provenance checks. Separately imported and verified 10 p3tower tuning shards (r1/r2), excluded from production."
     }
   ]
 }

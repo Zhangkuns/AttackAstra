@@ -24,7 +24,7 @@
   coordinator of any dedicated Mod conversation or `/swarm`, and set it explicitly on every
   Mod worker.
 - **Everything else** (simulator, training, evaluation): coordinator stays on Neon unless
-  asked or out of quota; task and verification workers use `agy-ext-gpt62sol-high`.
+  asked or out of quota; task and verification workers use `agy-ext-gpt63astra-high`.
 
 ## Commands
 
