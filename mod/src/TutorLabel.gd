@@ -130,6 +130,12 @@ static func live_names(units: Array, spells: Array) -> Dictionary:
 static func action_label(action: int, locale: RefCounted, names: Dictionary = {}) -> String:
 	if locale == null:
 		return str(action)
+	var camp: Variant = names.get("camp", {}).get(action)
+	if camp is Array:
+		return "%s: %s" % camp # translated owner and passive / summon
+	if camp is String and not camp.is_empty():
+		# The replacement modal asks what to discard, not what to keep.
+		return "× %s" % camp if action >= 120 else camp
 	if names.has("offers"):
 		if action == 113:
 			return locale.text("label.reward_skip")

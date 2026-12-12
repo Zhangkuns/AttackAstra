@@ -257,6 +257,32 @@ func _test_harbor(native: Object, described: Dictionary) -> void:
 	var coach: Dictionary = native.call("tutor_coach_live", position, 3)
 	_check("Coach searches the narrowed root", coach.has("actions") and not coach.actions.is_empty()
 		and coach.actions.all(func(row): return Contract.bit_is_set(after.legal_bits, row.action)))
+	position.equipped = [Vector2i(1, 107), Vector2i(2, 1)]
+	position.summon_codes = [76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	position.recent_movers = [2, 1, 3]
+	position.action_count = 9
+	var restored: Dictionary = native.call("tutor_observe_live", position)
+	_check("adjacent upgrade pairs do not overlap", Array(restored.obs.slice(245, 249)) == [1, 107, 2, 1])
+	_check("summon and all four scrolls coexist", Array(restored.obs.slice(229, 234)) == [73, 7, 10, 3, 76])
+	_check("action count and mover order", restored.obs[7] == 9 and Array(restored.obs.slice(273, 276)) == [2, 1, 3])
+	var targets := Array(Contract.unpack_actions(restored.legal_bits)).filter(func(a): return a >= 220)
+	_check("equipped summon has legal targets", not targets.is_empty())
+	if targets.is_empty():
+		return
+	var only := PackedByteArray()
+	only.resize(74)
+	var chosen: int = targets[0]
+	only[chosen >> 3] = 128 >> (chosen & 7)
+	position.root_mask = only
+	var filtered: Dictionary = native.call("tutor_observe_live", position)
+	_check("game root mask reaches policy", filtered.legal_bits == only)
+	coach = native.call("tutor_coach_live", position, 3)
+	_check("Coach expands only game-approved summon", coach.has("actions") and coach.actions.size() == 1
+		and coach.actions[0].action == chosen and coach.sims == 2 and coach.pv[0].action == chosen)
+	position.erase("root_mask")
+	position.summon_spent = 1
+	var spent: Dictionary = native.call("tutor_observe_live", position)
+	_check("spent summon cannot be cast again", spent.obs[276] == 1 and not Contract.bit_is_set(spent.legal_bits, chosen))
 
 
 ## Run Coach against the position Intuition just answered.

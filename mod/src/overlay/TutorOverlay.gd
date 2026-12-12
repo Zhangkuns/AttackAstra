@@ -401,6 +401,11 @@ func _collect_anchors() -> Dictionary:
 		return _anchor_provider.call()
 	if not is_instance_valid(_tutor):
 		return {}
+	if _last_presented.has("draft_controls") and not _last_presented.actions.is_empty():
+		var button: Variant = _last_presented.draft_controls.get(_last_presented.actions[0].action)
+		if is_instance_valid(button) and button is Control and button.is_visible_in_tree():
+			return {"reward_rect": _control_rect(button)}
+		return {}
 	var battle_scene: Node = _find_battle_scene()
 	if battle_scene == null:
 		return {}

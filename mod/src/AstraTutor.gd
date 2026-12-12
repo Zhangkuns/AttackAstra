@@ -41,6 +41,7 @@ const TutorLabel := preload("res://src/TutorLabel.gd")
 const TutorOverlay := preload("res://src/overlay/TutorOverlay.gd")
 const TutorCapture := preload("res://src/capture/TutorCapture.gd")
 const TutorReward := preload("res://src/capture/TutorReward.gd")
+const TutorDraft := preload("res://src/capture/TutorDraft.gd")
 
 ## Contract constants, section 2.
 const ACTION_SPACE := 592
@@ -118,6 +119,7 @@ var _capture_enabled: bool = false
 var _capture_reason: String = "live capture has not been started"
 var _capture_timer: Timer = null
 var _last_signature: String = ""
+var _last_sim_mask := PackedByteArray()
 var _last_refusal_reason: String = ""
 var _last_refusal_key: String = ""
 var _capture_decisions: int = 0
@@ -311,22 +313,17 @@ func request_coach(obs: PackedInt32Array, legal_bits: PackedByteArray,
 
 ## Coach on a live description.
 ##
-## Deliberately *not* `_request("coach_live", ...)`: that path validates a caller-supplied
-## mask, and for a live position there is none to supply. `rerun_as_coach` replays a
-## decision the poll already stored, and the poll only kept the observation's own bits
-## for the length of that decision -- so requiring them turns F7 into
-## `error.bad_actions` before the search ever runs, which is exactly what the first
-## version of this path did in the test.
-##
-## The mask is not skipped, it moves: the native live search filters every candidate
-## against the mask its own encode wrote (`LegalMass` in the native crate), so an action
-## outside it cannot reach this response at all. The GDScript check stays for the
-## snapshot path, where the mask and the search come from two different buffers.
+## Apply the game's mask to the native policy and search before ranking. Keep
+## validating the answer as a second check against a mismatched installation.
 func _request_coach_live(description: Dictionary, obs: PackedInt32Array,
 		legal_bits: PackedByteArray, preview: PackedInt32Array,
 		labels: Dictionary, sims: int) -> Dictionary:
 	var packed: Dictionary = Contract.pack_bits(legal_bits)
 	var bits: PackedByteArray = packed["bits"] if packed["ok"] else PackedByteArray()
+	if bits.size() != LEGAL_MASK_BYTES:
+		return _fail(["error.bad_actions"])
+	description = description.duplicate()
+	description["root_mask"] = bits
 	_last_inputs = {
 		"obs": obs, "bits": bits, "preview": preview, "labels": labels,
 		"snapshot": PackedByteArray(), "sims": sims, "description": description,
@@ -532,8 +529,13 @@ func _validate_and_finish(which: String, raw: Variant, legal_bits: PackedByteArr
 	var labels: Dictionary = _last_inputs.get("labels", {})
 	if which == "policy" and labels.has("reward_id"):
 		data["reward_id"] = labels.reward_id
+	if which == "policy" and labels.has("draft_id"):
+		data["reward_id"] = labels.draft_id
+		data["draft_controls"] = labels.draft_controls
 	for entry: Dictionary in data.get("actions", []):
-		if str(entry.get("label", "")).is_empty():
+		if labels.has("draft_id"):
+			entry["label"] = labels["draft:%d" % entry.action]
+		elif str(entry.get("label", "")).is_empty():
 			entry["label"] = TutorLabel.action_label(int(entry["action"]), _locale, labels)
 	# The principal variation carries the same contract as an action row: an empty label
 	# means "fill it from game data", and the strip draws whatever is here.
@@ -654,6 +656,11 @@ func _poll_capture() -> void:
 	if tree == null or tree.root == null:
 		return
 	var battle_scene: Node = TutorCapture.find_battle_scene(tree.root)
+	if battle_scene == null:
+		var draft := TutorDraft.capture(tree)
+		if not draft.is_empty():
+			_poll_draft(draft)
+			return
 	if battle_scene == null or not TutorCapture.is_capturable(battle_scene):
 		var reward := TutorReward.visible_screen(battle_scene)
 		if reward != null:
@@ -693,9 +700,14 @@ func _poll_capture() -> void:
 	# The run-level fields the encoder needs and the battle does not hold.
 	var run: Dictionary = _run_context(battle_scene)
 	for key: String in run:
+		if key in ["action_count", "last_scroll_code", "party_level", "scroll_codes"] and description.has(key):
+			continue
 		description[key] = run[key]
 	var signature: String = _signature_of_description(description)
-	if signature == _last_signature:
+	# UI availability can change independently of the board (e.g. end turn).
+	# Recheck the original mask so previously filtered actions can return.
+	if signature == _last_signature and not _last_sim_mask.is_empty() \
+			and _reachable_mask(battle_scene, _last_sim_mask) == _last_inputs.get("bits"):
 		return
 	_clear_live_hint()
 	if not _native.has_method("tutor_observe_live"):
@@ -716,7 +728,8 @@ func _poll_capture() -> void:
 		# debugging "why does the hint look flat" needs it.
 		_report_refusal("preview", "no previews for this position (the encoder answered without them)")
 	var labels := _labels_for(battle_scene)
-	data["legal_bits"] = _reachable_mask(battle_scene, data["legal_bits"])
+	var sim_mask: PackedByteArray = data["legal_bits"]
+	data["legal_bits"] = _reachable_mask(battle_scene, sim_mask)
 	var result: Dictionary
 	if mode == "coach":
 		result = request_coach(data["obs"], data["legal_bits"], data["preview"],
@@ -731,6 +744,7 @@ func _poll_capture() -> void:
 	# Only a *successful* decision advances the signature: a transient failure must be
 	# retried on the next poll, not silently skipped for the rest of the turn.
 	_last_signature = signature
+	_last_sim_mask = sim_mask
 	_capture_decisions += 1
 	_capture_reason = ""
 	_last_refusal_reason = ""
@@ -764,17 +778,45 @@ func _poll_capture() -> void:
 			int(_overlay.get("marks_drawn")), int(_overlay.get("labels_drawn"))])
 
 
-## Verify basic moves with the same read-only path the overlay draws. Never
-## apply shift rules to a teleport, a scroll or a summon.
+func _poll_draft(draft: Dictionary) -> void:
+	if _last_signature == draft.signature:
+		return
+	_clear_live_hint()
+	var preview := PackedInt32Array()
+	preview.resize(PREVIEW_ROWS * PREVIEW_DIM)
+	draft.labels["draft_controls"] = draft.controls
+	var result := request_intuition(draft.obs, draft.mask, preview, draft.labels)
+	if not result.ok:
+		_last_inputs = {}
+		return
+	_last_signature = draft.signature
+	last_capture_obs = draft.obs
+	_capture_decisions += 1
+	print("[AstraTutor] draft: Intuition legal=%d top=%s" % [draft.mask.count(1), result.data.actions])
+
+
+## Filter the simulator mask without touching the skills selected by the player.
 static func _reachable_mask(scene: Node, bits: PackedByteArray) -> PackedByteArray:
 	var ctx: Object = scene.get("context")
 	var team := TutorCapture.live_team(ctx.get("units"))
 	var checked := bits.duplicate()
-	for action in range(1, 94):
+	var state: Variant = TutorCapture.invoke(scene.get("state_machine"), "_get_current_state")
+	if TutorCapture.read_prop(state, "_is_next_turn_available") == false:
+		checked[0] &= 0x7f
+	for action in range(1, Contract.ACTION_SPACE):
 		if not Contract.bit_is_set(bits, action):
 			continue
-		var actor: Object = team[TutorLabel.actor_slot(action)]
-		if TutorCapture.shift_path(ctx, actor, TutorLabel.anchor_tile(action)).is_empty():
+		var allowed := false
+		if action >= 216 and action < 220:
+			allowed = TutorCapture.can_cast_scroll(ctx, action - 216)
+		elif action <= 93 or action >= 220:
+			var actor: Object = team[TutorLabel.actor_slot(action)]
+			var coords := TutorLabel.anchor_tile(action)
+			if action >= 220:
+				allowed = TutorCapture.can_cast_summon(ctx, actor, ((action - 220) / 31) % 4, coords)
+			else:
+				allowed = not TutorCapture.basic_used(actor) and not TutorCapture.shift_path(ctx, actor, coords).is_empty()
+		if not allowed:
 			checked[action >> 3] &= ~(1 << (7 - (action & 7)))
 	return checked
 
@@ -784,30 +826,20 @@ func _poll_reward(scene: Node, screen: Control) -> void:
 	var offer := TutorReward.capture(screen, read_prop(run, "inventory"))
 	if offer.is_empty():
 		_clear_live_hint()
-		_report_refusal("reward", "unknown scroll, party or offer")
+		_report_refusal("reward", "incompatible inventory, offer or controls")
 		return
-	var signature := "reward:%d:%s" % [screen.get_instance_id(), str(offer.tail)]
+	var obs := TutorReward.observation(scene, run, offer.tail, OBS_SIZE)
+	if obs.size() != OBS_SIZE:
+		_clear_live_hint()
+		_report_refusal("reward", "missing camp board or completed encounter")
+		return
+	# The hub is reused, and a partial replacement changes only the legal
+	# subset. Include the actual controls' labels for in-place locale changes.
+	var signature := "reward:%s:%s:%s:%s" % [obs, Contract.pack_bits(offer.mask).bits.hex_encode(),
+		offer.labels, _locale.get_locale()]
 	if signature == _last_signature:
 		return
 	_clear_live_hint()
-	var captured := TutorCapture.describe(scene)
-	if not captured.ok:
-		_report_refusal("reward", captured.reason)
-		return
-	var description: Dictionary = captured.description
-	description.merge(_run_context(scene), true)
-	# Victory has already advanced the graph's completed count by one.
-	description.encounter = maxi(0, description.encounter - 1)
-	var encoded: Dictionary = _native.call("tutor_observe_live", description)
-	if not encoded.get("ok", false):
-		_report_refusal("reward", encoded.get("detail", "missing board"))
-		return
-	var obs: PackedInt32Array = encoded.obs.slice(0, 225)
-	obs[0] = 1
-	obs[5] = run.level_index + 1
-	obs[7] = scene.get("context").battle.result.action_count
-	obs.append_array(offer.tail)
-	obs.resize(OBS_SIZE)
 	var preview := PackedInt32Array()
 	preview.resize(PREVIEW_ROWS * PREVIEW_DIM)
 	var result := request_intuition(obs, offer.mask, preview, offer.labels)
@@ -819,7 +851,7 @@ func _poll_reward(scene: Node, screen: Control) -> void:
 	_capture_decisions += 1
 	_capture_reason = ""
 	_last_refusal_reason = ""
-	print("[AstraTutor] scroll reward: Intuition legal=%d top=%s" % [offer.mask.count(1), result.data.actions])
+	print("[AstraTutor] camp %s: Intuition legal=%d top=%s" % [screen.name, offer.mask.count(1), result.data.actions])
 
 
 ## A cheap, throttled description of why there is no hint right now.
@@ -881,23 +913,7 @@ static func _describe(description: Dictionary) -> String:
 ## and a field that is not in the key but is in the description would make two
 ## different positions look identical.
 static func _signature_of_description(description: Dictionary) -> String:
-	var parts: PackedStringArray = ["%d:%d:%d:%d" % [
-		int(description.get("scenario", -1)), int(description.get("turn", 0)),
-		int(description.get("blocked", 0)), int(description.get("encounter", 0))]]
-	for record: Dictionary in (description.get("units", []) as Array):
-		parts.append("r%d:%d:%d:%d:%d:%d" % [record.get("move_range", 0), record.get("fatigue", 0),
-			record.get("haste", 0), record.get("ignore_obstacles", 0), record.get("confuse", 0),
-			record.get("recent", 0)])
-		parts.append("%d@%d:%d/%d:%d:%d" % [
-			int(record["job"]), int(record["tile"]), int(record["health"]),
-			int(record["max_health"]), int(record["used"]), int(record["revenge"])])
-	for code: int in (description.get("scroll_codes", []) as Array):
-		parts.append("s%d" % code)
-	for code: int in (description.get("summon_codes", []) as Array):
-		parts.append("m%d" % code)
-	for pair: Vector2i in (description.get("equipped", []) as Array):
-		parts.append("e%d,%d" % [pair.x, pair.y])
-	return "|".join(parts)
+	return var_to_str(description)
 
 
 ## Report a capture failure once per distinct (stage, message).
@@ -1040,6 +1056,7 @@ func _clear_live_hint() -> void:
 	if _last_signature.is_empty():
 		return
 	_last_signature = ""
+	_last_sim_mask = PackedByteArray()
 	_last_inputs = {}
 	last_result = {}
 	if is_instance_valid(_overlay):

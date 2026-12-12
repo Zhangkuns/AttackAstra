@@ -227,13 +227,78 @@ static func tile_index(coords: Vector2i) -> int:
 	return TILE_COORDS.find(coords)
 
 
+## Command_ExecuteSkill consumes the basic even for a paid summon. Revive and
+## refresh can clear this flag without changing the basic's last_turn_used.
+static func basic_used(actor: Object) -> bool:
+	var skill: Object = read_prop(actor, "skill")
+	var used: Variant = read_prop(skill, "has_been_used_this_turn")
+	if used != null:
+		return bool(used)
+	return not bool(invoke(skill, "can_be_used", [], false))
+
+
+static func _run_state() -> Object:
+	var tree := Engine.get_main_loop() as SceneTree
+	return read_prop(tree.root.get_node_or_null(^"Player"), "run_state") if tree != null else null
+
+
+static func can_cast_scroll(context: Object, slot: int) -> bool:
+	var inventory: Object = read_prop(read_prop(context, "battle"), "inventory")
+	if inventory == null:
+		inventory = read_prop(_run_state(), "inventory")
+	var spells: Array = read_prop_or(inventory, "spells", [])
+	if slot < 0 or slot >= mini(4, spells.size()):
+		return false
+	var spell: Object = read_prop(spells[slot], "spell_instance")
+	if spell == null or not spell.has_method("can_be_casted"):
+		return false
+	if not spell.has_method("initialize_spell") or not spell.has_method("reset_targeting_state"):
+		return spell.call("can_be_casted")
+	# SpellPreviewing normally computes targets only on hover. Run just that
+	# calculation on a detached instance, including the live passive bonuses.
+	var probe: Object = spell.get_script().new()
+	probe.call("initialize_spell", context, spell.get("data"))
+	for field in ["damage_template_1", "damage_template_2", "health_template_1", "health_template_2",
+			"modifier_template_1", "modifier_template_2", "resource_template_1", "resource_template_2"]:
+		var template: Resource = spell.get(field)
+		if template != null:
+			probe.set(field, template.duplicate())
+	probe.call("reset_targeting_state")
+	var castable: bool = probe.call("can_be_casted")
+	probe.set("builder", null) # Break the Event.SpellCast -> spell reference cycle.
+	return castable
+
+
+## slot is local to actor (0..3). Never reset a live skill's targeting state:
+## Skill_Player clears the player's previous path when that happens.
+static func can_cast_summon(context: Object, actor: Object, slot: int, coords: Vector2i) -> bool:
+	var skills: Array = read_prop_or(actor, "summon_skills", [])
+	if slot < 0 or slot >= mini(4, skills.size()) or basic_used(actor) or not read_prop(actor, "is_alive"):
+		return false
+	var skill: Object = skills[slot]
+	if not invoke(skill, "can_be_used", [], false):
+		return false
+	skill = read_prop_or(skill, "_skill_copied", skill)
+	# These six Grace skills override Skill_Player._set_available_tiles.
+	var tile: Object = invoke(read_prop(context, "map_controller"), "get_tile", [coords])
+	if tile == null:
+		return false
+	match str(read_prop(read_prop(skill, "data"), "id")):
+		"SKILL_BLINK_STRIKE", "SKILL_DOPPELGANGER", "SKILL_REVERSE_POLARITY":
+			return invoke(tile, "has_unit", [], false) and tile.get("unit") != actor
+		"SKILL_PHASE_LEAP", "SKILL_PLANE_SHIFT", "SKILL_VORTEX_POINT":
+			return invoke(tile, "can_be_occupied", [], false)
+	return not _shift_steps(context, actor, skill, tile).is_empty()
+
+
 static func shift_path(context: Object, unit: Object, coords: Vector2i) -> Array:
+	var target: Object = invoke(read_prop(context, "map_controller"), "get_tile", [coords])
+	return _shift_steps(context, unit, read_prop(unit, "skill"), target)
+
+
+static func _shift_steps(context: Object, unit: Object, skill: Object, target: Object) -> Array:
 	var pathing: Object = context.get("pathing")
-	var skill: Object = unit.get("skill")
-	if pathing == null or not pathing.has_method("shift_path_to_tile") or skill == null:
-		return []
-	var target: Object = context.get("map_controller").call("get_tile", coords)
-	if target == null:
+	if target == null or skill == null or pathing == null or not pathing.has_method("shift_path_to_tile"):
 		return []
 	var blocked := Array([], TYPE_OBJECT, target.get_class(), target.get_script())
 	var steps: Array = pathing.call("shift_path_to_tile", unit, target, blocked,
@@ -412,14 +477,20 @@ static func collect_battle(battle_scene: Node) -> Result:
 
 
 static func _unit_record(unit: Variant, turn: int, errors: Array[String]) -> Dictionary:
+	var record := _unit_dictionary(unit, turn, errors)
+	if not record.is_empty():
+		# Unlike a live description, the legacy binary snapshot has no optional fields.
+		record.merge({"move_range_bonus": 0, "earth_health": 0, "health_up": 0,
+			"skill_damage_1_bonus": 0, "skill_damage_2_bonus": 0,
+			"summons_repeatable": 0, "execute_threshold_bonus": 0})
+	return record
+
+
+static func _unit_base(unit: Variant, turn: int, errors: Array[String]) -> Dictionary:
 	if unit == null:
 		return {}
 	var job: Variant = read_prop(unit, "job")
-	var job_id: String = ""
-	if job != null:
-		var id: Variant = read_prop(job, "id")
-		if id != null:
-			job_id = str(id)
+	var job_id := str(read_prop_or(job, "id", ""))
 	var code: int = job_code(job_id)
 	if code < 0:
 		errors.append("unknown job id '%s'; unit skipped" % job_id)
@@ -437,38 +508,15 @@ static func _unit_record(unit: Variant, turn: int, errors: Array[String]) -> Dic
 	var max_health: int = int(read_prop_or(unit, "max_health", health))
 	var alive: bool = bool(read_prop_or(unit, "is_alive", health > 0))
 
-	# `BattleSnapshot` records the "already acted" flag indirectly: a champion has
-	# acted this turn iff its skill's `last_turn_used == battle.turn_number`
-	# (`src/battle_state/BattleState.gd:475`). That is the game's own definition, so
-	# it is read rather than guessed. Enemies act on their own turn, never "used".
-	var used: int = 0
-	var team: Variant = read_prop(unit, "team")
-	var is_player: bool = team != null and int(team) == 0
-	if is_player and alive:
-		var skill: Variant = read_prop(unit, "skill")
-		if skill != null:
-			var last_used: Variant = read_prop(skill, "last_turn_used")
-			if last_used != null and turn > 0 and int(last_used) == turn:
-				used = 1
-
-	return {
-		"job": code,
-		"tile": tile,
-		"health": maxi(0, health),
-		"max_health": maxi(0, max_health),
-		"used": used,
-		# The game exposes no per-unit counters for these; they are 0 on a live
-		# board between decisions in the common case and the simulator's own
-		# validation accepts 0. Listed explicitly rather than omitted so a future
-		# getter has an obvious place to land.
-		"revenge": 0, "mark": 0, "protect": 0, "fatigue": 0, "curse": 0,
-		"poison": 0, "confuse": 0, "damage_down": 0, "activated": 0,
-		"rebirth": 0, "damage_up": 0, "earth_health": 0, "health_up": 0,
-		"haste": 0, "speed_up": 0, "lunge": 0, "move_range_bonus": 0,
-		"ignore_obstacles": 0, "skill_damage_1_bonus": 0,
-		"skill_damage_2_bonus": 0, "summons_repeatable": 0,
-		"execute_threshold_bonus": 0,
-	}
+	var skill: Object = read_prop(unit, "skill")
+	var used := false
+	if alive and read_prop(unit, "team") == 0 and skill != null:
+		if skill.get("has_been_used_this_turn") != null or skill.has_method("can_be_used"):
+			used = basic_used(unit)
+		else: # Older snapshot fixtures expose only the action timestamp.
+			used = turn > 0 and skill.get("last_turn_used") == turn
+	return {"job": code, "tile": tile, "health": maxi(0, health),
+		"max_health": maxi(0, max_health), "used": int(used)}
 
 
 ## Describe a live battle as the position dictionary `tutor_observe_live` takes.
@@ -540,7 +588,6 @@ static func describe(battle_scene: Node) -> Result:
 
 	var records: Array = []
 	var party_codes: Array = []
-	var recent: Variant = invoke(battle, "get_most_recent_champion_to_move_this_turn")
 	for i in ordered.size():
 		var unit: Variant = ordered[i]
 		var record: Dictionary = _unit_dictionary(unit, int(turn) if turn != null else 0,
@@ -548,7 +595,6 @@ static func describe(battle_scene: Node) -> Result:
 		if record.is_empty():
 			continue
 		if i < 3:
-			record["recent"] = int(unit == recent)
 			party_codes.append(int(record["job"]))
 		records.append(record)
 	if records.size() < 3:
@@ -558,14 +604,22 @@ static func describe(battle_scene: Node) -> Result:
 		out.reason = "the first three units are not all champions"
 		return out
 
-	# The party block the observation reads: champion codes per role slot. `party.jobs`
-	# is a *catalog index* and must be role-ordered, while the observation's party block
-	# is *codes*; the constructor takes codes, so the extra block carries the codes the
-	# client can actually see.
-	var summon_codes: Array = []
-	var equipped: Array = []
-	var scroll_codes: Array = []
-	out.reason = ""
+	var run := _run_state()
+	var inventory: Object = read_prop_or(battle, "inventory", read_prop(run, "inventory"))
+	var params: Object = read_prop(battle, "parameters")
+	var result: Object = read_prop(battle, "result")
+	var wave: Array = read_prop_or(params, "minion_jobs", [])
+	var minion := -1
+	for job in wave:
+		var code := job_code(str(read_prop(job, "id")))
+		if code < 39:
+			out.reason = "unknown minion job in battle.parameters.minion_jobs"
+			return out
+		if minion >= 0 and code != minion:
+			out.script_errors.append("mixed minion wave: only first type and total count fit live format")
+			break
+		minion = code
+	var killed: Array = read_prop_or(result, "minions_killed", [])
 	var description: Dictionary = {
 		"scenario": index,
 		"encounter": 0,
@@ -574,80 +628,244 @@ static func describe(battle_scene: Node) -> Result:
 		"blocked": blocked,
 		"seed": 0,
 		"xp": 0,
-		"minions_per_turn": 0,
-		"minion_job_code": -1,
+		"minions_per_turn": wave.size(),
+		"minion_job_code": minion,
+		"party_level": int(read_prop_or(params, "level_index", read_prop_or(run, "level_index", 0))) + 1,
+		"action_count": int(read_prop_or(result, "action_count", 0)),
+		"overkill": int(read_prop_or(result, "total_overkill", 0)),
+		"extra_xp": int(read_prop_or(result, "extra_exp", 0)),
+		"minions_killed": killed.size(),
+		"last_scroll_code": 0, "previous_skill": 0, "last_skill_actor": 0,
+		"recent_movers": [0, 0, 0], "turn_start_health": [0, 0, 0],
 		"party": party_codes,
 		"units": records,
-		"summon_codes": summon_codes,
-		"equipped": equipped,
-		"scroll_codes": scroll_codes,
+		"summon_codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+		"summon_spent": 0, "temporary_summons": 0,
+		"summon_used_this_turn": 0, "summon_used_since_reflection": 0,
+		"equipped": [], "scroll_codes": [0, 0, 0, 0],
 	}
+	# TutorReward preloads this script. Resolve it at run time to share the same
+	# sorted passive IDs and 1-based catalog codes without a preload cycle.
+	var reward: Script = load("res://src/capture/TutorReward.gd")
+	if reward == null or not reward.call("_load_codes"):
+		out.reason = "battle loadout catalog unavailable"
+		return out
+	var codes: Dictionary = reward.get("_codes")
+	var team := ordered.slice(0, 3)
+	out.reason = _loadout(description, team, inventory, codes, out.script_errors)
+	if not out.reason.is_empty():
+		return out
+	_history(description, team, battle, codes, out.script_errors)
 	out.description = description
 	out.ok = true
 	return out
 
 
+static func _loadout(d: Dictionary, team: Array, inventory: Object, codes: Dictionary,
+		errors: Array[String]) -> String:
+	var permanent := {}
+	var members: Array = read_prop_or(inventory, "team_members", [])
+	for i in members.size():
+		var job := str(read_prop(read_prop(members[i], "job"), "id"))
+		permanent[job] = read_prop(members[i], "equipped_summon_skills")
+		if i == read_prop(inventory, "leader_index") and champion_index(job) >= 0:
+			d.leader = CHAMPION_ROLE[champion_index(job)]
+	# Only seven pairs are visible in the observation. Search executes up to 24.
+	var upgrades: Array = read_prop_or(inventory, "equipped_upgrades", [])
+	if upgrades.size() > 24:
+		return "battle has %d equipped upgrades; live format allows 24" % upgrades.size()
+	for upgrade in upgrades:
+		var owner := champion_index(str(read_prop(read_prop(upgrade, "owner"), "id"))) + 1
+		var id := str(read_prop(read_prop(upgrade, "passive_data"), "id"))
+		if owner == 0 or not codes.passives.has(id):
+			return "unsupported equipped upgrade %s for owner %d" % [id, owner]
+		d.equipped.append(Vector2i(owner, codes.passives[id]))
+	var spells: Array = read_prop_or(inventory, "spells", [])
+	for slot in mini(4, spells.size()):
+		if spells[slot] == null:
+			continue
+		var data: Object = read_prop_or(spells[slot], "spell_data", read_prop(spells[slot], "data"))
+		var id := str(read_prop(data, "id"))
+		if not codes.spells.has(id):
+			return "unknown inventory spell %s" % id
+		d.scroll_codes[slot] = codes.spells[id]
+	for role in 3:
+		var actor: Object = team[role]
+		var job := str(read_prop(actor.get("job"), "id"))
+		var equipped: Variant = permanent.get(job)
+		var live: Variant = actor.get("summon_skills")
+		var count := 0
+		if not live is Array:
+			d.summon_used_this_turn = -1
+			d.summon_used_since_reflection = -1
+			live = []
+			count = equipped.size() if equipped is Array else 0
+		else:
+			count = live.size()
+			if not equipped is Array and count > 0:
+				errors.append("no permanent summon list for %s; temporary slots unknown" % job)
+		if count > 4:
+			errors.append("%s has %d summons; only the first four fit" % [job, count])
+		for slot in mini(4, count):
+			var skill: Object = live[slot] if slot < live.size() else null
+			var original: Object = equipped[slot] if equipped is Array and slot < equipped.size() else null
+			var data: Object = read_prop(skill, "data") if skill != null else original
+			var id := str(read_prop(data, "id"))
+			if not codes.summons.has(id):
+				return "unknown summon %s for %s" % [id, job]
+			var index := role * 4 + slot
+			var bit := 1 << index
+			d.summon_codes[index] = codes.summons[id]
+			if equipped is Array and id != str(read_prop(original, "id")):
+				d.temporary_summons |= bit
+			if skill == null:
+				continue
+			var last: Variant = skill.get("last_turn_used")
+			if last == null:
+				d.summon_used_this_turn = -1
+				d.summon_used_since_reflection = -1
+			elif last > 0:
+				d.summon_used_since_reflection |= bit
+				if last == d.turn:
+					d.summon_used_this_turn |= bit
+			# Skill.can_be_used checks this slot only. The actor's paid action
+			# gates the root mask separately; it does not spend every summon.
+			var available: Variant = invoke(skill, "can_be_used")
+			if available == null:
+				available = not skill.get("has_been_used_this_turn") and (not last or skill.get("is_repeatable"))
+			if not available:
+				d.summon_spent |= bit
+			# Intrinsically repeatable summons do not imply Dreamcatcher.
+			if data.get("is_free_to_cast") == false and data.get("is_repeatable") == false \
+					and skill.get("is_repeatable") != null:
+				d.units[role].summons_repeatable = int(skill.get("is_repeatable"))
+	return ""
+
+
+static func _history(d: Dictionary, team: Array, battle: Object, codes: Dictionary,
+		errors: Array[String]) -> void:
+	var result: Object = battle.get("result")
+	var snapshot: Object = battle.get("start_of_turn_snapshot")
+	var hp: Dictionary = read_prop_or(snapshot, "unit_to_health_map", {})
+	var casts: Array = read_prop_or(result, "spell_casts", [])
+	if not casts.is_empty():
+		var id := str(read_prop(casts.back(), "id"))
+		d.last_scroll_code = codes.spells.get(id, 0)
+		if d.last_scroll_code == 0:
+			errors.append("unknown last spell %s" % id)
+	var actions: Array = read_prop_or(result, "actions", [])
+	var before: Array = read_prop_or(read_prop(snapshot, "result"), "actions", [])
+	var opening: Dictionary = read_prop_or(snapshot, "champion_to_summon_skill_map", {})
+	var owners := {}
+	for role in 3:
+		var actor: Object = team[role]
+		d.turn_start_health[role] = int(hp.get(actor, d.units[role].health))
+		var skills := [actor.get("skill")]
+		skills.append_array(read_prop_or(actor, "summon_skills", []))
+		for skill in skills:
+			var data: Object = read_prop(skill, "data")
+			if data == null:
+				continue
+			var id := str(data.get("id"))
+			# Confluence can give the same skill to another actor. Prefer the
+			# instance actually used, not a newly created copy.
+			var last := int(read_prop_or(skill, "last_turn_used", 0))
+			if not owners.has(id) or last > owners[id].y:
+				owners[id] = Vector2i(role + 1, last)
+			elif last == owners[id].y and owners[id].x != role + 1:
+				owners[id].x = 0 # The action log stores GameSkill, not its actor.
+	var rank := 0
+	for i in range(actions.size() - 1, -1, -1):
+		var id := str(read_prop(actions[i], "id"))
+		var owner: Vector2i = owners.get(id, Vector2i.ZERO)
+		if i == actions.size() - 1:
+			d.last_skill_actor = owner.x
+			if codes.summons.has(id):
+				d.previous_skill = -int(codes.summons[id])
+				# Astronomy may have replaced the selected skill in place.
+				# Do not associate an old action with the replacement's usage.
+				if not owners.has(id):
+					for role in 3:
+						if actions[i] in opening.get(team[role], []):
+							if d.last_skill_actor != 0:
+								d.last_skill_actor = 0
+								break
+							d.last_skill_actor = role + 1
+			elif owner.x != 0:
+				d.previous_skill = champion_index(str(team[owner.x - 1].job.id)) + 1
+			if d.last_skill_actor == 0:
+				errors.append("previous skill %s has no unique actor" % id)
+		if i < before.size() or rank == 3:
+			break
+		if owner.x == 0 or d.units[owner.x - 1].health == 0 or d.recent_movers.has(owner.x):
+			continue
+		# Reflection resets the skill timestamp and cuts off older movers.
+		if owner.y < d.turn:
+			break
+		d.recent_movers[rank] = owner.x
+		rank += 1
+	if actions.is_empty():
+		var recent: Variant = invoke(battle, "get_most_recent_champion_to_move_this_turn")
+		d.recent_movers[0] = team.find(recent) + 1
+	for role in 3:
+		d.units[role].recent = int(d.recent_movers[0] == role + 1)
+
+
 static func _unit_dictionary(unit: Variant, turn: int, errors: Array[String]) -> Dictionary:
-	if unit == null:
-		return {}
-	var job: Variant = read_prop(unit, "job")
-	var job_id: String = str(read_prop_or(job, "id", "")) if job != null else ""
-	var code: int = job_code(job_id)
-	if code < 0:
-		errors.append("unknown job id '%s'; unit skipped" % job_id)
-		return {}
-	var coords: Variant = read_prop(unit, "coordinates")
-	if coords == null:
-		errors.append("unit %s has no coordinates; skipped" % job_id)
-		return {}
-	var tile: int = tile_index(Vector2i(coords))
-	if tile < 0:
-		errors.append("unit %s sits on %s, which is not a board tile; skipped"
-			% [job_id, str(coords)])
-		return {}
-	var health: int = int(read_prop_or(unit, "current_health", 0))
-	var max_health: int = int(read_prop_or(unit, "max_health", health))
-	var alive: bool = bool(read_prop_or(unit, "is_alive", health > 0))
-	var used: int = 0
-	var team: Variant = read_prop(unit, "team")
-	if team != null and int(team) == 0 and alive:
-		var skill: Variant = read_prop(unit, "skill")
-		if skill != null:
-			var last_used: Variant = read_prop(skill, "last_turn_used")
-			if last_used != null and turn > 0 and int(last_used) == turn:
-				used = 1
-	# `revenge` lives on the unit's modifier set and the observation's tile-modifier
-	# block reads it, so it is read rather than assumed: a unit that has been hit and
-	# has a Revenge modifier carries a nonzero counter, and writing 0 would misprice it.
-	var revenge: int = 0
-	var fatigue := 0
-	var confuse := 0
-	var haste := 0
-	var modifiers: Variant = read_prop(unit, "modifiers")
-	if modifiers != null and (modifiers as Object).has_method("get_all_instances"):
-		for modifier: Variant in (modifiers as Object).call("get_all_instances", true):
-			var data: Variant = read_prop(modifier, "data")
-			var id: String = str(read_prop_or(data, "id", "")) if data != null else ""
-			var value := int(read_prop_or(modifier, "value", 0))
-			if id.begins_with("REVENGE"):
-				revenge = value
-			elif id == "FATIGUE":
-				fatigue = int(value > 0)
-			elif id == "CONFUSE":
-				confuse = int(value > 0)
-			elif id == "HASTE":
-				haste = maxi(0, value)
-	return {
-		"job": code,
-		"tile": tile,
-		"health": maxi(0, health),
-		"max_health": maxi(0, max_health),
-		"used": used,
-		"revenge": maxi(0, revenge),
-		"fatigue": fatigue, "haste": haste, "confuse": confuse,
+	var record := _unit_base(unit, turn, errors)
+	if record.is_empty():
+		return record
+	var skill: Object = read_prop(unit, "skill")
+	record.merge({"protect": 0, "fatigue": 0, "curse": 0, "poison": 0, "confuse": 0,
+		"rebirth": 0, "speed_up": 0, "mark": 0, "revenge": 0, "damage_up": 0,
+		"damage_down": 0, "activated": 0, "lunge": 0, "haste": 0,
 		"move_range": int(read_prop_or(unit, "move_range_clamped", 0)),
-		"ignore_obstacles": int(bool(read_prop_or(read_prop(unit, "skill"), "can_path_through_obstacles", false))),
-	}
+		"ignore_obstacles": int(bool(read_prop_or(skill, "can_path_through_obstacles", false)))})
+	var modifiers: Variant = invoke(read_prop(unit, "modifiers"), "get_all_instances", [true])
+	if modifiers is Array:
+		record.earth_health = 0
+		record.health_up = 0
+		for modifier in modifiers:
+			var id := str(read_prop(read_prop(modifier, "data"), "id"))
+			var value := maxi(0, int(read_prop_or(modifier, "value", 0)))
+			match id:
+				"PROTECT", "FATIGUE", "CURSE", "POISON", "CONFUSE", "REBIRTH":
+					record[id.to_lower()] = int(value > 0)
+				"SPEED_UP", "MARK", "DAMAGE_UP", "HASTE", "HEALTH_UP":
+					record[id.to_lower()] = value
+				"DAMAGE_DOWN_THIS_TURN": record.damage_down = value
+				"EARTH_MINION_MODIFIER": record.earth_health = value
+				"LUNGE_MODIFIER": record.lunge = int(value > 0)
+				_:
+					if id.begins_with("REVENGE"):
+						record.revenge = value
+	# Only these two enemy passives contribute to the simulator's activated bit.
+	for passive in read_prop_or(unit, "passives", []):
+		if record.job == JOB_CODES.COCKATRICE_JOB and read_prop(passive, "_has_activated_this_turn"):
+			record.activated = 1
+		if record.job == JOB_CODES.BASILISK_JOB and turn > 0 and read_prop(passive, "last_turn_number_triggered") == turn:
+			record.activated = 1
+	if record.job < 12:
+		for i in [1, 2]:
+			var key := "damage_template_%d" % i
+			var base: Variant = read_prop(read_prop(read_prop(skill, "data"), key), "value")
+			var current: Variant = read_prop(read_prop(skill, key), "value")
+			if base is int and current is int and current >= base:
+				record["skill_damage_%d_bonus" % i] = current - base
+		# Gloom alters the threshold on skills and passives, not the unit.
+		var abilities := [skill]
+		abilities.append_array(read_prop_or(unit, "summon_skills", []))
+		abilities.append_array(read_prop_or(unit, "passives", []))
+		for ability in abilities:
+			for key in ["health_template_1", "health_template_2"]:
+				var template: Object = read_prop(ability, key)
+				if not read_prop(template, "is_execute_threshold"):
+					continue
+				var original: Object = read_prop(read_prop(ability, "data"), key)
+				if read_prop(original, "is_execute_threshold"):
+					record.execute_threshold_bonus = int(template.get("value")) - int(original.get("value"))
+					return record
+	return record
 
 ## Serialise `live` plus the run-level fields into the documented buffer.
 ##
