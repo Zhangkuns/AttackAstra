@@ -72,19 +72,34 @@ def forward_kl(log_p, log_target, legal):
     return (target.exp() * difference).sum(dim=-1)
 
 
+ROLLOUT_VERSION = 2
+DEFEAT, TRUNCATED, VICTORY = -1, 0, 1
+V2_FIELDS = ("root_q_values", "root_visits", "network_value", "search_value", "executed_action",
+             "episode_outcome", "episode_id", "decision_index", "root_q_variance", "pv_actions", "pv_length")
+
+
 def root_deltas(root, strength, clamp=None):
-    actions, visits, values = [], [], []
+    return root_search_stats(root, strength, clamp)[:2]
+
+
+def root_search_stats(root, strength, clamp=None):
+    actions, visits, values, variances = [], [], [], []
     for action, edge in zip(root.actions, root.edges):
         if edge.visits:
             actions.append(action)
             visits.append(edge.visits)
             values.append(edge.mean)
+            variances.append(edge.variance)
     if not actions:
         raise RuntimeError("searched root has no visited actions")
-    delta = (np.asarray(values) - np.average(values, weights=visits)) / strength
+    # Preserve raw shaped returns before the policy correction is clipped.
+    search_value = np.average(values, weights=visits)
+    delta = (np.asarray(values) - search_value) / strength
     if clamp is not None:
         delta = np.clip(delta, -clamp, clamp)
-    return np.asarray(actions, dtype=np.intp), delta.astype(np.float32)
+    return (np.asarray(actions, dtype=np.intp), delta.astype(np.float32),
+            np.minimum(visits, 65535).astype(np.uint16), np.asarray(values, np.float32),
+            np.asarray(variances, np.float32), search_value)
 
 
 def teacher_log_policy(reference, legal, deltas):
@@ -135,6 +150,18 @@ class Rollout:
     returns: np.ndarray
     advantages: np.ndarray
     provenance: dict | None = None
+    rollout_version: int = 1
+    root_q_values: np.ndarray | None = None
+    root_visits: np.ndarray | None = None
+    network_value: np.ndarray | None = None
+    search_value: np.ndarray | None = None
+    executed_action: np.ndarray | None = None
+    episode_outcome: np.ndarray | None = None
+    episode_id: np.ndarray | None = None
+    decision_index: np.ndarray | None = None
+    root_q_variance: np.ndarray | None = None
+    pv_actions: np.ndarray | None = None
+    pv_length: np.ndarray | None = None
 
     @classmethod
     def allocate(cls, count, obs, legal, k, uses_preview, frozen_teacher):
@@ -152,6 +179,18 @@ class Rollout:
             on_policy=np.zeros(count, dtype=bool),
             dagger=np.zeros(count, dtype=bool), returns=np.empty(count, dtype=np.float32),
             advantages=np.empty(count, dtype=np.float32),
+            rollout_version=ROLLOUT_VERSION,
+            root_q_values=np.zeros((count, k), np.float32),
+            root_visits=np.zeros((count, k), np.uint16),
+            network_value=np.zeros(count, np.float32),
+            search_value=np.zeros(count, np.float32),
+            executed_action=np.zeros(count, np.int16),
+            episode_outcome=np.zeros(count, np.int8),
+            episode_id=np.zeros(count, np.uint64),
+            decision_index=np.zeros(count, np.uint16),
+            root_q_variance=np.zeros((count, k), np.float32),
+            pv_actions=np.full((count, 8), -1, np.int16),
+            pv_length=np.zeros(count, np.uint8),
         )
 
     def finish(self, count):
@@ -179,7 +218,9 @@ class Rollout:
         carry a preview plus the payload, so a reader can rebuild the dense tensor with
         dense_previews without guessing the fill value.
         """
-        arrays = {}
+        if self.rollout_version == 2 and any(getattr(self, name) is None for name in V2_FIELDS):
+            raise ValueError("incomplete V2 rollout")
+        arrays = {"rollout_version": np.asarray(self.rollout_version, np.int32)}
         for name, data in vars(self).items():
             if isinstance(data, np.ndarray):
                 arrays[name] = data
@@ -213,6 +254,12 @@ class Rollout:
         would be 1.2 GB.
         """
         with np.load(path, allow_pickle=False) as data:
+            version = int(data["rollout_version"].item()) if "rollout_version" in data else 1
+            if version not in (1, ROLLOUT_VERSION):
+                raise ValueError(f"unsupported rollout version {version}")
+            expected = set(V2_FIELDS) if version == 2 else set()
+            if set(data.files).intersection(V2_FIELDS) != expected:
+                raise ValueError("rollout version and fields disagree")
             shape = tuple(int(v) for v in data["preview_shape"])
             offsets = data["preview_offsets"]
             ids = data["preview_ids"]
@@ -236,6 +283,7 @@ class Rollout:
                 else np.zeros(len(data["actions"]), dtype=bool),
                 returns=data["returns"], advantages=data["advantages"],
                 provenance=json.loads(data["provenance"].item()) if "provenance" in data else None,
+                rollout_version=version, **{key: data[key] for key in expected},
             )
         return rollout
 
@@ -243,7 +291,11 @@ class Rollout:
 @torch.inference_mode()
 def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
     model.eval()
+    if args.max_decisions > 65536:
+        raise ValueError("max_decisions exceeds Rollout V2 decision_index capacity")
+    seeds = np.asarray(seeds, dtype=np.uint64)
     n = len(seeds)
+    outcomes = np.full(n, TRUNCATED, np.int8)
     capacity = min(n * min(args.k, args.sims), args.batch_size)
     if infer is None:
         infer = Inference(model, args.device, args.batch_size, use_fast=args.fast_inference,
@@ -264,6 +316,10 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
          Batch(np.zeros(capacity, dtype=np.uint64), workers=search_workers,
                scenario="legend-full-random") as scratch:
         advisor = Advisor(scratch, capacity, teacher_infer or infer, REWARD, args)
+        if advisor._native is not None and not advisor._native.supports_pv:
+            # Old native libraries cannot supply V2 variance or continuations.
+            advisor._native.close()
+            advisor._native = None
         obs, legal = env.observe()
         rollout = Rollout.allocate(n * args.max_decisions, obs, legal, args.k, infer.preview,
                                    teacher_infer is not None)
@@ -315,16 +371,26 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
             # are cleared below.
             rollout.on_policy[pages] = legal_batch.sum(axis=1) > 1
             rollout.advantages[pages] = values[np.arange(len(slots)), (~is_battle).astype(np.intp)]
+            rollout.network_value[pages] = rollout.advantages[pages]
+            rollout.search_value[pages] = rollout.network_value[pages]
+            rollout.episode_id[pages] = seeds[slots]
+            rollout.decision_index[pages] = decisions[slots]
             if previews is not None:
                 rollout.preview_shape = previews.shape[1:]
                 for preview in previews:
                     ids = np.flatnonzero(preview.any(axis=-1)).astype(np.int16)
                     rollout.previews.append((ids, preview[ids]))
             for j, (i, root) in enumerate(zip(searched_rows, roots)):
-                ids, delta = root_deltas(root, args.strength, args.teacher_delta_clamp)
+                ids, delta, visits, q, variance, value = root_search_stats(root, args.strength, args.teacher_delta_clamp)
                 row = cursor + i
                 rollout.root_actions[row, :len(ids)] = ids
                 rollout.root_adjustments[row, :len(ids)] = delta
+                rollout.root_q_values[row, :len(ids)] = q
+                rollout.root_visits[row, :len(ids)] = visits
+                rollout.root_q_variance[row, :len(ids)] = variance
+                rollout.search_value[row] = value
+                rollout.pv_actions[row] = root.pv_actions
+                rollout.pv_length[row] = root.pv_length
                 scores = root_reference[j].copy()
                 scores[ids] += delta
                 top = int(scores.argmax())
@@ -354,6 +420,7 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
                         rollout.on_policy[pages.start + r] = False
                 stats["dagger_eligible"] += len(searched_rows)
 
+            rollout.executed_action[pages] = actions[slots]
             decisions[slots] += 1
             battle_actions[slots[is_battle]] += 1
             obs, legal, result = env.step(actions)
@@ -368,6 +435,8 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
                 traces[slot].append((cursor + i, reward))
                 if terminal or timeout or capped:
                     active[slot] = False
+                    if terminal:
+                        outcomes[slot] = VICTORY if result[slot, 0] > 0 else DEFEAT
                     stats["wins"] += int(terminal and result[slot, 0] > 0)
                     stats["clears"] += cleared(obs[slot]) - cleared(rollout.obs[traces[slot][0][0]])
                     stats["battle_timeouts"] += int(timeout)
@@ -375,11 +444,12 @@ def collect(model, seeds, args, rng, *, infer=None, teacher_infer=None):
             cursor += len(slots)
     # Gamma=1 with no bootstrap. At a decision cap this is the observed,
     # truncated return, with no fictitious victory or defeat reward.
-    for trace in traces:
+    for trace, outcome in zip(traces, outcomes):
         returns = 0.0
         for i, reward in reversed(trace):
             returns += reward
             rollout.returns[i] = returns
+            rollout.episode_outcome[i] = outcome
     rollout.finish(cursor)
     searched = int(rollout.searched.sum())
     return rollout, dict(
@@ -871,6 +941,7 @@ class CollectorManifest:
             max_battle_actions=args.max_battle_actions, init=str(args.init.resolve()), init_sha256=init_sha256,
             preregistration_sha256=preregistration_sha256)
         self.provenance = dict(
+            rollout_version=ROLLOUT_VERSION,
             shard_tag=self.tag, seed_base=seed_base, seed=args.seed, search_seed=args.search_seed,
             iterations=None if args.forever else args.iterations, max_seconds=args.max_seconds,
             device=args.device, cpu_bf16=args.cpu_bf16,
@@ -1005,6 +1076,7 @@ def collect_to_shards(args, stopping) -> int:
             rollout, metrics = collect(model, seeds, args, rng, infer=infer, teacher_infer=teacher_infer)
             collected = time.monotonic()
             provenance = dict(shard_tag=args.shard_tag, seed_first=seeds[0], seed_last=seeds[-1],
+                              rollout_version=rollout.rollout_version,
                               weights_version=weights.version, weights_mtime_ns=weights.mtime_ns)
             rollout.provenance = provenance
             rollout.save(path)
@@ -1059,12 +1131,15 @@ class RolloutReplay:
                      for (path, source), quota in zip(self.shards, quotas) if quota]
         if not selection:
             return latest, []
+        version = min(source.rollout_version for _, source, _ in selection)
         arrays = {name: np.concatenate([getattr(source, name)[idx] for _, source, idx in selection])
-                  for name, value in vars(latest).items() if isinstance(value, np.ndarray)}
+                  for name, value in vars(latest).items() if isinstance(value, np.ndarray)
+                  and all(getattr(source, name) is not None for _, source, _ in selection)}
         previews = (None if latest.previews is None else
                     [source.previews[i] for _, source, idx in selection for i in idx])
         arrays.setdefault("teacher_reference", None)
-        sample = Rollout(**arrays, previews=previews, preview_shape=latest.preview_shape)
+        sample = Rollout(**arrays, previews=previews, preview_shape=latest.preview_shape,
+                         rollout_version=version)
         return sample, [(path, len(idx)) for path, _, idx in selection]
 
 

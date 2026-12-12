@@ -161,6 +161,14 @@ def _library(camp=False, squire=False, legend=False):
         if all(symbols.values()):
             for name, symbol in symbols.items():
                 symbol.argtypes, symbol.restype = tree_signatures[name]
+            for name, args in {
+                "sync_roots_v2": [ptr, ptr, ptr, ptr, count, ptr],
+                "extract_pv": [ptr, ptr, ptr, count, ptr, ptr],
+            }.items():
+                symbol = getattr(lib, "astrals_v9_tree_search_" + name, None)
+                if symbol is not None:
+                    symbol.argtypes, symbol.restype = args, C.c_int32
+                    symbols[name] = symbol
             lib.tree_search = symbols
     snapshot = _snapshot_api(lib, ptr, count)
     if random_roster:
@@ -655,6 +663,10 @@ class NativeTreeSearch:
     def supported(scratch):
         return hasattr(getattr(scratch, "_lib", None), "tree_search")
 
+    @property
+    def supports_pv(self):
+        return "sync_roots_v2" in self._api and "extract_pv" in self._api
+
     def __init__(self, scratch, capacity, *, preview):
         if scratch._n != capacity:
             raise ValueError("search capacity must match scratch size")
@@ -686,6 +698,7 @@ class NativeTreeSearch:
                                config.leaf_critic == "outside")
         self._visits = np.empty(edge_count, dtype=np.uint32)
         self._totals = np.empty(edge_count, dtype=np.float64)
+        self._variances = np.empty(edge_count, dtype=np.float64)
         self._stats = np.empty(len(self.stats_names), dtype=np.uint64)
         self._call("reset", metadata, len(roots), edge_count, C.byref(settings))
 
@@ -726,12 +739,30 @@ class NativeTreeSearch:
         return self._count.value
 
     def sync_roots(self, edges):
-        self._call("sync_roots", self._visits.ctypes.data, self._totals.ctypes.data,
-                   len(edges), self._stats.ctypes.data)
-        for edge, visits, total in zip(edges, self._visits, self._totals, strict=True):
+        if self.supports_pv:
+            self._call("sync_roots_v2", self._visits.ctypes.data, self._totals.ctypes.data,
+                       self._variances.ctypes.data, len(edges), self._stats.ctypes.data)
+        else:
+            self._call("sync_roots", self._visits.ctypes.data, self._totals.ctypes.data,
+                       len(edges), self._stats.ctypes.data)
+            self._variances.fill(0)
+        for edge, visits, total, variance in zip(edges, self._visits, self._totals,
+                                                 self._variances, strict=True):
             edge.visits = int(visits)
             edge.total = float(total)
+            edge.variance = float(variance)
         return dict(zip(self.stats_names, map(int, self._stats), strict=True))
+
+    def extract_pv(self, edge_ids, actions):
+        ids = np.ascontiguousarray(edge_ids, dtype=np.uint32)
+        actions = np.ascontiguousarray(actions, dtype=np.uint16)
+        if ids.ndim != 1 or actions.shape != ids.shape:
+            raise ValueError("invalid root action selection")
+        pv = np.empty((len(ids), 8), np.int16)
+        lengths = np.empty(len(ids), np.uint8)
+        self._call("extract_pv", ids.ctypes.data, actions.ctypes.data, len(ids),
+                   pv.ctypes.data, lengths.ctypes.data)
+        return pv, lengths
 
     def close(self):
         if getattr(self, "_handle", None):

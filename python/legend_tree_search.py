@@ -33,6 +33,9 @@ class Edge:
     visits: int = 0
     total: float = 0.0
     children: dict[bytes, Node] = field(default_factory=dict)
+    variance: float = 0.0
+    welford_mean: float = 0.0
+    welford_m2: float = 0.0
 
     @property
     def mean(self):
@@ -72,8 +75,22 @@ class Node:
         return int(self.actions[index]), self.edge(index)
 
 
+def extract_pv_from_edge(action, edge):
+    actions = [int(action)]
+    while len(actions) < 8 and edge.children:
+        node = max(edge.children.values(), key=lambda n: sum(e.visits for e in n.edges.values()))
+        visited = [(int(node.actions[i]), e) for i, e in node.edges.items() if e.visits]
+        if not visited:
+            break
+        action, edge = max(visited, key=lambda pair: (pair[1].visits, pair[1].mean, -pair[0]))
+        actions.append(action)
+    return actions
+
+
 class Root:
     def __init__(self, slot, obs, legal, logits, config, battle_actions, decisions):
+        self.pv_actions = np.full(8, -1, dtype=np.int16)
+        self.pv_length = 0
         self.slot = slot
         self.obs = obs.copy()
         order = np.argsort(-logits, kind="stable")[:min(config.k, config.sims)]
@@ -113,12 +130,14 @@ class Root:
         scores = np.array([self.score(i, strength) for i in indices])
         return self.actions[indices], np.exp(log_policy(scores)).astype(np.float32)
 
-    def choose(self, config):
+    def choose_index(self, config):
         if self.edges[0].visits < config.min_visits:
-            return int(self.actions[0])
+            return 0
         eligible = [i for i, e in enumerate(self.edges) if e.visits >= config.min_visits]
-        index = max(eligible, key=lambda i: (self.score(i, config.strength), -i))
-        return int(self.actions[index])
+        return max(eligible, key=lambda i: (self.score(i, config.strength), -i))
+
+    def choose(self, config):
+        return int(self.actions[self.choose_index(config)])
 
 
 @dataclass(slots=True)
@@ -136,6 +155,10 @@ class Simulation:
         for edge in self.edges:
             edge.visits += 1
             edge.total += result
+            delta = result - edge.welford_mean
+            edge.welford_mean += delta / edge.visits
+            edge.welford_m2 += delta * (result - edge.welford_mean)
+            edge.variance = max(0.0, edge.welford_m2 / edge.visits)
 
 
 @dataclass(frozen=True)
@@ -305,6 +328,19 @@ class Advisor:
             remaining = [root for root in remaining if root.budget > 0]
         if native is not None:
             self.stats.update(native_stats)
+        choices = [r.choose_index(self.config) for r in roots]
+        if native is not None and native.supports_pv:
+            paths, lengths = native.extract_pv(
+                [offset + i for offset, i in zip(edge_offsets, choices)],
+                [r.actions[i] for r, i in zip(roots, choices)])
+            for root, path, length in zip(roots, paths, lengths):
+                root.pv_actions[:] = path
+                root.pv_length = int(length)
+        elif native is None:
+            for root, i in zip(roots, choices):
+                path = extract_pv_from_edge(root.actions[i], root.edges[i])
+                root.pv_actions[:len(path)] = path
+                root.pv_length = len(path)
         self.stats["search_seconds"] += time.perf_counter() - start
 
     def simulate(self, source, lanes):

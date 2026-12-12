@@ -458,7 +458,9 @@ ffi_handle_ops!(
     astrals_v1_legend_step
 );
 
-use crate::legend::tree_search::{Config as TreeConfig, Lane, Output, Root, STATS, TreeSearch};
+use crate::legend::tree_search::{
+    Config as TreeConfig, Lane, Output, PV_MAX_LEN, Root, STATS, TreeSearch,
+};
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn astrals_legend_batch_battle_previews_slots(
@@ -684,6 +686,73 @@ unsafe extern "C" fn astrals_v9_tree_search_sync_roots(
                 slice::from_raw_parts_mut(visits, root_edges),
                 slice::from_raw_parts_mut(totals, root_edges),
                 stats,
+            )
+        };
+        if ok { 0 } else { -1 }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v9_tree_search_sync_roots_v2(
+    handle: *const TreeSearch,
+    visits: *mut u32,
+    totals: *mut f64,
+    variances: *mut f64,
+    count: usize,
+    stats: *mut [u64; STATS],
+) -> i32 {
+    guarded(|| {
+        let (Some(tree), Some(stats)) = (unsafe { (handle.as_ref(), stats.as_mut()) }) else {
+            return -1;
+        };
+        if visits.is_null()
+            || totals.is_null()
+            || variances.is_null()
+            || count != tree.root_edges
+            || count > isize::MAX as usize / 8
+        {
+            return -1;
+        }
+        let ok = unsafe {
+            tree.sync_roots_v2(
+                slice::from_raw_parts_mut(visits, count),
+                slice::from_raw_parts_mut(totals, count),
+                slice::from_raw_parts_mut(variances, count),
+                stats,
+            )
+        };
+        if ok { 0 } else { -1 }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn astrals_v9_tree_search_extract_pv(
+    handle: *const TreeSearch,
+    ids: *const u32,
+    actions: *const u16,
+    count: usize,
+    pv: *mut i16,
+    lengths: *mut u8,
+) -> i32 {
+    guarded(|| {
+        let Some(tree) = (unsafe { handle.as_ref() }) else {
+            return -1;
+        };
+        if ids.is_null()
+            || actions.is_null()
+            || pv.is_null()
+            || lengths.is_null()
+            || count > tree.root_edges
+            || count > isize::MAX as usize / (2 * PV_MAX_LEN)
+        {
+            return -1;
+        }
+        let ok = unsafe {
+            tree.extract_pv(
+                slice::from_raw_parts(ids, count),
+                slice::from_raw_parts(actions, count),
+                slice::from_raw_parts_mut(pv, count * PV_MAX_LEN),
+                slice::from_raw_parts_mut(lengths, count),
             )
         };
         if ok { 0 } else { -1 }

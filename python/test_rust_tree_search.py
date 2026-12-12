@@ -62,7 +62,8 @@ def stats(advisor):
 
 def signatures(roots, cfg):
     return [([edge.visits for edge in root.edges], [edge.total for edge in root.edges],
-             root.choose(cfg), *root.policy_target(cfg.strength)) for root in roots]
+             root.choose(cfg), *root.policy_target(cfg.strength), [e.variance for e in root.edges],
+             root.pv_actions, root.pv_length) for root in roots]
 
 
 class NativeParity(unittest.TestCase):
@@ -115,12 +116,18 @@ class NativeParity(unittest.TestCase):
                 self.assertGreater(expected_stats["leaf_evaluations"], 0)
                 for actual, actual_stats in results[1:]:
                     self.assertEqual(actual_stats, expected_stats)
-                    for (visits, totals, action, ids, target), reference in zip(actual, expected, strict=True):
+                    for signature, reference in zip(actual, expected, strict=True):
+                        visits, totals, action, ids, target, variances, path, length = signature
                         self.assertEqual(visits, reference[0])
                         np.testing.assert_allclose(totals, reference[1], atol=1e-6, rtol=0)
                         self.assertEqual(action, reference[2])
                         np.testing.assert_array_equal(ids, reference[3])
                         np.testing.assert_allclose(target, reference[4], atol=1e-6, rtol=0)
+                        np.testing.assert_allclose(variances, reference[5], atol=1e-6, rtol=0)
+                        np.testing.assert_array_equal(path, reference[6])
+                        self.assertEqual(length, reference[7])
+                        self.assertEqual(path[0], action)
+                        self.assertTrue((path[length:] == -1).all())
 
 
 class DeterministicInference:

@@ -501,6 +501,53 @@ _astra_result = dict(logs=collector_logs, files=files, manifest=remote_manifest,
 ''')
 
 
+def validate_rollout_v2(data, legal, root, provenance, batch_size):
+    import numpy as np
+    rows = len(legal)
+    version = data['rollout_version']
+    if version.shape or version.dtype.kind not in 'iu' or version.item() != 2 or provenance.get('rollout_version') != 2:
+        raise BridgeError('expected a Rollout V2 shard')
+    dtypes = dict(root_q_values='float32', root_visits='uint16', root_q_variance='float32',
+                  network_value='float32', search_value='float32', executed_action='int16',
+                  episode_outcome='int8', episode_id='uint64', decision_index='uint16',
+                  pv_actions='int16', pv_length='uint8')
+    fields = {key: data[key] for key in dtypes}
+    for key, array in fields.items():
+        shape = root.shape if key.startswith('root_') else (rows, 8) if key == 'pv_actions' else (rows,)
+        if array.shape != shape or array.dtype != dtypes[key] or not np.isfinite(array).all():
+            raise BridgeError(f'invalid V2 field {key}')
+    searched, dagger = data['searched'], data['dagger']
+    visited, visits = root >= 0, fields['root_visits']
+    variance, q = fields['root_q_variance'], fields['root_q_values']
+    if (not np.array_equal(visited, visits > 0) or not np.array_equal(visited.any(axis=1), searched)
+            or (variance < 0).any() or variance[~visited].any() or q[~visited].any()):
+        raise BridgeError('misaligned root statistics')
+    value = fields['search_value']
+    check = searched & (visits.max(axis=1) < 65535)
+    weighted = (q[check].astype(np.float64) * visits[check]).sum(axis=1) / visits[check].sum(axis=1)
+    if (not np.array_equal(value[~searched], fields['network_value'][~searched])
+            or not np.allclose(value[check], weighted, rtol=1e-5, atol=1e-6)):
+        raise BridgeError('inconsistent search value')
+    pv, lengths = fields['pv_actions'], fields['pv_length']
+    active = np.arange(8) < lengths[:, None]
+    if ((lengths > 8).any() or not np.array_equal(lengths > 0, searched)
+            or ((pv[active] < 0) | (pv[active] >= 592)).any() or (pv[~active] != -1).any()
+            or not (root[searched] == pv[searched, :1]).any(axis=1).all()):
+        raise BridgeError('invalid principal variation')
+    executed = fields['executed_action']
+    if (((executed < 0) | (executed >= 592)).any() or not legal[np.arange(rows), executed].all()
+            or not np.array_equal(executed, np.where(dagger, pv[:, 0], data['actions']))):
+        raise BridgeError('invalid executed action')
+    episodes, outcomes = fields['episode_id'], fields['episode_outcome']
+    order = np.argsort(episodes, kind='stable')
+    ids, starts, counts = np.unique(episodes[order], return_index=True, return_counts=True)
+    if (len(ids) != batch_size or ids[0] != provenance['seed_first'] or ids[-1] != provenance['seed_last']
+            or not np.isin(outcomes, (-1, 0, 1)).all()
+            or not np.array_equal(outcomes[order], np.repeat(outcomes[order[starts]], counts))
+            or not np.array_equal(fields['decision_index'][order], np.arange(rows) - np.repeat(starts, counts))):
+        raise BridgeError('invalid episode trajectory')
+
+
 def validate_shard(path, description, expected, collector_count):
     """Check the disk contract before making the archive visible to the trainer."""
     import numpy as np
@@ -552,6 +599,7 @@ def validate_shard(path, description, expected, collector_count):
                     or (not shape.size and ids.size)):
                 raise BridgeError('invalid sparse battle previews')
             provenance = json.loads(data['provenance'].item())
+            validate_rollout_v2(data, legal, root, provenance, expected['batch_size'])
     except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile) as error:
         raise BridgeError(f'invalid NPZ shard {name}: {type(error).__name__}') from error
     record = description['record']

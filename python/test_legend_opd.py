@@ -22,6 +22,7 @@ import torch
 
 from astrals import Batch
 from legend_tree_search import Inference, Root
+from train_legend_opd import CAMP, Status, RolloutReplay, V2_FIELDS, root_search_stats
 from train_legend_opd import (Rollout, ShardQueue, StudentWeights, collect, collect_to_shards, collector_rng,
                               forward_kl, make_optimizer, masked_log_policy, parse_args, publish_student, reverse_kl,
                               root_deltas, seed_splits, stop_after_shard, teacher_log_policy, train_from_shards, update)
@@ -148,6 +149,40 @@ class LegendOPDTests(unittest.TestCase):
         ids, delta = root_deltas(root, .15, clamp=3.)
         np.testing.assert_array_equal(ids, [0, 1])
         np.testing.assert_array_equal(delta, [3., -3.])
+        root.edges[0].visits, root.edges[0].total, root.edges[0].variance = 3, 6., .5
+        ids, shifts, visits, q, variance, value = root_search_stats(root, .15, 3.)
+        np.testing.assert_array_equal(shifts, [3., -3.])
+        np.testing.assert_array_equal(visits, [3, 1])
+        np.testing.assert_array_equal(q, [2., -1.])
+        np.testing.assert_array_equal(variance, [.5, 0.])
+        self.assertEqual(value, 1.25)
+        root.edges[0].visits = 65536
+        self.assertEqual(root_search_stats(root, .15)[2][0], 65535)
+
+    def test_terminal_labels_are_independent_of_shaping(self):
+        args = parse_args(['--init', 'init.pt', '--out', 'out.pt', '--batch-size', '4',
+                           '--workers', '1', '--max-decisions', '1'])
+        obs, legal = np.zeros((4, 448), np.int16), np.ones((4, 592), bool)
+        obs[:, 0] = CAMP
+        result = np.zeros((4, 4), np.float32)
+        result[:, 3] = Status.OK
+        result[:2, 0], result[:2, 1], result[2, 2] = [1, -1], 1, 1
+
+        def infer(*args, **kwargs):
+            return np.zeros((4, 592), np.float32), np.tile([1., 7.], (4, 1)), None
+
+        infer.preview = False
+        with patch('train_legend_opd.Batch') as batch:
+            env = batch.return_value.__enter__.return_value
+            env.observe.return_value = (obs, legal)
+            env.step.return_value = (obs, legal, result)
+            rollout, _ = collect(torch.nn.Identity(), [10, 11, 12, 13], args, np.random.default_rng(7), infer=infer)
+            np.testing.assert_array_equal(rollout.executed_action, env.step.call_args.args[0])
+        np.testing.assert_array_equal(rollout.episode_outcome, [1, -1, 0, 0])
+        np.testing.assert_array_equal(rollout.returns, [1, -1, -1, 0])
+        np.testing.assert_array_equal(rollout.network_value, [7] * 4)
+        np.testing.assert_array_equal(rollout.search_value, rollout.network_value)
+        self.assertFalse(np.array_equal(rollout.network_value, rollout.advantages))
 
     def test_reverse_kl_gradient_and_mode(self):
         legal = torch.tensor([[True, True, False, True]])
@@ -321,6 +356,13 @@ class LegendOPDTests(unittest.TestCase):
         self.assertEqual(int(dagger.dagger.sum()), stats["dagger_overrides"])
         self.assertLessEqual(int(dagger.dagger.sum()), int(dagger.searched.sum()))
         self.assertFalse(dagger.dagger[~dagger.searched].any())
+        np.testing.assert_array_equal(plain.executed_action, plain.actions)
+        np.testing.assert_array_equal(dagger.executed_action[dagger.dagger], dagger.pv_actions[dagger.dagger, 0])
+        self.assertTrue((dagger.executed_action != dagger.actions).any())
+        for seed in seeds:
+            mask = dagger.episode_id == seed
+            np.testing.assert_array_equal(dagger.decision_index[mask], np.arange(mask.sum()))
+            self.assertEqual(len(set(dagger.episode_outcome[mask])), 1)
         # The executed actions differ from the pure-student rollout.
         self.assertFalse(np.array_equal(dagger.actions, plain.actions))
         # A different seed picks a different beta subset. At beta = 1 every searched
@@ -350,6 +392,39 @@ class LegendOPDTests(unittest.TestCase):
             rollout.save(path)
             self.assertTrue(path.is_file())
             loaded = type(rollout).load(path)
+            with np.load(path, allow_pickle=False) as data:
+                arrays = dict(data)
+            del arrays['root_visits']
+            np.savez(path, **arrays)
+            with self.assertRaises(ValueError):
+                Rollout.load(path)
+            np.savez(path, **{k: v for k, v in arrays.items() if k not in V2_FIELDS and k != 'rollout_version'})
+            old = Rollout.load(path)
+        self.assertEqual(old.rollout_version, 1)
+        self.assertTrue(all(getattr(old, k) is None for k in V2_FIELDS))
+        self.assertEqual(loaded.rollout_version, 2)
+        for first, second, version in [(old, loaded, 1), (loaded, old, 1), (rollout, loaded, 2)]:
+            replay = RolloutReplay(2, 123)
+            replay.add_and_sample('a', first)
+            sample, _ = replay.add_and_sample('b', second)
+            self.assertEqual(sample.rollout_version, version)
+            for key in V2_FIELDS:
+                if version == 1:
+                    self.assertIsNone(getattr(sample, key))
+                else:
+                    self.assertEqual(getattr(sample, key).shape, getattr(loaded, key).shape)
+        n = len(loaded.obs)
+        dtypes = ('f4', 'u2', 'f4', 'f4', 'i2', 'i1', 'u8', 'u2', 'f4', 'i2', 'u1')
+        for name, dtype in zip(V2_FIELDS, dtypes, strict=True):
+            arr = getattr(loaded, name)
+            self.assertEqual(arr.dtype, np.dtype(dtype))
+            self.assertEqual(arr.shape, (n, args.k) if name.startswith('root_') else
+                             (n, 8) if name == 'pv_actions' else (n,))
+            np.testing.assert_array_equal(arr, getattr(rollout, name))
+        np.testing.assert_array_equal(loaded.pv_length > 0, loaded.searched)
+        np.testing.assert_array_equal(loaded.root_actions >= 0, loaded.root_visits > 0)
+        np.testing.assert_array_equal(loaded.pv_actions >= 0, np.arange(8) < loaded.pv_length[:, None])
+        self.assertTrue((loaded.root_q_variance >= 0).all())
         for name in ("obs", "legal", "behavior_logp", "root_actions", "root_adjustments",
                      "actions", "sampled_logp", "searched", "battle", "override",
                      "on_policy", "dagger", "returns", "advantages"):

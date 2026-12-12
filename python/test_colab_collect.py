@@ -122,13 +122,34 @@ class ColabBridgeTests(unittest.TestCase):
         rollout.override[:] = False
         rollout.returns[:] = 0
         rollout.advantages[:] = 0
+        rollout.executed_action[:] = rollout.actions
+        rollout.episode_id[:] = np.arange(bridge.BASE, bridge.BASE + count, dtype=np.uint64)
+        rollout.decision_index[:] = 0
+        rollout.episode_outcome[:] = 0
         rollout.provenance = dict(shard_tag='colab0', seed_first=bridge.BASE, seed_last=bridge.BASE + count - 1,
-                                  weights_version=2, weights_mtime_ns=1234)
+                                  weights_version=2, weights_mtime_ns=1234, rollout_version=2)
         file = self.root / 'colab0-00001.npz'
         rollout.save(file)
         self.transport.files[f'{bridge.REMOTE}/shards/{file.name}'] = file.read_bytes()
         return dict(name=file.name, bytes=file.stat().st_size, sha256=bridge.digest(file),
                     record=dict(rollout.provenance, seconds=4, collect_seconds=3))
+
+    def test_reject_corrupt_v2_fields(self):
+        description = self.make_shard()
+        path = self.root / description['name']
+        with np.load(path, allow_pickle=False) as data:
+            original = dict(data)
+        for key, value in [('episode_outcome', 2), ('pv_actions', 1), ('decision_index', 2),
+                           ('root_visits', 1), ('root_q_values', None), ('network_value', np.nan)]:
+            with self.subTest(field=key):
+                broken = original.copy()
+                if value is None:
+                    del broken[key]
+                else:
+                    broken[key] = np.full_like(original[key], value)
+                np.savez(path, **broken)
+                with self.assertRaises(bridge.BridgeError):
+                    bridge.validate_shard(path, description, self.expected, 1)
 
     def reserve(self):
         bridge.reserve_collectors(self.shards, self.expected, self.args, 'sha', bridge.digest(self.sim))

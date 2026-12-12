@@ -56,6 +56,8 @@ impl StateKey {
 struct Edge {
     visits: u32,
     total: f64,
+    welford_mean: f64,
+    welford_m2: f64,
     children: HashMap<StateKey, usize, BuildHasherDefault<StateHasher>>,
 }
 
@@ -231,8 +233,12 @@ impl Simulation {
     fn backup(&mut self, value: f64, edges: &mut [Edge]) {
         let total = self.reward + value;
         for id in self.path.drain(..) {
-            edges[id].visits += 1;
-            edges[id].total += total;
+            let edge = &mut edges[id];
+            edge.visits += 1;
+            edge.total += total;
+            let delta = total - edge.welford_mean;
+            edge.welford_mean += delta / f64::from(edge.visits);
+            edge.welford_m2 += delta * (total - edge.welford_mean);
         }
     }
 }
@@ -249,6 +255,7 @@ pub(crate) struct Output<'a> {
     pub previews: Option<&'a mut [i16]>,
 }
 
+pub(crate) const PV_MAX_LEN: usize = 8;
 pub(crate) const STATS: usize = 7;
 const ROOTS: usize = 0;
 const SIMS: usize = 1;
@@ -409,6 +416,88 @@ impl TreeSearch {
         true
     }
 
+    pub fn sync_roots_v2(
+        &self,
+        visits: &mut [u32],
+        totals: &mut [f64],
+        variances: &mut [f64],
+        stats: &mut [u64; STATS],
+    ) -> bool {
+        if variances.len() != self.root_edges || !self.sync_roots(visits, totals, stats) {
+            return false;
+        }
+        for (variance, edge) in variances.iter_mut().zip(&self.edges) {
+            *variance = (edge.welford_m2 / f64::from(edge.visits.max(1))).max(0.0);
+        }
+        true
+    }
+
+    // A stochastic edge may reach several public states. Follow the most
+    // visited continuation, breaking state ties by creation order.
+    fn continuation(&self, edge: &Edge) -> Option<(u16, usize)> {
+        let &node_id = edge.children.values().max_by_key(|&&id| {
+            let visits: u64 = self.nodes[id]
+                .edges
+                .iter()
+                .map(|&(_, e)| u64::from(self.edges[e].visits))
+                .sum();
+            (visits, std::cmp::Reverse(id))
+        })?;
+        let node = &self.nodes[node_id];
+        node.edges
+            .iter()
+            .filter(|&&(_, e)| self.edges[e].visits > 0)
+            .map(|&(i, e)| (node.actions[i], e))
+            .max_by(|&(a, i), &(b, j)| {
+                let (x, y) = (&self.edges[i], &self.edges[j]);
+                x.visits
+                    .cmp(&y.visits)
+                    .then_with(|| {
+                        (x.total / f64::from(x.visits)).total_cmp(&(y.total / f64::from(y.visits)))
+                    })
+                    .then_with(|| b.cmp(&a))
+            })
+    }
+
+    pub fn extract_pv(
+        &self,
+        ids: &[u32],
+        actions: &[u16],
+        pv: &mut [i16],
+        lengths: &mut [u8],
+    ) -> bool {
+        let n = self.roots.len();
+        if self.n_lanes != 0
+            || ids.len() != n
+            || actions.len() != n
+            || lengths.len() != n
+            || n.checked_mul(PV_MAX_LEN) != Some(pv.len())
+        {
+            return false;
+        }
+        pv.fill(-1);
+        for (i, row) in pv.chunks_exact_mut(PV_MAX_LEN).enumerate() {
+            let mut id = ids[i] as usize;
+            if id >= self.root_edges
+                || usize::from(actions[i]) >= ACTIONS
+                || self.edges[id].visits == 0
+            {
+                return false;
+            }
+            row[0] = actions[i] as i16;
+            lengths[i] = 1;
+            for cell in &mut row[1..] {
+                let Some((action, next)) = self.continuation(&self.edges[id]) else {
+                    break;
+                };
+                *cell = action as i16;
+                lengths[i] += 1;
+                id = next;
+            }
+        }
+        true
+    }
+
     fn advance(&mut self, scratch: &mut LegendBatch, mut output: Output<'_>) -> Result<usize, i32> {
         loop {
             self.actions.fill(None);
@@ -531,6 +620,58 @@ impl TreeSearch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn population_variance_and_pv_ties() {
+        let mut tree = TreeSearch::new(1);
+        tree.root_edges = 1;
+        tree.edges.resize_with(4, Edge::default);
+        for value in [2.0, 4.0, 6.0] {
+            let mut sim = Simulation {
+                path: vec![0],
+                reward: 1.0,
+                ..Simulation::default()
+            };
+            sim.backup(value, &mut tree.edges);
+        }
+        let mut variance = [0.0];
+        assert!(tree.sync_roots_v2(&mut [0], &mut [0.0], &mut variance, &mut [0; STATS]));
+        assert_eq!(variance[0], 8.0 / 3.0);
+        let mut node = Node::new(vec![8, 3], &[0.0; ACTIONS], 0.0);
+        node.edges = vec![(0, 1), (1, 2)];
+        tree.nodes.push(node);
+        let mut other = Node::new(vec![4], &[0.0; ACTIONS], 0.0);
+        other.edges = vec![(0, 3)];
+        tree.nodes.push(other);
+        for id in [1, 0] {
+            tree.edges[0]
+                .children
+                .insert(StateKey::new(&[0; OBS], &[id as u16]), id);
+        }
+        tree.edges[1].visits = 1;
+        tree.edges[2].visits = 1;
+        tree.edges[3].visits = 2;
+        assert_eq!(tree.continuation(&tree.edges[0]), Some((3, 2)));
+        tree.edges[1].total = 1.0;
+        assert_eq!(tree.continuation(&tree.edges[0]), Some((8, 1)));
+        tree.roots.push(Root {
+            obs: [0; OBS],
+            battle_actions: 0,
+            decisions: 0,
+        });
+        let mut pv = [0; PV_MAX_LEN];
+        let mut lengths = [0];
+        assert!(tree.extract_pv(&[0], &[4], &mut pv, &mut lengths));
+        assert_eq!(lengths, [2]);
+        assert_eq!(pv, [4, 8, -1, -1, -1, -1, -1, -1]);
+        assert!(!tree.extract_pv(&[0], &[4], &mut pv[1..], &mut lengths));
+        assert!(!tree.extract_pv(&[0], &[4], &mut pv, &mut []));
+        tree.n_lanes = 1;
+        assert!(!tree.extract_pv(&[0], &[4], &mut pv, &mut lengths));
+        tree.n_lanes = 0;
+        tree.edges[0].visits = 0;
+        assert!(!tree.extract_pv(&[0], &[4], &mut pv, &mut lengths));
+    }
 
     #[test]
     fn select_breaks_ties_then_penalizes_visits() {

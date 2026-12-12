@@ -1241,6 +1241,25 @@
         "harness/experiments/dagger-p3tower-3090-sims128-rust-bf16-5h-v1"
       ],
       "outcome": "Code 9d13856109fc1f8c2d42dc894352c7816335e3a9, manifest checkout 9d13856109fc1f8c2d42dc894352c7816335e3a9. Verified 977,744 rows (399,897 searched) across 66 shards at 189,327.95 rows/h (gpu0 189,327.95 rows/h). All 3 BF16 Rust collectors had clean timed exits. No owned PIDs remained. Cross-host seed disjointness verified. Mechanical and independent PASS, review 849f8216-4244-4f2a-99ef-eebf4be69f9e. Local import: 66/66 production shards verified against archived hashes and loaded with CRC and provenance checks. Separately imported and verified 10 p3tower tuning shards (r1/r2), excluded from production."
+    },
+    {
+      "id": "rollout-v2",
+      "title": "Capture raw search statistics and episode outcomes",
+      "owner": "generator",
+      "status": "done",
+      "depends_on": [
+        "native-search-cpu-rust-v1"
+      ],
+      "acceptance": {
+        "metric": "new_rollout_fields",
+        "pass": "==11",
+        "fail": "<11"
+      },
+      "artifacts": [
+        "python/train_legend_opd.py",
+        "src/legend/tree_search.rs"
+      ],
+      "outcome": "Base c485507f: Rollout V2, 11 new fields, raw shaped Q separate from terminal labels. Isolated release libastrals_sim.so SHA256 e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369. Rust 133 passed / 1 ignored, Python 53 passed including parity and mixed replay. Archived V1 p3tower gpu0c0-00001 verified (14616 rows / 5955 searched)."
     }
   ]
 }
