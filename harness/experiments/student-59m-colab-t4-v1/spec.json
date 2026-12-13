@@ -1,0 +1,27 @@
+{
+  "id": "student-59m-colab-t4-v1",
+  "title": "Sequential disposable Colab T4 evaluation of d71e857 student epochs",
+  "commit": "86324069271643e7dd2672483ea7e66e39034dbd",
+  "training_commit": "d71e85734d9984e2304bcde9cc31d0213c1a7d6d",
+  "training_run": ".local/offline-training/student-59m-continuous-b1024-v1",
+  "output": ".local/offline-training/student-59m-colab-t4-v1",
+  "simulator": ".local/cargo-target-rollout-v2/release/libastrals_sim.so",
+  "sha256": {
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "colab": "fc3926fe788f21c1e89c8dd2c8874940b8fb726d3b0b2b0f690ba27e6dee4a4d"
+  },
+  "deadline_s": 7200,
+  "cohort": "dagger-ablation-10k-heldout-v1",
+  "single_variable": "evaluation_backend",
+  "config": {
+    "evaluation_backend": "colab-t4-fp16-amp",
+    "batch_size": 512,
+    "workers": 2,
+    "episodes": 10000,
+    "mode": "model",
+    "greedy": true,
+    "search_expansions": 0
+  },
+  "notes": "Standalone operational evaluation only. Fresh T4 per epoch, one at a time. CPU FP32 parity and speedup not assumed. Keep results and best symlink separate from the training directory.",
+  "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"}
+}
