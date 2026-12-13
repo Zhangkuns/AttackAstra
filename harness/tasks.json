@@ -1566,6 +1566,16 @@
       "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
       "notes": "567d0d8 (code 8b4314b): HF_HUB_DISABLE_XET=1. Verify rows and inputs per epoch; no CPU or local GPU fallback, no parity claim.",
       "artifacts": ["harness/experiments/student-59m-colab-t4-v2", "harness/colab_student_eval.py", "harness/student_hf.py", "python/student_t4_worker.py", "python/test_colab_student_eval.py"]
+    },
+    {
+      "id": "student-59m-colab-t4-v3",
+      "title": "Overlap private resumable HF staging with up to two Colab T4 evaluations",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-59m-continuous-b1024-v1"],
+      "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
+      "notes": "bbc190e (8c6fd59), worker 567d0d8. Preserve v2 results read-only. First launch reserves one slot for E2 until v2 releases its lock. Only HF uses 127.0.0.1:7897. No local evaluation or training change.",
+      "artifacts": ["harness/experiments/student-59m-colab-t4-v3", "harness/colab_student_eval.py", "harness/student_hf.py", "python/test_colab_student_eval.py"]
     }
   ]
 }
