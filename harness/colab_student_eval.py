@@ -39,7 +39,11 @@ def runtime(binary, epoch, deadline_s):
     log(f'requesting T4: {session}')
     started = False
     try:
-        client.start('T4')
+        try:
+            client.start('T4')
+        except bridge.BridgeError as error:
+            log(f'{session}: {error}')
+            raise
         started = True
         yield client
     finally:
@@ -291,7 +295,10 @@ def cancel_on_interrupt(args):
 
 
 def pipeline(run, start, args, handoff=None):
-    """One uploader, two disposable T4 slots. Only this coordinator publishes best."""
+    """One uploader and one or two disposable T4 slots; only the coordinator publishes best."""
+    capacity = getattr(args, 't4_slots', 2)
+    if capacity not in (1, 2):
+        raise ValueError('expected one or two T4 slots')
     scores = {}
     pending = {}
     next_epoch = 1
@@ -341,7 +348,7 @@ def pipeline(run, start, args, handoff=None):
         return eval_epoch(checkpoint, epoch, start, args)
 
     with tempfile.TemporaryDirectory(dir=args.output) as root, ThreadPoolExecutor(1) as uploader, \
-            ThreadPoolExecutor(2) as slots, cancel_on_interrupt(args):
+            ThreadPoolExecutor(capacity) as slots, cancel_on_interrupt(args):
         if handoff is not None:
             if set(scores) != set(range(1, args.handoff_epoch)) or args.handoff_epoch < 1:
                 raise ValueError('expected verified prefix before handoff epoch')
@@ -355,7 +362,7 @@ def pipeline(run, start, args, handoff=None):
                     finish(epoch, future.result())
                     if handoff is None or epoch != args.handoff_epoch:
                         shutil.rmtree(Path(root) / str(epoch))
-            if staged is not None and staged.done() and len(pending) < 2:
+            if staged is not None and staged.done() and len(pending) < capacity:
                 prepared = staged.result()
                 work = slots.submit(eval_epoch, checkpoint, next_epoch, start, args, prepared)
                 pending[work] = next_epoch
@@ -375,7 +382,7 @@ def pipeline(run, start, args, handoff=None):
                         raise ValueError(f'missing {checkpoint}')
                     return
             active = list(pending)
-            if staged is not None and len(pending) < 2:
+            if staged is not None and len(pending) < capacity:
                 active.append(staged)
             if active:
                 wait(active, timeout=3, return_when=FIRST_COMPLETED)
@@ -421,18 +428,19 @@ def main():
             args.bundle = args.output / 'runtime.tar.gz'
             bridge.build_bundle(args.bundle, simulator)
         log(f'training={start["commit"]} launcher={args.commit}')
-        if spec['config'].get('t4_slots', 1) == 1:
+        if 't4_slots' not in spec['config']:
             queue.follow(run, args.output, start, args, eval_epoch, log)
             return
-        if spec['config']['t4_slots'] != 2 or args.bundle is not None:
-            raise ValueError('dual T4 pipeline requires private HF transport')
+        args.t4_slots = spec['config']['t4_slots']
+        if args.bundle is not None:
+            raise ValueError('T4 pipeline requires private HF transport')
         args.launcher, args.commit = args.commit, spec['worker_commit']
         subprocess.run(['git', '-C', ROOT, 'diff', '--exit-code', '--quiet', args.commit, args.launcher,
                         '--', 'python', 'data', 'src/legend', bridge.REGISTRY, ':!python/test_*.py'], check=True)
         args.proxy = spec['hf_proxy']
         args.previous = args.shared / spec['previous_output']
         with (args.previous / 'queue.lock').open('a') as old:
-            log(f'pipeline launcher={args.launcher} worker={args.commit} slots=2')
+            log(f'pipeline launcher={args.launcher} worker={args.commit} slots={args.t4_slots}')
             try:
                 fcntl.flock(old, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

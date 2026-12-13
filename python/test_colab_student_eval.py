@@ -127,6 +127,34 @@ class ColabStudentTest(unittest.TestCase):
         self.assertEqual(uploaded, [2, 4, 5])
         self.assertEqual((args.output / 'best.pt').resolve(), self.root / 'epoch-000002.pt')
 
+    def test_single_slot_prefetches_without_allocating_second_card(self):
+        args = SimpleNamespace(output=self.root / 'out', previous=self.root / 'prev', t4_slots=1)
+        args.output.mkdir()
+        for epoch in (1, 2):
+            (self.root / f'epoch-{epoch:06d}.pt').touch()
+        (self.root / 'train.done').touch()
+        prefetched = threading.Event()
+        finished = threading.Event()
+
+        def upload(args, weights, epoch, split):
+            if epoch == 2:
+                prefetched.set()
+            return {}
+
+        def evaluate(checkpoint, epoch, start, args, prepared=None):
+            if epoch == 1:
+                self.assertTrue(prefetched.wait(3))
+                finished.set()
+            else:
+                self.assertTrue(finished.is_set())
+            return (epoch, 0)
+
+        self.enterContext(patch.object(t4, 'prepare', return_value=('weights', {})))
+        self.enterContext(patch.object(t4, 'stage_inputs', side_effect=upload))
+        self.enterContext(patch.object(t4, 'eval_epoch', side_effect=evaluate))
+        t4.pipeline(self.root, {}, args)
+        self.assertEqual((args.output / 'best.pt').resolve(), self.root / 'epoch-000002.pt')
+
     def test_drain_previous_reserves_slot(self):
         args = SimpleNamespace(output=self.root / 'current', previous=self.root / 'previous',
                                handoff_epoch=1, deadline_s=5)
