@@ -1,0 +1,35 @@
+{
+  "id": "student-59m-colab-t4-v3",
+  "title": "Two disposable Colab T4 evaluation slots with resumable private HF input staging",
+  "commit": "8c6fd59d3ef31804aad36ef8e5078d766bafa6d0",
+  "worker_commit": "567d0d8ce4da35b1a453bceb2c1d7858b21b4357",
+  "hf_repo": "Barbin/attackastra-t4-probe",
+  "hf_proxy": "http://127.0.0.1:7897",
+  "training_commit": "d71e85734d9984e2304bcde9cc31d0213c1a7d6d",
+  "training_run": ".local/offline-training/student-59m-continuous-b1024-v1",
+  "previous_output": ".local/offline-training/student-59m-colab-t4-v2",
+  "output": ".local/offline-training/student-59m-colab-t4-v3",
+  "simulator": ".local/cargo-target-rollout-v2/release/libastrals_sim.so",
+  "sha256": {
+    "python": "d976b412ef1b5969b383f8592561aeaff5ac0a988677491c6e55103b856b83a0",
+    "hf_python": "a7738082185395bdb559c67f09a1e8d01761a75d48362496672008c56725c2d0",
+    "simulator": "e3f825e351b444236ef54fd58139997c43ade7dcc16e4f52919d134abf9d0369",
+    "colab": "fc3926fe788f21c1e89c8dd2c8874940b8fb726d3b0b2b0f690ba27e6dee4a4d"
+  },
+  "deadline_s": 7200,
+  "cohort": "dagger-ablation-10k-heldout-v1",
+  "baseline_spec": "harness/experiments/student-59m-colab-t4-v2/spec.json",
+  "single_variable": "t4_slots",
+  "config": {
+    "evaluation_backend": "colab-t4-fp16-amp",
+    "t4_slots": 2,
+    "batch_size": 512,
+    "workers": 2,
+    "episodes": 10000,
+    "mode": "model",
+    "greedy": true,
+    "search_expansions": 0
+  },
+  "notes": "Operational migration only. Count a draining v2 worker toward the two slots. Verify prior results read-only. Asynchronous, resumable staging also changes transport; no isolated speed or quality attribution.",
+  "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"}
+}
