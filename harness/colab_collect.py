@@ -366,10 +366,19 @@ root.mkdir(exist_ok=False)
 _astra_result = {{}}
 ''')
     transport.upload(bundle, f'{REMOTE}/runtime.tar.gz')
-    result = transport.execute(f'''import ctypes, hashlib, os, platform, shutil, sys, tarfile
+    transport.execute(f'''import tarfile
 with tarfile.open(root / 'runtime.tar.gz') as archive:
     archive.extractall(root, filter='data')
 (root / 'runtime.tar.gz').unlink()
+_astra_result = {{}}
+''')
+    return remote_probe(transport, simulator_sha, gpu)
+
+
+def remote_probe(transport, simulator_sha, gpu):
+    result = transport.execute(f'''import ctypes, hashlib, os, platform, shutil, sys
+from pathlib import Path
+root = Path({REMOTE!r})
 with (root / 'libastrals_sim.so').open('rb') as binary:
     simulator_sha = hashlib.file_digest(binary, 'sha256').hexdigest()
 if simulator_sha != {simulator_sha!r}:

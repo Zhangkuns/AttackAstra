@@ -4,7 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness import colab_student_eval as t4
@@ -27,8 +27,47 @@ class ColabStudentTest(unittest.TestCase):
         self.client.stop.assert_called_once_with()
 
     def test_remote_snippets(self):
-        for text in (t4.PREFLIGHT, t4.LAUNCH, t4.POLL):
+        for text in (t4.PREFLIGHT, t4.LAUNCH, t4.POLL, t4.FETCH, t4.CHECKOUT):
             compile(text, 'remote', 'exec')
+
+    def test_public_hf_refused(self):
+        hub = MagicMock()
+        api = hub.HfApi.return_value
+        api.dataset_info.return_value = SimpleNamespace(private=False, id=t4.student_hf.REPO)
+        with patch.dict(sys.modules, huggingface_hub=hub), self.assertRaisesRegex(ValueError, 'private'):
+            t4.student_hf.stage(self.root / 'inference.pt', self.root / 'libastrals_sim.so', 1)
+        api.create_commit.assert_not_called()
+
+    def test_download_and_discard_links(self):
+        for corrupt in (False, True):
+            job = self.root / str(corrupt)
+            job.mkdir()
+            links = job / '.links.json'
+            source = self.root / 'input'
+            source.write_bytes(b'weights')
+            names = ('libastrals_sim.so', 'inference.pt')
+            links.write_text(json.dumps({name: source.as_uri() for name in names}))
+            expected = {name: dict(sha256=t4.bridge.digest(source)) for name in names}
+            snippet = t4.FETCH.replace(t4.bridge.REMOTE, str(job))
+            if corrupt:
+                expected['inference.pt']['sha256'] = 'bad'
+                with self.assertRaisesRegex(ValueError, 'checksum'):
+                    exec(snippet, dict(expected=expected))
+            else:
+                exec(snippet, dict(expected=expected))
+                self.assertEqual((job / 'inference.pt').read_bytes(), b'weights')
+            self.assertFalse(links.exists())
+
+    def test_no_allocation_on_hf_failure(self):
+        args = SimpleNamespace(output=self.root, commit='eval', bundle=None)
+        checkpoint = self.root / 'epoch-000001.pt'
+        checkpoint.touch()
+        saved = dict.fromkeys(('format', 'abi', 'contract', 'feature_schema', 'model'))
+        self.enterContext(patch.object(t4.queue, 'checked_checkpoint', return_value=saved))
+        self.enterContext(patch.object(t4, 'stage_inputs', side_effect=RuntimeError('staging failed')))
+        with self.assertRaisesRegex(RuntimeError, 'staging failed'):
+            t4.eval_epoch(checkpoint, 1, dict(commit='train', sha256=dict(simulator='sim')), args)
+        self.client.start.assert_not_called()
 
     def test_launch_from_unrelated_directory(self):
         job = self.root / 'astra'

@@ -20,6 +20,7 @@ if __name__ == '__main__':
     os.environ['CUDA_VISIBLE_DEVICES'] = ''
 
 from harness import colab_collect as bridge
+from harness import student_hf
 import student_cpu_eval as queue
 
 
@@ -81,11 +82,68 @@ if rc == 0:
 '''
 
 
-def remote_eval(client, bundle, simulator_sha, weights, result):
-    probe = bridge.remote_setup(client, bundle, simulator_sha, 'T4')
+CHECKOUT = WORKDIR + '''
+job_dir.mkdir(mode=0o700)
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=job_dir, timeout=80, text=True).strip()
+git('init', '-q')
+git('fetch', '-q', '--depth=1', 'https://github.com/Zhangkuns/AttackAstra.git', revision)
+git('checkout', '-q', '--detach', revision)
+_astra_result = dict(commit=git('rev-parse', 'HEAD'))
+'''
+
+FETCH = WORKDIR + '''
+import hashlib, json, shutil, urllib.request
+def download_inputs():
+    path = job_dir / '.links.json'
+    try:
+        links = json.loads(path.read_text())
+    finally:
+        path.unlink(missing_ok=True)
+    for name in ('libastrals_sim.so', 'inference.pt'):
+        dest = job_dir / name
+        try:
+            with urllib.request.urlopen(links[name], timeout=60) as src, dest.open('xb') as out:
+                shutil.copyfileobj(src, out)
+        except Exception as err:
+            raise RuntimeError(f'{name} download failed: {type(err).__name__}') from None
+        with dest.open('rb') as src:
+            if hashlib.file_digest(src, 'sha256').hexdigest() != expected[name]['sha256']:
+                raise ValueError(f'{name} checksum mismatch')
+download_inputs()
+_astra_result = dict(verified=True)
+'''
+
+
+def stage_inputs(args, weights, epoch):
+    staged = subprocess.run([args.hf_python, student_hf.__file__, weights, args.simulator, str(epoch)],
+                            capture_output=True, text=True, timeout=900)
+    if staged.returncode:
+        error = staged.stdout.strip()
+        raise RuntimeError('HF staging failed: ' + (error if error.isidentifier() else 'check local hf setup'))
+    manifest = json.loads(staged.stdout)
+    if (manifest['repo'] != student_hf.REPO or any(manifest['files'][f.name]['sha256'] != bridge.digest(f)
+                                                   for f in (weights, args.simulator))):
+        raise ValueError('HF inputs differ from local files')
+    log(f"verified private HF revision {manifest['revision']} before allocation")
+    return manifest
+
+
+def remote_eval(client, bundle, simulator_sha, weights, result, *, manifest=None, commit=None):
+    if manifest is None:
+        probe = bridge.remote_setup(client, bundle, simulator_sha, 'T4')
+    else:
+        checkout = client.execute(f'revision = {commit!r}\n' + CHECKOUT)
+        if checkout['commit'] != commit:
+            raise ValueError('unexpected GitHub revision')
+        log(f'GitHub checkout verified at {commit}; downloading HF inputs')
+        client.upload(weights.parent / 'links.json', f'{bridge.REMOTE}/.links.json')
+        client.execute(f"expected = {manifest['files']!r}\n" + FETCH)
+        probe = bridge.remote_probe(client, simulator_sha, 'T4')
     log(f'worker preflight {client.execute(PREFLIGHT)}')
-    log(f'uploading {weights.stat().st_size} bytes of inference weights')
-    client.upload(weights, f'{bridge.REMOTE}/inference.pt', chunk_bytes=2**21, parallel=4)
+    if manifest is None:
+        log(f'uploading {weights.stat().st_size} bytes of inference weights')
+        client.upload(weights, f'{bridge.REMOTE}/inference.pt', chunk_bytes=2**21, parallel=4)
     log(f'worker {client.execute(LAUNCH)}')
     while True:
         time.sleep(min(15, client.remaining()))
@@ -136,14 +194,21 @@ def eval_epoch(checkpoint, epoch, start, args):
             payload = {k: saved[k] for k in ('format', 'abi', 'contract', 'feature_schema', 'model')}
             queue.torch.save(dict(payload, identity=identity), weights)
             del payload, saved
+            options = {}
+            if args.bundle is None:
+                options = dict(manifest=stage_inputs(args, weights, epoch), commit=args.commit)
             with runtime(args.colab_bin, epoch, args.deadline_s) as client:
-                summary, rows = remote_eval(client, args.bundle, simulator, weights, Path(tmp) / 'result.json')
+                summary, rows = remote_eval(client, args.bundle, simulator, weights, Path(tmp) / 'result.json', **options)
             validate(summary, rows, dict(identity, inference_sha256=bridge.digest(weights)), simulator)
             out.mkdir(exist_ok=True)
             stage = Path(tmp) / 'rows.jsonl'
             stage.write_text(''.join(json.dumps(row, allow_nan=False) + '\n' for row in rows))
             summary.update(sha256=dict(start['sha256'], checkpoint=identity['checkpoint_sha256'],
-                                       rows=bridge.digest(stage)), bundle_sha256=bridge.digest(args.bundle))
+                                       rows=bridge.digest(stage)))
+            if args.bundle is None:
+                summary.update(hf=options['manifest'], launcher_sha256=args.launcher_sha256)
+            else:
+                summary.update(bundle_sha256=bridge.digest(args.bundle))
             marker = Path(tmp) / 'eval.json'
             marker.write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
             stage.replace(rows_path)
@@ -155,6 +220,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('spec', type=Path)
     parser.add_argument('--shared', type=Path, default=bridge.SHARED)
+    parser.add_argument('--hf-python', type=Path, default=Path.home() / '.hf-cli/venv/bin/python')
     args = parser.parse_args()
     spec = json.loads(args.spec.read_text())
     args.output = args.shared / spec['output']
@@ -172,11 +238,21 @@ def main():
         queue.select_simulator(start['sha256']['simulator'])
         if subprocess.check_output(['git', '-C', ROOT, 'status', '--porcelain']):
             raise RuntimeError('run from a clean, pinned checkout')
-        args.bundle = args.output / 'runtime.tar.gz'
-        args.commit = bridge.build_bundle(args.bundle, simulator)
+        args.commit = subprocess.check_output(['git', '-C', ROOT, 'rev-parse', 'HEAD'], text=True).strip()
         subprocess.run(['git', '-C', ROOT, 'diff', '--exit-code', '--quiet', spec['commit'], args.commit,
-                        '--', 'python', 'harness/colab_collect.py', 'harness/colab_student_eval.py'], check=True)
-        log(f'training={start["commit"]} eval={args.commit} bundle={bridge.digest(args.bundle)}')
+                        '--', 'python', 'harness/colab_collect.py', 'harness/colab_student_eval.py',
+                        'harness/student_hf.py'], check=True)
+        if spec.get('hf_repo'):
+            args.simulator = simulator
+            args.bundle = None
+            args.launcher_sha256 = dict(simulator=bridge.digest(simulator), colab=bridge.digest(args.colab_bin),
+                                        hf_python=bridge.digest(args.hf_python), python=bridge.digest(Path(sys.executable)))
+            if spec['hf_repo'] != student_hf.REPO or args.launcher_sha256 != spec['sha256']:
+                raise ValueError('HF repository or binary mismatch')
+        else:
+            args.bundle = args.output / 'runtime.tar.gz'
+            bridge.build_bundle(args.bundle, simulator)
+        log(f'training={start["commit"]} eval={args.commit}')
         queue.follow(run, args.output, start, args, eval_epoch, log)
 
 
