@@ -1545,6 +1545,16 @@
       "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
       "notes": "d71e857: user-selected b1024 until manual stop. Per-epoch operational completion only, no quality verdict. See progress log for processes and stop procedure.",
       "artifacts": ["harness/experiments/student-59m-continuous-b1024-v1", "python/student_cpu_eval.py", "python/test_student_cpu_eval.py"]
+    },
+    {
+      "id": "student-59m-colab-t4-v1",
+      "title": "Replace the local CPU queue with one disposable Colab T4 per d71e857 epoch",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-59m-continuous-b1024-v1"],
+      "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
+      "notes": "f48afcb (code 8632406), FP16 AMP, greedy, no search. Separate T4 outputs; no CPU parity claim. CPU worker stopped; GPU 1 training unchanged.",
+      "artifacts": ["harness/experiments/student-59m-colab-t4-v1", "harness/colab_student_eval.py", "python/student_t4_worker.py", "python/test_colab_student_eval.py"]
     }
   ]
 }
