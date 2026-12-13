@@ -1561,7 +1561,8 @@
       "id": "student-59m-colab-t4-v2",
       "title": "Stage inference-only checkpoints in private HF and run ordered 10k evaluations on disposable Colab T4s",
       "owner": "generator",
-      "status": "running",
+      "status": "superseded",
+      "outcome": "567d0d8: E1 and E2 completed, sessions released. v4 verifies and reuses both results.",
       "depends_on": ["student-59m-continuous-b1024-v1"],
       "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
       "notes": "567d0d8 (code 8b4314b): HF_HUB_DISABLE_XET=1. Verify rows and inputs per epoch; no CPU or local GPU fallback, no parity claim.",
@@ -1571,11 +1572,22 @@
       "id": "student-59m-colab-t4-v3",
       "title": "Overlap private resumable HF staging with up to two Colab T4 evaluations",
       "owner": "generator",
-      "status": "running",
+      "status": "blocked",
+      "outcome": "bbc190e: second simultaneous T4 allocation refused (quota_exhausted). No v3 result. E3 fully staged, E4 first part committed; recovered with one-slot v4.",
       "depends_on": ["student-59m-continuous-b1024-v1"],
       "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
       "notes": "bbc190e (8c6fd59), worker 567d0d8. Preserve v2 results read-only. First launch reserves one slot for E2 until v2 releases its lock. Only HF uses 127.0.0.1:7897. No local evaluation or training change.",
       "artifacts": ["harness/experiments/student-59m-colab-t4-v3", "harness/colab_student_eval.py", "harness/student_hf.py", "python/test_colab_student_eval.py"]
+    },
+    {
+      "id": "student-59m-colab-t4-v4",
+      "title": "Prefetch the next checkpoint asynchronously while one Colab T4 evaluates",
+      "owner": "generator",
+      "status": "running",
+      "depends_on": ["student-59m-continuous-b1024-v1"],
+      "acceptance": {"metric": "episodes", "pass": ">=10000", "fail": "<10000"},
+      "notes": "f737e9d (0f2826e), worker 567d0d8. One T4 slot, private HF via 7897, 32 MiB resume, bounded retries. Do not start v2/v3 concurrently.",
+      "artifacts": ["harness/experiments/student-59m-colab-t4-v4", "harness/colab_student_eval.py", "harness/student_hf.py", "python/test_colab_student_eval.py"]
     }
   ]
 }
