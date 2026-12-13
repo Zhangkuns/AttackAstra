@@ -67,12 +67,17 @@ def check_summary(summary):
         raise ValueError('expected complete greedy model evaluation without search')
 
 
-def evaluate(checkpoint, start, epoch, args):
+def checked_checkpoint(checkpoint, start, epoch):
     saved = opd.load_checkpoint(checkpoint)
     if (saved['training']['commit'] != start['commit']
             or saved['student_state']['contract']['inventory_sha256'] != start['sha256']['selected_inventory']
             or not saved['history'] or saved['history'][-1]['epoch'] != epoch):
         raise ValueError(f'{checkpoint}: checkpoint commit, inventory or epoch mismatch')
+    return saved
+
+
+def evaluate(checkpoint, start, epoch, args):
+    saved = checked_checkpoint(checkpoint, start, epoch)
     policy = opd.checkpoint_model(saved).to('cpu').eval()
     del saved  # Release the optimizer snapshot before the long evaluation.
     seeds = cohort_seeds()
@@ -127,15 +132,16 @@ def eval_epoch(checkpoint, epoch, start, args):
     return summary['wins'], summary['total_cleared']
 
 
-def publish_best(run, checkpoint):
+def publish_best(run, checkpoint, report=log):
     best = run / 'best.pt'
-    if best.is_symlink() and best.readlink() == Path(checkpoint.name):
+    target = Path(os.path.relpath(checkpoint, run))
+    if best.is_symlink() and best.readlink() == target:
         return
     tmp = run / '.best.pt.tmp'
     tmp.unlink(missing_ok=True)
-    tmp.symlink_to(checkpoint.name)
+    tmp.symlink_to(target)
     tmp.replace(best)
-    log(f'best.pt -> {checkpoint.name}')
+    report(f'best.pt -> {target}')
 
 
 def main(argv=None):
@@ -152,6 +158,10 @@ def main(argv=None):
     start = wait_start(run)
     log(f'commit={start["commit"]} cohort={COHORT} threads={args.threads} workers={args.workers} '
         f'batch={args.batch_size}')
+    follow(run, run, start, args, eval_epoch, log)
+
+
+def follow(run, output, start, args, evaluate_epoch, report):
     best = None
     epoch = 1
     simulator_ready = False
@@ -164,23 +174,23 @@ def main(argv=None):
                 if any(int(p.stem[6:]) > epoch for p in run.glob('epoch-??????.pt')
                        if p.stem[6:].isdigit()):
                     raise ValueError(f'training finished with missing {checkpoint}')
-                log(f'queue drained: {epoch - 1} epochs')
+                report(f'queue drained: {epoch - 1} epochs')
                 return
-            log(f'waiting for {checkpoint.name}')
+            report(f'waiting for {checkpoint.name}')
             while not (run / 'train.done').exists() and not checkpoint.is_file():
                 time.sleep(2)
             continue
         if not simulator_ready:
             select_simulator(start['sha256']['simulator'])
             simulator_ready = True
-        score = eval_epoch(checkpoint, epoch, start, args)
-        log(f'{checkpoint.stem}: wins={score[0]} total_cleared={score[1]}')
+        score = evaluate_epoch(checkpoint, epoch, start, args)
+        report(f'{checkpoint.stem}: wins={score[0]} total_cleared={score[1]}')
         if best is None or score > best[0]:
             best = score, checkpoint
         epoch += 1
         # Reconstruct the whole cached prefix before replacing an existing best.
-        if not (run / f'epoch-{epoch:06d}/eval.json').exists():
-            publish_best(run, best[1])
+        if not (output / f'epoch-{epoch:06d}/eval.json').exists():
+            publish_best(output, best[1], report)
 
 
 if __name__ == '__main__':

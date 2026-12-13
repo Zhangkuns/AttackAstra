@@ -279,22 +279,25 @@ print({marker!r} + json.dumps(_astra_result, allow_nan=False), flush=True)
                     if transfer_error is None or isinstance(error, AccessRestricted):
                         raise
 
-    def upload(self, local_path, remote_path):
+    def upload(self, local_path, remote_path, *, chunk_bytes=None):
+        chunk_bytes = chunk_bytes or TRANSFER_CHUNK_BYTES
         size = local_path.stat().st_size
         expected = digest(local_path)
         with self.transfer_directory() as remote_stage:
-            if size <= TRANSFER_CHUNK_BYTES:
+            if size <= chunk_bytes:
                 self.command('upload', '-s', self.session, local_path, f'{remote_stage}/artifact')
                 part_count = 0
             else:
-                part_count = (size + TRANSFER_CHUNK_BYTES - 1) // TRANSFER_CHUNK_BYTES
+                part_count = (size + chunk_bytes - 1) // chunk_bytes
                 with local_path.open('rb') as source, tempfile.TemporaryDirectory(dir=local_path.parent) as temporary:
                     part_path = Path(temporary) / 'part'
                     for index in range(part_count):
                         self.remaining()
-                        part = source.read(TRANSFER_CHUNK_BYTES)
+                        part = source.read(chunk_bytes)
                         part_path.write_bytes(part)
                         self.command('upload', '-s', self.session, part_path, f'{remote_stage}/part-{index}')
+                        if (index + 1) % 10 == 0:
+                            emit('upload_progress', parts=index + 1, total=part_count)
             self.execute(f'''import hashlib, os, shutil
 from pathlib import Path
 transfer = Path({remote_stage!r})
