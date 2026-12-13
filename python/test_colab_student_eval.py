@@ -1,4 +1,6 @@
 import json
+import hashlib
+import threading
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -38,6 +40,132 @@ class ColabStudentTest(unittest.TestCase):
             t4.student_hf.stage(self.root / 'inference.pt', self.root / 'libastrals_sim.so', 1)
         api.create_commit.assert_not_called()
 
+    def test_resume_failed_chunk(self):
+        hub = MagicMock()
+        api = hub.HfApi.return_value
+        weights, sim = self.root / 'inference.pt', self.root / 'libastrals_sim.so'
+        weights.write_bytes(b'abcdefgh')
+        sim.write_bytes(b'sim')
+        items = []
+        api.dataset_info.return_value = SimpleNamespace(private=True, id=t4.student_hf.REPO,
+                                                        sha='base', siblings=items)
+        hub.CommitOperationAdd.side_effect = SimpleNamespace
+        written = []
+
+        def put(operations, **kw):
+            op, = operations
+            data = op.path_or_fileobj
+            if data == b'efgh' and api.create_commit.call_count == 2:
+                raise TimeoutError()
+            written.append(op.path_in_repo)
+            sha = hashlib.sha256(data if isinstance(data, bytes) else data.read_bytes()).hexdigest()
+            items.append(SimpleNamespace(rfilename=op.path_in_repo, lfs=SimpleNamespace(sha256=sha)))
+            return SimpleNamespace(oid='done')
+
+        api.create_commit.side_effect = put
+        with patch.dict(sys.modules, huggingface_hub=hub), patch.object(t4.student_hf, 'PART', 4):
+            with self.assertRaises(TimeoutError):
+                t4.student_hf.stage(weights, sim, 3, split=True)
+            manifest = t4.student_hf.stage(weights, sim, 3, split=True)
+            self.assertEqual(len(manifest['files']['inference.pt']['parts']), 2)
+            self.assertEqual(len(written), 3)
+            self.assertEqual(len(set(written)), 3)
+
+    def test_hf_retry_and_proxy(self):
+        for status in (401, 403, 429, 503):
+            error = RuntimeError()
+            error.__cause__ = Exception()
+            error.__cause__.response = SimpleNamespace(status_code=status)
+            self.assertEqual(t4.student_hf.retryable(error), status in (429, 503))
+        args = SimpleNamespace(hf_python='python', proxy='http://127.0.0.1:7897')
+        run = self.enterContext(patch.object(t4.subprocess, 'run'))
+        sleep = self.enterContext(patch.object(t4.time, 'sleep'))
+        run.side_effect = [SimpleNamespace(returncode=75, stdout='TimeoutError'),
+                           SimpleNamespace(returncode=0, stdout='ok'),
+                           SimpleNamespace(returncode=1, stdout='Denied')]
+        self.assertEqual(t4.hf_command(args, 2, 'upload'), 'ok')
+        self.assertEqual(run.call_args.kwargs['env']['HTTPS_PROXY'], args.proxy)
+        with self.assertRaisesRegex(RuntimeError, 'Denied'):
+            t4.hf_command(args, 2, 'upload')
+        sleep.assert_called_once_with(10)
+
+    def test_overlap_two_t4s_and_resume_gap(self):
+        args = SimpleNamespace(output=self.root / 'current', previous=self.root / 'previous')
+        for folder, number in ((args.previous, 1), (args.output, 3)):
+            out = folder / f'epoch-{number:06d}'
+            out.mkdir(parents=True)
+            (out / 'eval.json').touch()
+        for epoch in range(1, 6):
+            (self.root / f'epoch-{epoch:06d}.pt').touch()
+        (self.root / 'train.done').touch()
+        uploaded = []
+        fifth = threading.Event()
+        fourth = threading.Event()
+        both = threading.Barrier(2, timeout=5)
+
+        def upload(args, weights, epoch, split):
+            self.assertTrue(split)
+            uploaded.append(epoch)
+            if epoch == 5:
+                fifth.set()
+            return {}
+
+        def evaluate(checkpoint, epoch, start, args, prepared=None):
+            if epoch in (2, 4):
+                both.wait()
+                self.assertTrue(fifth.wait(timeout=5))
+                if epoch == 2:
+                    self.assertTrue(fourth.wait(timeout=5))
+                else:
+                    fourth.set()
+            return (10 if epoch in (2, 4) else 0, 1)
+
+        self.enterContext(patch.object(t4, 'prepare', return_value=('weights', {})))
+        self.enterContext(patch.object(t4, 'stage_inputs', side_effect=upload))
+        self.enterContext(patch.object(t4, 'eval_epoch', side_effect=evaluate))
+        t4.pipeline(self.root, {}, args)
+        self.assertEqual(uploaded, [2, 4, 5])
+        self.assertEqual((args.output / 'best.pt').resolve(), self.root / 'epoch-000002.pt')
+
+    def test_drain_previous_reserves_slot(self):
+        args = SimpleNamespace(output=self.root / 'current', previous=self.root / 'previous',
+                               handoff_epoch=1, deadline_s=5)
+        args.output.mkdir()
+        args.previous.mkdir()
+        for epoch in range(1, 4):
+            (self.root / f'epoch-{epoch:06d}.pt').touch()
+        (self.root / 'train.done').touch()
+        path = args.previous / 'queue.lock'
+        old = self.enterContext(path.open('a'))
+        t4.fcntl.flock(old, t4.fcntl.LOCK_EX)
+        marker = args.previous / 'epoch-000001' / 'eval.json'
+        ready = threading.Event()
+
+        def upload(args, weights, epoch, split):
+            if epoch == 3:
+                ready.set()
+            return {}
+
+        def evaluate(checkpoint, epoch, start, args, prepared=None):
+            if epoch == 2:
+                self.assertTrue(ready.wait(3))
+                marker.parent.mkdir()
+                marker.touch()
+                t4.fcntl.flock(old, t4.fcntl.LOCK_UN)
+            elif epoch == 1:
+                self.assertTrue(marker.exists())
+                self.assertIsNone(prepared)
+            return (epoch, 0)
+
+        self.enterContext(patch.object(t4, 'prepare', return_value=('weights', {})))
+        stage = self.enterContext(patch.object(t4, 'stage_inputs', side_effect=upload))
+        self.enterContext(patch.object(t4, 'eval_epoch', side_effect=evaluate))
+        with path.open('a') as lock:
+            t4.pipeline(self.root, {}, args, lock)
+            with self.assertRaises(BlockingIOError):
+                t4.fcntl.flock(old, t4.fcntl.LOCK_EX | t4.fcntl.LOCK_NB)
+        self.assertEqual([c.args[2] for c in stage.call_args_list], [2, 3])
+
     def test_download_and_discard_links(self):
         for corrupt in (False, True):
             job = self.root / str(corrupt)
@@ -46,8 +174,9 @@ class ColabStudentTest(unittest.TestCase):
             source = self.root / 'input'
             source.write_bytes(b'weights')
             names = ('libastrals_sim.so', 'inference.pt')
-            links.write_text(json.dumps({name: source.as_uri() for name in names}))
             expected = {name: dict(sha256=t4.bridge.digest(source)) for name in names}
+            links.write_text(json.dumps({names[0]: source.as_uri(), names[1]: [source.as_uri()] * 2}))
+            expected[names[1]]['sha256'] = hashlib.sha256(b'weightsweights').hexdigest()
             snippet = t4.FETCH.replace(t4.bridge.REMOTE, str(job))
             if corrupt:
                 expected['inference.pt']['sha256'] = 'bad'
@@ -55,7 +184,7 @@ class ColabStudentTest(unittest.TestCase):
                     exec(snippet, dict(expected=expected))
             else:
                 exec(snippet, dict(expected=expected))
-                self.assertEqual((job / 'inference.pt').read_bytes(), b'weights')
+                self.assertEqual((job / 'inference.pt').read_bytes(), b'weightsweights')
             self.assertFalse(links.exists())
 
     def test_no_allocation_on_hf_failure(self):
