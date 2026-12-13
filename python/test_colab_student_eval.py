@@ -27,8 +27,21 @@ class ColabStudentTest(unittest.TestCase):
         self.client.stop.assert_called_once_with()
 
     def test_remote_snippets(self):
-        for text in (t4.LAUNCH, t4.POLL):
+        for text in (t4.PREFLIGHT, t4.LAUNCH, t4.POLL):
             compile(text, 'remote', 'exec')
+
+    def test_launch_from_unrelated_directory(self):
+        job = self.root / 'astra'
+        (job / 'python').mkdir(parents=True)
+        (job / 'python/student_t4_worker.py').write_text(
+            'from pathlib import Path\nprint("running")\nPath("result.json").write_text("[]")\n')
+        scope = {}
+        for snippet in (t4.PREFLIGHT, t4.LAUNCH, t4.POLL):
+            exec(snippet.replace(t4.bridge.REMOTE, str(job)), scope)
+            if snippet == t4.LAUNCH:
+                self.assertEqual(scope['worker'].wait(timeout=10), 0)
+        self.assertEqual(scope['_astra_result']['size'], 2)
+        self.assertEqual(scope['_astra_result']['tail'].strip(), 'running')
 
     def test_epoch_lifecycle(self):
         start = dict(commit='train', sha256=dict(simulator='sim', selected_inventory='data'))

@@ -17,6 +17,9 @@ def main():
     gpu = torch.cuda.get_device_name(0)
     if 'T4' not in gpu.split():
         raise RuntimeError(f'expected T4, got {gpu}')
+    if sys.argv[1:] == ['--check']:
+        print(f'{gpu}: {len(cohort_seeds())} seeds; simulator {digest(Path(os.environ["ASTRALS_SIM_LIBRARY"]))}')
+        return
     path = Path('inference.pt')
     saved = opd.load_checkpoint(path)
     policy = opd.checkpoint_model(saved).to('cuda:0').eval()

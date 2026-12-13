@@ -49,28 +49,43 @@ def runtime(binary, epoch, deadline_s):
             log('allocation unconfirmed; inspect colab sessions before retrying')
 
 
-LAUNCH = '''import subprocess, sys, os
-with open('worker.log', 'wb') as log_file:
-    worker = subprocess.Popen([sys.executable, '-u', 'python/student_t4_worker.py'],
-        stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True,
-        env=dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'))
+WORKDIR = f'''import subprocess, sys, os
+from pathlib import Path
+job_dir = Path({bridge.REMOTE!r})
+entry = job_dir / 'python/student_t4_worker.py'
+child_env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1',
+                 ASTRALS_SIM_LIBRARY=str(job_dir / 'libastrals_sim.so'))
+'''
+
+PREFLIGHT = WORKDIR + '''
+check = subprocess.run([sys.executable, str(entry), '--check'], cwd=job_dir, env=child_env,
+                       capture_output=True, text=True, timeout=90)
+if check.returncode:
+    raise RuntimeError(check.stderr[-1500:])
+_astra_result = dict(entry=str(entry), check=check.stdout.strip())
+'''
+
+LAUNCH = WORKDIR + '''
+with (job_dir / 'worker.log').open('wb') as log_file:
+    worker = subprocess.Popen([sys.executable, '-u', str(entry)], cwd=job_dir,
+        stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True, env=child_env)
 _astra_result = dict(pid=worker.pid)
 '''
 
-POLL = '''import hashlib
-from pathlib import Path
+POLL = WORKDIR + '''import hashlib
 rc = worker.poll()
-_astra_result = dict(rc=rc, tail=Path('worker.log').read_text(errors='replace')[-1500:])
+_astra_result = dict(rc=rc, tail=(job_dir / 'worker.log').read_text(errors='replace')[-1500:])
 if rc == 0:
-    data = Path('result.json').read_bytes()
+    data = (job_dir / 'result.json').read_bytes()
     _astra_result.update(size=len(data), sha256=hashlib.sha256(data).hexdigest())
 '''
 
 
 def remote_eval(client, bundle, simulator_sha, weights, result):
     probe = bridge.remote_setup(client, bundle, simulator_sha, 'T4')
+    log(f'worker preflight {client.execute(PREFLIGHT)}')
     log(f'uploading {weights.stat().st_size} bytes of inference weights')
-    client.upload(weights, f'{bridge.REMOTE}/inference.pt', chunk_bytes=2**21)
+    client.upload(weights, f'{bridge.REMOTE}/inference.pt', chunk_bytes=2**21, parallel=4)
     log(f'worker {client.execute(LAUNCH)}')
     while True:
         time.sleep(min(15, client.remaining()))

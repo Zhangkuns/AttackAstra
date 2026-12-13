@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -279,7 +280,7 @@ print({marker!r} + json.dumps(_astra_result, allow_nan=False), flush=True)
                     if transfer_error is None or isinstance(error, AccessRestricted):
                         raise
 
-    def upload(self, local_path, remote_path, *, chunk_bytes=None):
+    def upload(self, local_path, remote_path, *, chunk_bytes=None, parallel=1):
         chunk_bytes = chunk_bytes or TRANSFER_CHUNK_BYTES
         size = local_path.stat().st_size
         expected = digest(local_path)
@@ -289,15 +290,19 @@ print({marker!r} + json.dumps(_astra_result, allow_nan=False), flush=True)
                 part_count = 0
             else:
                 part_count = (size + chunk_bytes - 1) // chunk_bytes
-                with local_path.open('rb') as source, tempfile.TemporaryDirectory(dir=local_path.parent) as temporary:
-                    part_path = Path(temporary) / 'part'
-                    for index in range(part_count):
+                with tempfile.TemporaryDirectory(dir=local_path.parent) as temporary:
+                    def send(index):
                         self.remaining()
-                        part = source.read(chunk_bytes)
-                        part_path.write_bytes(part)
+                        part_path = Path(temporary) / f'part-{index}'
+                        with local_path.open('rb') as source:
+                            source.seek(index * chunk_bytes)
+                            part_path.write_bytes(source.read(chunk_bytes))
                         self.command('upload', '-s', self.session, part_path, f'{remote_stage}/part-{index}')
-                        if (index + 1) % 10 == 0:
-                            emit('upload_progress', parts=index + 1, total=part_count)
+                        part_path.unlink()
+                    with ThreadPoolExecutor(max_workers=parallel) as pool:
+                        for done, _ in enumerate(pool.map(send, range(part_count)), 1):
+                            if done % 10 == 0:
+                                emit('upload_progress', parts=done, total=part_count)
             self.execute(f'''import hashlib, os, shutil
 from pathlib import Path
 transfer = Path({remote_stage!r})
